@@ -24,12 +24,13 @@ largest holding about two thirds of the vertices.
 
 The inner twin is about half the triangles and half the used UV space. It is never seen and it takes
 weights of its own. `scripts/shell_strip.py` removes it on the host (numpy, Pillow, scipy; it reads
-the GLB with `mesh-texture-paint`'s `mvtex.py`, so that skill sits beside this one). It does not make
-the mesh manifold (below):
+the GLB with `mesh-texture-paint`'s `mvtex.py`, so that skill sits beside this one). With
+`--manifold` it also repairs what it wrote (below):
 
 ```bash
 python3 scripts/shell_strip.py runner.glb --out runner_stripped.glb --report runner.strip.json
 python3 scripts/shell_strip.py runner.glb --out runner_stripped.glb --views 1024 --size 256
+python3 scripts/shell_strip.py runner.glb --out runner_stripped.glb --manifold
 python3 scripts/shell_strip.py --selftest
 ```
 
@@ -65,10 +66,32 @@ failing gate still writes the output and exits 2: read the report before using i
   opening's axis; when no strip direction falls inside that cone, its lining goes, and a camera
   looking straight up the opening sees the far wall's back face. `view_match_min` reads one steep
   view from below; when it sits near its limit, run again with more `--views`.
-- **Not manifold yet.** Where a seen fold or a kept fragment of the twin meets the skin, a few
-  edges still carry three or four faces once the vertices are welded, and the cut leaves open
-  borders where the shells were joined. A remesher that wants a manifold mesh still refuses the
-  stripped file until those edges are fixed (Select All by Trait > Non Manifold shows them).
+- **Not manifold without `--manifold`.** Where a seen fold or a kept fragment of the twin meets the
+  skin, a few edges carry three or four faces once the vertices are welded, and the cut leaves open
+  borders where the shells were joined. A remesher that wants a manifold mesh refuses that. With
+  `--manifold`, after the gates have read the strip, the output is repaired by welded positions and
+  written again:
+  - **fans**: an edge shared by more than two triangles keeps two (seen before unseen, the larger
+    piece first, a pair running the edge both ways when there is one);
+  - **fragments**: the largest piece stays, with every piece of at least 1% of the triangles and
+    every closed piece (a button); smaller open pieces go (the twin's leftovers at a fold);
+  - **winding**: across every edge two triangles share they must run it opposite ways; each piece is
+    made to agree with itself (`flipped` counts the triangles turned, the piece keeping the winding most
+    of it has), or a rim's walk would not close;
+  - **rims**: every open loop left is closed by a fan round a new vertex at its centre, wound against
+    the triangles beside it (its other attributes copied from the loop's first vertex); a loop through
+    one vertex twice (two rims touching) is closed as two. A piece that cannot be wound one way (a
+    twist where the shells were welded: `shared_same_way` counts the shared edges it still runs the same
+    way) leaves a rim whose walk does not close (`walks_unclosed`); those edges are walked either way
+    and closed the same (`loops_mixed`), each cap triangle still against its own rim edge, so every
+    edge ends with two faces. `open_edges_left` counts what stays open.
+
+  The `manifold` record holds the counts before and after (edges over two faces, open edges, pieces,
+  the largest piece's share), what was dropped (`dropped_seen` counts seen triangles among them) and
+  the silhouette IoU and view match of the repaired file in the check views; it is report only, the
+  `shell.*` gates read the strip. The file still splits vertices along UV seams: weld by distance
+  before a remesher. A cap closing a hem passes through whatever the hem holds (a leg), as a voxel
+  close does.
 - **Before rigging it is optional.** The rig binds the skin either way (the deformation gate
   measures the outward-facing side only); strip when the triangle or UV budget matters. Rig the
   stripped file as you would the original: `bcr_import_prep` takes it unchanged.

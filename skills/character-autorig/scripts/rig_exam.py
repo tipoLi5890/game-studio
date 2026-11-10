@@ -16,18 +16,19 @@ build, run, faults and reference's rig check take --blender PATH (env BLENDER, e
 
 The cast (rig_exam_blender.py): metaball bodies built around a known skeleton, seeded, about 40k triangles each:
 standard, chibi (a big head on short limbs and mittens, run with --body chibi), heavy, thin (arms 55 deg), long_limbs (arms
-30 deg), mitten (fingers fused), spiky_hair (hair raising the top), skirt (a solid skirt over the crotch, run with
---body skirt), asym (a
-few degrees and millimetres apart), held_prop (a flat board beside the left arm from over the shoulder to under the
-hand: expect_fail refused.held_prop), held_both (one beside each arm: expect_fail refused, the reason code's negative
-control). Each truth file (exam/1, kind truth) holds the joints the body was built from.
+30 deg), mitten (fingers fused), spiky_hair (hair raising the top), hat (a brim and a crown fused to the skull),
+skirt (a solid skirt over the crotch, run with --body skirt), cape (a sheet behind the legs from the hips to the
+knees, run with --body skirt), asym (a few degrees and millimetres apart), held_prop (a flat board beside the left
+arm from over the shoulder to under the hand: expect_fail refused@markers, refused.held_prop), held_both (one beside
+each arm: expect_fail refused@markers, the reason code's negative control). Each truth file (exam/1, kind truth)
+holds the joints the body was built from; head_top is the skull's, under any hair or hat.
 
 run: `autorig.py all EXAM/runs/NAME EXAM/cast/NAME.glb --name NAME --height H --no-smart` (H the body's own height, so
 the prep only grounds and centres it); a run that stops before the markers has them measured apart
 (--no-window-gate, rig/NAME.markers_only.json) so its landmarks are still scored. --smart drops --no-smart: Auto-Rig Pro's AI runs, and its agreement with
 the slices (the markers' smart_agreement) is recorded as a second opinion. It is never truth, never a label and
-never used to set a limit. A run whose truth expects a refusal and that stopped on one (exit 1) is listed under
-expected_refusals, not errors. A reference case runs the same way, and its accepted rig is gated again with the
+never used to set a limit. A run whose truth expects a refusal and that stopped (exit 1) on exactly that one (its
+step and reason) is listed under expected_refusals, not errors; a refusal at another step is an error. A reference case runs the same way, and its accepted rig is gated again with the
 current deform_gate.py (EXAM/refs/NAME/accepted.deform.json).
 
 faults, on a copy of the base rig (the markers file moved with arp_markers.py --adjust, then arp, contract, deform
@@ -43,6 +44,7 @@ without the repair ladder; or the base FBX's weights edited by rig_exam_blender.
                                                                         expected: deform.skirt_tear
     mitten_split    (a mitten base only) the mitten's Middle chain weight back on four strips
                                                                         expected: deform.mitten_tear
+    spike           one left-forearm vertex's whole weight on Foot.L    expected: deform.spike
     none            the base FBX unchanged (the control)               expected: every gate passes
 A fault that no gate fails has slipped through: the report lists it.
 
@@ -55,9 +57,10 @@ within --tol x H. Each case's outcome: true_pass (correct, every stage passed), 
 that the case does not expect), expected_fail (failed only gates the case expects: its truth's expect_fail),
 true_fail (a joint out of --tol and a gate failed), false_pass (a joint out of --tol and every gate passed),
 stopped (the run stopped on a gate the case does not expect). The step a run stopped on with exit 1 and its
-report's error (a refused input) reads as the gate refused.<reason>, or refused when the refusal carries no reason
-code; a step that stopped with no report (a crash) adds none; a case whose truth expects a refusal and that passed
-every stage is a false_pass.
+report's error (a refused input) reads as the gates refused@<step> and, when the refusal carries a reason code,
+refused.<reason>; a step that stopped with no report (a crash) adds none. A case that expects a refusal is an
+expected_fail only when the refusal gates read are exactly the expected ones (a refusal without its reason or at
+another step is stopped); one that passed every stage is a false_pass.
 Fingers found: `detected` 4, `ai` its count, `fixed` 0, against the truth's apart fingers. The deform metrics are
 read from the pre-repair report and the final one. The volume check sets the good rigs' largest elbow/knee/spine
 loss beside the volume faults' smallest: the limit separates them when it lies between; the elbow_shift readings are
@@ -73,9 +76,11 @@ reading after the repair ladder; repair attempts left out; a report moved with O
 `stability` (OUT/autorig.stability.json from `all --repeat`, else null), `repair` (what the repair ladder did: in
 the chosen run, OUT/autorig.all.json, and with `all --repeat` in each OUT/repeat/rN/autorig.all.json: result,
 trigger (failed, near_limit), fired, used (the bind taken on is the repair: passed, kept_repair), each rung's
-hinges, amount and cross-side bones, how many runs were repaired and used it; `deform` reads the kept bind:
-kept_original leaves the first reading) and worst_margin (the least
-margin over its gates). made_with: --label (say, the version benched), the plugin version when the plugin's manifest is found, and
+hinges, amount, cross-side bones and spike smoothing, how many runs were repaired and used it; `deform` reads the kept bind:
+kept_original leaves the first reading), worst_margin (the least
+margin over its gates) and, with `all --repeat`, gate_margins {gate: [margin of run 1, run 2, ...]} (from
+autorig.stability.json, else read from each OUT/repeat/rN/ run's reports: gate_margins_from) with repeat_steps,
+the steps each run read (null without --repeat). made_with: --label (say, the version benched), the plugin version when the plugin's manifest is found, and
 a sha256 prefix of each script of this folder. A bench with no scored exam case and no --real is refused.
 compare (two bench/1 files, OLD then NEW): a regression is a gate that passed in OLD and fails or is not read in
 NEW, a gate new to a step OLD read that fails in NEW, a margin that drops by more than --margin-drop (0.02) to
@@ -92,7 +97,14 @@ ladder trades (deform.volume_loss_max, deform.self_intersection_p95) paid for by
 the other in the same step is the ladder's trade-off and goes to `repair_tradeoffs`, not `regressions`,
 unless its new margin is under --tradeoff-floor (0.05: a drop onto the edge of a limit regresses whatever the repair
 did). A failing gate, the stable gate and the exam are never excused. Prints
-one JSON object {regressions, improvements, repair, repair_tradeoffs, informational, pass}. Keep the bench files
+one JSON object {regressions, improvements, repair, repair_tradeoffs, informational, pass}.
+The median rule: when both benches carry a character's gate_margins, a gate of the stability block or of a step in
+repeat_steps is judged once (at the stability block) by its median margin over the runs; a median drop past
+--margin-drop whose new median is still at or over the old runs' floor (the lowest run once the worst one is set
+aside; four runs or more, as with three the floor is the median) goes to `informational` (why: within_spread,
+floor), otherwise on through the rules above with the medians (rule: median, old_runs, new_runs). A gate
+going from pass to fail (any run: the stability block's pass), the stable gate, a gate no longer read, a step the
+runs did not read (secondary_*) and every exam line keep the plain rule; so does a bench without gate_margins. Keep the bench files
 outside the repository, beside the exam folder.
 
 Prints one JSON object. Exit codes: 0 done (score: no false pass and no slipped fault; compare: no regression), 2
@@ -131,14 +143,15 @@ RIG_JOINTS = {"UpperArm": "shoulder", "LowerArm": "elbow", "Hand": "wrist", "Upp
               "Middle3": "middle2", "Ring1": "ring0", "Ring2": "ring1", "Ring3": "ring2", "Little1": "little0",
               "Little2": "little1", "Little3": "little2", "Thumb1": "thumb0", "Thumb2": "thumb1", "Thumb3": "thumb2"}
 MARKER_FAULTS = ("elbow_shift", "knee_swap", "finger_collapse")
-WEIGHT_FAULTS = ("leg_smear", "elbow_blend", "knee_blend", "rigid", "skirt_split", "mitten_split", "none")
+WEIGHT_FAULTS = ("leg_smear", "elbow_blend", "knee_blend", "rigid", "skirt_split", "mitten_split", "spike", "none")
 EXPECT = {"elbow_shift": ["markers.limb_ratio", "deform.volume_loss_max"],
           "knee_swap": ["sides", "arp.*", "deform.*"],
           "finger_collapse": ["markers.finger_lengths", "arp.refs_placed", "axes", "parent_chain", "contract"],
           "leg_smear": ["deform.cross_side_weight"], "elbow_blend": ["deform.volume_loss_max"],
           "knee_blend": ["deform.volume_loss_max"],
           "rigid": ["deform.hinge_blended", "deform.self_intersection_p95"],
-          "skirt_split": ["deform.skirt_tear"], "mitten_split": ["deform.mitten_tear"], "none": []}
+          "skirt_split": ["deform.skirt_tear"], "mitten_split": ["deform.mitten_tear"], "spike": ["deform.spike"],
+          "none": []}
 VOLUME_FAULTS = ("elbow_blend", "knee_blend")
 NO_FIST = "arms_up,deep_squat,torso_twist,leg_raise,elbow_120"
 SHIFT_H = 0.05
@@ -312,16 +325,36 @@ def match(gate: str, patterns) -> bool:
     return any(gate == p or (p.endswith(".*") and gate.startswith(p[:-1])) for p in patterns)
 
 
+def is_refusal(gate) -> bool:
+    """A refusal's pseudo gate: refused@<step>, refused.<reason> (and an older truth's bare refused)."""
+    g = str(gate)
+    return g == "refused" or g.startswith(("refused.", "refused@"))
+
+
 def expects_refusal(expect_fail) -> bool:
-    """A case built to be refused: its truth expects `refused` or `refused.<reason>`."""
-    return any(p == "refused" or str(p).startswith("refused.") for p in expect_fail or [])
+    """A case built to be refused: its truth expects refused@<step> (with refused.<reason> when it has one)."""
+    return any(is_refusal(p) for p in expect_fail or [])
 
 
-def refused_gate(step: dict) -> str:
-    """The pseudo gate of the step a run stopped on with exit 1 and its report's error (a refused input):
-    refused.<reason> when the refusal carries a code (arp_markers' held_prop), else refused."""
+def refusal_matches(failed, expect_fail) -> bool:
+    """The refusal pseudo gates a run read are exactly the ones its truth expects: every one present (a refusal
+    without its reason, or at another step, is not the expected one) and none more (none expected: none read)."""
+    return {g for g in failed or [] if is_refusal(g)} == {p for p in expect_fail or [] if is_refusal(p)}
+
+
+def refused_as_expected(code, expect_fail, steps) -> bool:
+    """`run`: a case built to be refused that exited 1 on exactly the refusal its truth expects (the step and the
+    reason); a refusal at another step, or without the expected reason, is an error."""
+    return code == 1 and expects_refusal(expect_fail) and refusal_matches(
+        [g for st in steps for g in st.get("failed_gates") or []], expect_fail)
+
+
+def refused_gates(step: dict) -> list:
+    """The pseudo gates of the step a run stopped on with exit 1 and its report's error (a refused input):
+    refused@<step>, and refused.<reason> when the refusal carries a code (arp_markers' held_prop)."""
+    out = [f"refused@{step.get('name')}"]
     r = step.get("reason")
-    return f"refused.{r}" if isinstance(r, str) and r else "refused"
+    return out + ([f"refused.{r}"] if isinstance(r, str) and r else [])
 
 
 def deform_summary(rep: dict | None) -> dict | None:
@@ -336,7 +369,7 @@ def deform_summary(rep: dict | None) -> dict | None:
 def outcome(correct: bool, failed: list, expect_fail: list) -> str:
     if correct and not failed:
         return "true_pass"
-    if failed and all(match(g, expect_fail) for g in failed):
+    if failed and all(match(g, expect_fail) for g in failed) and refusal_matches(failed, expect_fail):
         return "expected_fail"
     if correct:
         return "false_fail"
@@ -356,7 +389,8 @@ def score_case(case: dict, tol: float) -> dict:
         expect = truth.get("expect_fail", [])
         out.update(error="no markers file: the run stopped before the markers", gates_failed=failed,
                    expect_fail=expect, outcome="no_run" if not failed else
-                   "expected_fail" if all(match(g, expect) for g in failed) else "stopped")
+                   "expected_fail" if all(match(g, expect) for g in failed) and refusal_matches(failed, expect)
+                   else "stopped")
         return out
     H = float(markers.get("height") or truth["height"])
     scale = 1.0 if truth.get("frame") == "prepared" else H / float(truth["height"])
@@ -549,7 +583,7 @@ def run_files(run_dir: Path, name: str) -> dict:
     stop = raw[-1] if raw and summary.get("exit_code") == 1 and raw[-1].get("exit_code") == 1 \
         and isinstance(raw[-1].get("error"), str) and raw[-1]["error"] else None
     steps = [{"name": s.get("name"), "failed_gates": list(s.get("failed_gates") or [])
-              + ([refused_gate(s)] if s is stop else [])} for s in raw]
+              + (refused_gates(s) if s is stop else [])} for s in raw]
     repair = summary.get("repair") or {}
     final_path = kept_deform(repair)
     final = read_json(final_path) if final_path else None
@@ -681,12 +715,13 @@ KEPT_REPAIR = ("passed", "kept_repair")     # autorig.KEPT_REPAIR: a repair whos
 
 def kept_deform(repair: dict | None):
     """The deform report that stands for a run after its repair ladder: the kept attempt's (kept_repair), none
-    (kept_original: the first reading stands), else the last attempt's (passed, exhausted); None without one."""
+    (kept_original: the first reading stands; passed naming `kept`: that attempt's), else the last attempt's
+    (passed, exhausted); None without one."""
     repair = repair if isinstance(repair, dict) else {}
     attempts = [x for x in repair.get("attempts") or [] if isinstance(x, dict)]
     if not attempts or repair.get("result") == "kept_original":
         return None
-    if repair.get("result") == "kept_repair":
+    if repair.get("result") == "kept_repair" or (repair.get("result") == "passed" and repair.get("kept")):
         return next((x.get("deform") for x in attempts if x.get("attempt") == repair.get("kept")),
                     (repair.get("files") or {}).get("deform"))
     return attempts[-1].get("deform")
@@ -697,8 +732,8 @@ def repair_of(summary: dict | None) -> dict:
     error, not_applicable; after a deform that passed near its limit kept_repair or kept_original), `none` when
     deform ran and no ladder ran, `not_reached` when deform did not run, `unknown` when the run's summary is gone;
     `trigger` failed or near_limit (an older summary: failed); `fired` an attempt was made; `used` the bind taken on
-    is a repair (passed, kept_repair; null when unknown); each rung's hinges, amount, the cross-side bones it moved
-    and whether it passed."""
+    is a repair (passed, kept_repair; null when unknown); each rung's hinges, amount, the cross-side bones it moved,
+    spike (it smoothed round the spike vertices) and whether it passed."""
     if not isinstance(summary, dict):
         return {"result": "unknown", "fired": None, "used": None, "attempts": None, "hinges": [], "rungs": []}
     rep = summary.get("repair")
@@ -707,7 +742,7 @@ def repair_of(summary: dict | None) -> dict:
         return {"result": "none" if ran else "not_reached", "fired": False, "used": False, "attempts": 0,
                 "hinges": [], "rungs": []}
     rungs = [{"hinges": sorted(str(h) for h in a.get("hinges") or []), "amount": a.get("amount"),
-              "cross_side": _bones(a.get("cross_side")), "passed": a.get("passed") is True}
+              "cross_side": _bones(a.get("cross_side")), "spike": bool(a.get("spike")), "passed": a.get("passed") is True}
              for a in rep.get("attempts") or [] if isinstance(a, dict)]
     return {"result": str(rep.get("result")), "trigger": str(rep.get("trigger") or "failed"), "fired": bool(rungs),
             "used": rep.get("result") in KEPT_REPAIR, "attempts": len(rungs),
@@ -738,6 +773,60 @@ def repair_reading(out: Path, summary: dict, ran_in) -> dict:
                        "repaired": sum(p["fired"] is True for p in per),
                        "used": sum(_used(p) is True for p in per), "per_run": per}
     return doc
+
+
+def run_margins(summary: dict, d: Path) -> tuple[dict, list]:
+    """One `all --repeat` run's ({gate name: margin}, its step names) from its own summary, read as autorig.py's
+    run_gates reads a run: the repair's own steps left out, a ladder attempt's reading replacing the first (a
+    near-limit ladder, or a passed one naming `kept`: only the attempt it kept), a later step's gate of the same name replacing an earlier one."""
+    repair = summary.get("repair") if isinstance(summary.get("repair"), dict) else {}
+    res = repair.get("result")
+    kept = {"kept_original": None, "kept_repair": f"deform_a{repair.get('kept')}"}
+    if res == "passed" and repair.get("kept"):          # autorig.run_gates: a passed ladder naming its kept attempt
+        kept["passed"] = f"deform_a{repair['kept']}"
+    margins, steps = {}, []
+    for st in summary.get("steps") or []:
+        if not isinstance(st, dict):
+            continue
+        name = str(st.get("name"))
+        if name.startswith("repair_") or (res in kept and name.startswith("deform_a") and name != kept[res]):
+            continue
+        if not name.startswith("deform_a"):
+            steps.append(name)
+        rep = read_json(_rebase(st.get("report"), summary.get("out"), d))
+        for g in (rep or {}).get("gates") or [] if isinstance(rep, dict) else []:
+            if isinstance(g, dict) and g.get("name"):
+                margins[str(g["name"])] = bench_gate(g)["margin"]
+    return margins, steps
+
+
+def gate_spread(out: Path, summary: dict, ran_in, stability) -> dict:
+    """bench/1's run-to-run reading of one character run with `all --repeat`: `gate_margins` {gate name: [margin
+    of run 1, run 2, ...]} as autorig.stability.json carries it (else derived from each OUT/repeat/rN/ run's own
+    reports: gate_margins_from `runs`), `repeat_steps` the steps each run read (the median rule's steps); both
+    null without --repeat, the steps null when a run's summary is gone."""
+    rep = summary.get("repeat")
+    runs = rep.get("runs") if isinstance(rep, dict) and isinstance(rep.get("runs"), list) else None
+    if not runs:
+        return {"gate_margins": None, "repeat_steps": None, "gate_margins_from": None}
+    per = []
+    for i, r in enumerate(runs):
+        r = r if isinstance(r, dict) else {}
+        d = Path(_rebase(r.get("dir"), ran_in, out)) if r.get("dir") else out / "repeat" / f"r{i + 1}"
+        s = read_json(d / "autorig.all.json")
+        per.append(run_margins(s, d) if isinstance(s, dict) else None)
+    steps = None if any(x is None for x in per) else list(dict.fromkeys(n for x in per for n in x[1]))
+    gm, src = (stability or {}).get("gate_margins") if isinstance(stability, dict) else None, "stability"
+    if isinstance(gm, dict):
+        gm = {str(k): [round(float(x), 4) if _number(x) else None for x in v] for k, v in gm.items()
+              if isinstance(v, list)}
+    elif steps is not None:
+        names = list(dict.fromkeys(n for x in per for n in x[0]))
+        gm = {n: [x[0].get(n) if _number(x[0].get(n)) else None for x in per] for n in names}
+        gm, src = {n: v for n, v in gm.items() if any(m is not None for m in v)}, "runs"
+    else:
+        gm, src = None, None
+    return {"gate_margins": gm, "repeat_steps": steps, "gate_margins_from": src}
 
 
 def real_reading(out: Path) -> dict:
@@ -774,8 +863,9 @@ def real_reading(out: Path) -> dict:
     markers = read_json(out / "rig" / f"{name}.markers.json") or {}
     margins = [g["margin"] for v in stages.values() for g in v["gates"] if _number(g["margin"])]
     failed = [f"{st}:{g['name']}" for st, v in stages.items() for g in v["gates"] if g["pass"] is not True]
+    stability = read_json(out / "autorig.stability.json")
     return {"name": name, "out": str(out), "body": markers.get("body", "human"), "exit_code": summary.get("exit_code"),
-            "stages": stages, "stability": read_json(out / "autorig.stability.json"),
+            "stages": stages, "stability": stability, **gate_spread(out, summary, ran_in, stability),
             "repair": repair_reading(out, summary, ran_in),
             "worst_margin": min(margins) if margins else None, "failed_gates": failed}
 
@@ -847,7 +937,7 @@ def repair_key(r: dict):
     if isinstance(runs, dict) and not (_number(runs.get("read")) and runs.get("read") == runs.get("n")):
         return None                     # a --repeat run's summary was gone: the share repaired is not known
     fired, used = ch["fired"], _used(ch) is True
-    rungs = tuple((tuple(x.get("hinges") or []), x.get("amount"), tuple(x.get("cross_side") or []))
+    rungs = tuple((tuple(x.get("hinges") or []), x.get("amount"), tuple(x.get("cross_side") or []), bool(x.get("spike")))
                   for x in ch.get("rungs") or [])
     read = runs.get("read") if isinstance(runs, dict) else None
     per = [p for p in (runs.get("per_run") or []) if isinstance(p, dict)] if isinstance(runs, dict) else []
@@ -858,9 +948,15 @@ def repair_key(r: dict):
     return (fired, rungs, share, used, used_share)
 
 
+def _rung_text(x: dict) -> str:
+    """One rung as text: its hinges, cross_side and spike joined, then @amount; a rung naming none of them reads
+    `rebind` (a bench written before rungs carried spike reads a spike-only rung so)."""
+    parts = (x.get("hinges") or []) + (["cross_side"] if x.get("cross_side") else []) + (["spike"] if x.get("spike") else [])
+    return (" + ".join(parts) or "rebind") + f" @{x.get('amount')}"
+
+
 def _rungs_text(r: dict) -> list:
-    return [" + ".join((x.get("hinges") or []) + (["cross_side"] if x.get("cross_side") else []))
-            + f" @{x.get('amount')}" for x in ((r.get("repair") or {}).get("chosen") or {}).get("rungs") or []]
+    return [_rung_text(x) for x in ((r.get("repair") or {}).get("chosen") or {}).get("rungs") or [] if isinstance(x, dict)]
 
 
 def repair_line(name: str, o: dict, n: dict) -> dict | None:
@@ -887,6 +983,32 @@ def repair_line(name: str, o: dict, n: dict) -> dict | None:
 
 
 TRADED = ("deform.volume_loss_max", "deform.self_intersection_p95")   # what the hinge hand-over trades: no other gate
+
+
+def spread_of(r: dict, st: str, gn: str):
+    """The runs' margins of gate GN (numbers only, in run order) when the median rule reads it at step ST: the
+    stability block, or a step each `--repeat` run read (repeat_steps); None for the stable gate, a bench without
+    gate_margins (one run, or written before them), or a gate no run gave a margin."""
+    gm, steps = r.get("gate_margins"), r.get("repeat_steps")
+    if gn == "stable" or not isinstance(gm, dict) or not isinstance(gm.get(gn), list):
+        return None
+    if st != "stability" and not (isinstance(steps, list) and st in steps):
+        return None
+    v = [float(x) for x in gm[gn] if _number(x)]
+    return v or None
+
+
+def spread_floor(v: list):
+    """The old runs' spread floor for the median rule: the lowest run once the single worst run is set aside (the
+    second-lowest margin), so one outlying old run cannot widen the range a new median may fall into; None with
+    one run (no spread left). With two or three runs the floor is at or above the median, so no median drop past
+    --margin-drop is within it: within_spread needs four runs or more."""
+    return sorted(v)[1] if len(v) >= 2 else None
+
+
+def _median(v: list) -> float:
+    import statistics
+    return round(float(statistics.median(v)), 4)
 
 
 def compare(old: dict, new: dict, margin_drop: float = 0.02, near: float = 1.0, tradeoff_floor: float = 0.05) -> dict:
@@ -961,6 +1083,29 @@ def compare(old: dict, new: dict, margin_drop: float = 0.02, near: float = 1.0, 
                 reg.append({"what": "gate_failed", **where, "old": g.get("value"), "new": h.get("value")})
             elif g.get("pass") is not True and h.get("pass") is True:
                 imp.append({"what": "gate_passed", **where, "old": g.get("value"), "new": h.get("value")})
+            so, sn = spread_of(r, st, gn), spread_of(nr[name], st, gn)
+            if so and sn:               # both benches read the runs: the median, against the old runs' spread
+                if st != "stability" and ("stability", gn) in og and ("stability", gn) in ng \
+                        and spread_of(r, "stability", gn) and spread_of(nr[name], "stability", gn):
+                    continue            # the same runs: judged once, at the stability block
+                mo, mn = _median(so), _median(sn)
+                runs = {"rule": "median", "old_runs": so, "new_runs": sn}
+                if mo - mn > margin_drop:
+                    drop = {"what": "margin_drop", **where, "old": mo, "new": mn, "drop": round(mo - mn, 4), **runs}
+                    floor = spread_floor(so)
+                    if floor is not None and mn >= floor:
+                        info.append({**drop, "why": "within_spread", "floor": floor})
+                    elif repair_moved and gn in TRADED and h.get("pass") is True \
+                            and mn >= tradeoff_floor and bought(st, gn):
+                        trade.append({**drop, "repair": line["what"]})
+                    elif mn >= near and mo - mn <= near:
+                        info.append(drop)
+                    else:
+                        reg.append(drop)
+                elif mn - mo > margin_drop:
+                    imp.append({"what": "margin_rise", **where, "old": mo, "new": mn, "rise": round(mn - mo, 4),
+                                **runs})
+                continue
             mo, mn = g.get("margin"), h.get("margin")
             if _number(mo) and _number(mn):
                 if mo - mn > margin_drop:
@@ -1077,17 +1222,17 @@ def cmd_run(a) -> tuple[int, dict]:
         if out.exists():
             shutil.rmtree(out)
         cmd = autorig(a, "all", out, src / f"{name}.glb", "--name", name, "--height", truth["height"])
-        if (truth.get("spec") or {}).get("skirt"):      # a long skirt: the case is rigged on the skirt route
+        spec = truth.get("spec") or {}
+        if spec.get("skirt") or spec.get("cape"):      # a long skirt, a cape: the case is rigged on the skirt route
             cmd += ["--body", "skirt"]
-        if (truth.get("spec") or {}).get("body") == "chibi":   # a big head on short limbs: the chibi route
+        if spec.get("body") == "chibi":                 # a big head on short limbs: the chibi route
             cmd += ["--body", "chibi"]
         if not a.smart:
             cmd.append("--no-smart")
         code = sh(cmd, exam / "logs" / f"run_{name}.log")
         done[name] = code
-        if code == 1 and expects_refusal(truth.get("expect_fail")) and any(
-                g.startswith("refused") for st in run_files(out, name)["steps"] for g in st["failed_gates"]):
-            refused.append(name)        # built to be refused, and refused: scored, not an error
+        if refused_as_expected(code, truth.get("expect_fail"), run_files(out, name)["steps"]):
+            refused.append(name)        # built to be refused, and refused as expected: scored, not an error
         if not (out / "rig" / f"{name}.markers.json").exists() and (out / f"{name}.blend").exists():
             # stopped before the markers (a body off its route's bands): measure them anyway, to score them
             sh(blender(a, MARKERS, "--mesh", name, "--no-window-gate", "--out", out / "rig" / f"{name}.markers_only.json",
@@ -1212,7 +1357,8 @@ def cmd_faults(a) -> tuple[int, dict]:
                                   *fault_poses(markers, bool(a.fbx)), *sk_arg, "--out", drep, blend=blend),
                           out / "deform.log")
                 d = read_json(drep)
-                doc["weights"] = {k: w.get(k) for k in ("moved", "joints", "changed_vertices")}
+                doc["weights"] = {k: w.get(k) for k in ("moved", "joints", "changed_vertices", "vertex", "to", "at")
+                                  if k in w}
                 doc["steps"].append({"name": "deform", "exit_code": code, "failed_gates": failed_gates(d)})
                 doc["deform"] = d
                 blend.unlink(missing_ok=True)       # the faulted file is large and rebuilt in seconds
@@ -1421,6 +1567,32 @@ def selftest_bench(ok, exam: Path, real: Path) -> None:
         except Refused:
             ok(f"refused, nothing to compare: {argv[0]}", True)
     selftest_repair(ok, real.parent)
+    selftest_spread(ok, real.parent)
+    spk = repair_of({"repair": {"result": "passed", "attempts": [
+        {"attempt": 1, "hinges": [], "amount": 1.0, "spike": [12, 40], "passed": True}]}})
+    plain = repair_of({"repair": {"result": "passed", "attempts": [
+        {"attempt": 1, "hinges": [], "amount": 1.0, "spike": [], "passed": True}]}})
+    ok("repair: a spike rung is named (spike @1.0, not a bare ' @1.0') and another rung than one without it",
+       spk["rungs"][0]["spike"] is True and _rungs_text({"repair": {"chosen": spk}}) == ["spike @1.0"]
+       and repair_key({"repair": {"chosen": spk}}) != repair_key({"repair": {"chosen": plain}}))
+    ok("repair: a rung naming no hinge, cross-side bone or spike (a bench written before rungs carried spike) "
+       "reads 'rebind @1.0', never a bare ' @1.0'",
+       _rungs_text({"repair": {"chosen": {"rungs": [{"hinges": [], "amount": 1.0, "cross_side": []},
+                                                    {"hinges": ["elbow"], "amount": 0.8}]}}})
+       == ["rebind @1.0", "elbow @0.8"])
+    kd = real.parent / "kept_passed"
+    for i, si in ((1, 0.04), (2, 0.06)):
+        write_json(kd / f"a{i}.deform.json", {"schema": "gate/1", "pass": True, "gates": [
+            {"name": "deform.self_intersection_p95", "value": si, "limit": 0.08, "pass": True,
+             "margin": gate_margin(si, 0.08, "<=")}]})
+    ksum = {"name": "K", "out": str(kd), "steps": [
+        {"name": f"deform_a{i}", "report": str(kd / f"a{i}.deform.json")} for i in (1, 2)],
+        "repair": {"result": "passed", "kept": 1, "attempts": [
+            {"attempt": i, "deform": str(kd / f"a{i}.deform.json"), "passed": True} for i in (1, 2)]}}
+    ok("a passed ladder naming kept: run_margins and kept_deform both read that attempt (a1), as autorig.run_gates",
+       run_margins(ksum, kd)[0] == {"deform.self_intersection_p95": 0.5}
+       and kept_deform(ksum["repair"]) == str(kd / "a1.deform.json")
+       and kept_deform({**ksum["repair"], "kept": None}) == str(kd / "a2.deform.json"))
     for argv in (["bench", "--real", str(moved / "runner"), "--out", str(newp)],
                  ["bench", str(exam), "--no-exam", "--out", str(newp)],
                  ["bench", "--no-exam", "--out", str(newp)],
@@ -1449,12 +1621,16 @@ def selftest_repair(ok, tmp: Path) -> None:
     ok("bench: the repair ladder's rungs, per chosen run and per --repeat run (3 of 3 repaired); none before",
        rn["chosen"] == {"result": "passed", "trigger": "failed", "fired": True, "used": True, "attempts": 1,
                         "hinges": ["elbow"],
-                        "rungs": [{"hinges": ["elbow"], "amount": 1.0, "cross_side": [], "passed": True}]}
+                        "rungs": [{"hinges": ["elbow"], "amount": 1.0, "cross_side": [], "spike": False, "passed": True}]}
        and rn["runs"]["repaired"] == 3 and rn["runs"]["used"] == 3 and rn["runs"]["read"] == 3 and rn["runs"]["chosen"] == "r1"
        and bo["real"][0]["repair"]["chosen"]["result"] == "none" and bo["real"][0]["repair"]["runs"]["repaired"] == 0)
     contract_sample("bench_repair", bn)
 
-    def run(o, n, *extra):
+    def run(o, n, *extra, spread=False):
+        """compare O against N; without SPREAD as two benches without the runs' margins (the plain rule)."""
+        if not spread:
+            o, n = ({**d, "real": [{k: v for k, v in r.items() if k != "gate_margins"} for r in d["real"]]}
+                    for d in (o, n))
         write_json(tmp / "rp_a.json", o)
         write_json(tmp / "rp_b.json", n)
         return cmd_compare(parser().parse_args(["compare", str(tmp / "rp_a.json"), str(tmp / "rp_b.json"), *extra]))
@@ -1511,6 +1687,21 @@ def selftest_repair(ok, tmp: Path) -> None:
     code_s, c_s = run(st_o, st_n)
     ok("compare: the stable gate is never informational, however far from its limit, exit 2",
        code_s == 2 and [x["gate"] for x in c_s["regressions"]] == ["stable"] and not c_s["informational"])
+    code_ms, c_ms = run(bo, bn, spread=True)
+    ok("compare, the median rule: a repair that appears and its runs' self-intersection median under the old runs' "
+       "worst (0.625 -> 0.25), bought by the volume's rise: a trade-off by the median, exit 0",
+       code_ms == 0 and [(x["gate"], x.get("rule"), x["old"], x["new"]) for x in c_ms["repair_tradeoffs"]]
+       == [("deform.self_intersection_p95", "median", 0.625, 0.25)] and not c_ms["regressions"])
+    for doc, runs in ((far, [7.5, 7.5, 7.6]), (big, [1.2, 1.2, 1.3])):
+        doc["real"][0]["gate_margins"]["markers.finger_lengths"] = runs
+    code_mf, c_mf = run(bo, far, spread=True)
+    code_mb, c_mb = run(bo, big, spread=True)
+    ok("compare, the median rule: a finger median under the old runs' worst but far from its limit (8.0 -> 7.5): "
+       "the --near floor by the median, informational, exit 0; 8.0 -> 1.2 regresses, exit 2",
+       code_mf == 0 and [(x["gate"], x.get("rule"), x.get("why"), x["new"]) for x in c_mf["informational"]]
+       == [("markers.finger_lengths", "median", None, 7.5)]
+       and code_mb == 2 and [(x["gate"], x.get("rule"), x["new"]) for x in c_mb["regressions"]]
+       == [("markers.finger_lengths", "median", 1.2)])
     code_n, c_n = run(bo, close)
     small = json.loads(json.dumps(close))
     g = next(x for x in small["real"][0]["stages"]["markers"]["gates"] if x["name"] == "markers.finger_lengths")
@@ -1608,40 +1799,199 @@ def selftest_repair(ok, tmp: Path) -> None:
        and kept_deform(None) is None)
 
 
+def fake_repeat(out: Path, name: str, si_runs, chosen: int = 1, gm: bool = True, secondary_si: float = 0.04,
+                stable: float = 0.5) -> None:
+    """An `all --repeat N` folder whose runs read their own self-intersection (SI_RUNS, one value per run; volume
+    0.20 in each): each OUT/repeat/rN/ with its summary and deform report, OUT the chosen run's copy plus a
+    secondary_deform (one run, SECONDARY_SI), and autorig.stability.json (worst margins, `stable` at STABLE, and
+    with GM the runs' gate_margins, `stable` among them)."""
+    def deform(si):
+        gates = [{"name": "deform.volume_loss_max", "value": 0.20, "limit": 0.35, "pass": True,
+                  "margin": gate_margin(0.20, 0.35, "<=")},
+                 {"name": "deform.self_intersection_p95", "value": si, "limit": 0.08, "pass": si <= 0.08,
+                  "margin": gate_margin(si, 0.08, "<=")}]
+        return {"schema": "gate/1", "gates": gates, "pass": all(g["pass"] for g in gates)}
+    runs = []
+    for i, si in enumerate(si_runs, 1):
+        d = out / "repeat" / f"r{i}"
+        write_json(d / "rig" / f"{name}.deform.json", deform(si))
+        write_json(d / "autorig.all.json", {"name": name, "out": str(d), "exit_code": 0, "steps": [
+            {"name": "deform", "report": str(d / "rig" / f"{name}.deform.json"), "failed_gates": []}]})
+        runs.append({"run": f"r{i}", "dir": str(d), "exit_code": 0})
+    write_json(out / "rig" / f"{name}.deform.json", deform(si_runs[chosen - 1]))
+    write_json(out / "secondary" / f"{name}.deform.json", deform(secondary_si))
+    write_json(out / "autorig.all.json", {"name": name, "out": str(out), "exit_code": 0, "steps": [
+        {"name": "deform", "report": str(out / "rig" / f"{name}.deform.json"), "failed_gates": []},
+        {"name": "secondary_deform", "report": str(out / "secondary" / f"{name}.deform.json"), "failed_gates": []}],
+        "repeat": {"n": len(runs), "chosen": f"r{chosen}", "runs": runs}})
+    per = [deform(si)["gates"] for si in si_runs]
+    gates = [{"name": g["name"], "limit": g["limit"], "pass": all(r[k]["pass"] for r in per),
+              "margin": min(r[k]["margin"] for r in per)} for k, g in enumerate(per[0])]
+    gates.append({"name": "stable", "value": stable, "limit": 0.0, "pass": stable >= 0, "margin": stable})
+    stab = {"schema": "gate/1", "pass": all(g["pass"] for g in gates), "gates": gates}
+    if gm:
+        stab["gate_margins"] = {g["name"]: [r[k]["margin"] for r in per] for k, g in enumerate(per[0])}
+        stab["gate_margins"]["stable"] = [stable] * len(per)
+    write_json(out / "autorig.stability.json", stab)
+
+
+def selftest_spread(ok, tmp: Path) -> None:
+    """compare's median rule: with both benches carrying the runs' margins (gate_margins), a gate is judged once by
+    its median margin; a drop whose new median stays at or over the old runs' floor (the second-lowest run: the
+    worst set aside) is informational (within_spread), so with three runs or fewer no drop is; a pass -> fail, the stable gate, a step the runs did not read and a gate no longer read keep
+    the plain rule; a bench without gate_margins keeps it too."""
+    def bench(tag, si_runs, **kw):
+        fake_repeat(tmp / tag / "gd", "Guard", si_runs, **kw)
+        cmd_bench(parser().parse_args(["bench", "--no-exam", "--real", str(tmp / tag / "gd"), "--out",
+                                       str(tmp / f"{tag}.bench.json")]))
+        return read_json(tmp / f"{tag}.bench.json")
+
+    def run(o, n):
+        write_json(tmp / "sp_a.json", o)
+        write_json(tmp / "sp_b.json", n)
+        return cmd_compare(parser().parse_args(["compare", str(tmp / "sp_a.json"), str(tmp / "sp_b.json")]))
+    old = bench("sp_old", [0.04, 0.05, 0.03])                   # margins 0.5, 0.375, 0.625: median 0.5
+    derived = bench("sp_derived", [0.04, 0.05, 0.03], gm=False)
+    r0 = old["real"][0]
+    ok("bench: gate_margins from autorig.stability.json, the steps the runs read; without them in the file, "
+       "derived from each repeat/rN run's reports alike",
+       r0["gate_margins_from"] == "stability" and r0["repeat_steps"] == ["deform"]
+       and r0["gate_margins"]["deform.self_intersection_p95"] == [0.5, 0.375, 0.625]
+       and derived["real"][0]["gate_margins_from"] == "runs"
+       and derived["real"][0]["gate_margins"]["deform.self_intersection_p95"] == [0.5, 0.375, 0.625]
+       and derived["real"][0]["repeat_steps"] == ["deform"])
+    contract_sample("bench_spread", old)
+    inside = bench("sp_inside", [0.05, 0.05, 0.04], chosen=2)    # 0.375, 0.375, 0.5: median 0.375 = old worst
+    code, c = run(old, inside)
+    ok("compare: three old runs: a median drop (0.5 -> 0.375) onto the old worst is no longer within the spread "
+       "(the floor, the worst set aside, is the median 0.5): a margin_drop by the median, listed once, exit 2",
+       code == 2 and not c["informational"]
+       and [(x["what"], x["stage"], x["old"], x["new"], x.get("rule")) for x in c["regressions"]]
+       == [("margin_drop", "stability", 0.5, 0.375, "median")])
+    noisy = bench("sp_noisy", [0.04, 0.04, 0.079], stable=0.0125)       # 0.5, 0.5, 0.0125: one outlying old run
+    flat = bench("sp_flat", [0.079, 0.079, 0.079], stable=0.0125)       # every new run at 0.0125
+    code_n, c_n = run(noisy, flat)
+    ok("compare: old runs 0.5, 0.5, 0.0125 against new runs all 0.0125 (stable alike on both): the outlying old run "
+       "does not widen the spread, the median drop 0.5 -> 0.0125 regresses, nothing informational, exit 2",
+       code_n == 2 and not c_n["informational"]
+       and [(x["what"], x["stage"], x["gate"], x["old"], x["new"], x.get("rule")) for x in c_n["regressions"]]
+       == [("margin_drop", "stability", "deform.self_intersection_p95", 0.5, 0.0125, "median")])
+    two = bench("sp_two", [0.03, 0.04])                                 # 0.625, 0.5: median 0.5625, floor 0.625
+    two_new = bench("sp_two_new", [0.04, 0.04])
+    code_t, c_t = run(two, two_new)
+    ok("compare: two old runs: the floor is the better run, so a median drop (0.5625 -> 0.5) regresses, exit 2",
+       code_t == 2 and [(x["what"], x["old"], x["new"], x.get("rule")) for x in c_t["regressions"]]
+       == [("margin_drop", 0.5625, 0.5, "median")])
+    four = bench("sp_four", [0.03, 0.04, 0.05, 0.03])       # 0.625, 0.5, 0.375, 0.625: median 0.5625, floor 0.5
+    at = bench("sp_four_at", [0.04, 0.04, 0.04, 0.04])
+    under = bench("sp_four_under", [0.042, 0.042, 0.042, 0.042])        # 0.475 each
+    code_a, c_a = run(four, at)
+    code_u, c_u = run(four, under)
+    ok("compare: four old runs: a new median at the floor (0.5625 -> 0.5) is informational within_spread with the "
+       "floor, exit 0; just under it (0.475) a margin_drop by the median, exit 2",
+       code_a == 0 and not c_a["regressions"]
+       and [(x["stage"], x["old"], x["new"], x.get("why"), x.get("floor")) for x in c_a["informational"]]
+       == [("stability", 0.5625, 0.5, "within_spread", 0.5)]
+       and code_u == 2 and not c_u["informational"]
+       and [(x["what"], x["stage"], x.get("rule")) for x in c_u["regressions"]] == [("margin_drop", "stability", "median")])
+    ok("spread_floor: the second-lowest run, None for one run",
+       spread_floor([0.5, 0.0125, 0.5]) == 0.5 and spread_floor([0.625, 0.5]) == 0.625 and spread_floor([0.3]) is None)
+    plain = json.loads(json.dumps(old))
+    plain["real"][0]["gate_margins"] = None
+    code_p, c_p = run(plain, inside)
+    ok("compare: the same pair, the old bench without gate_margins: the plain rule (the chosen run's 0.5 -> 0.375 "
+       "regresses), exit 2", code_p == 2 and ("deform", "deform.self_intersection_p95") in
+       [(x["stage"], x["gate"]) for x in c_p["regressions"]] and not any(x.get("rule") for x in c_p["regressions"]))
+    out_ = bench("sp_out", [0.06, 0.06, 0.06])                  # 0.25 each: under the old worst 0.375
+    code_o, c_o = run(old, out_)
+    ok("compare: a median drop (0.5 -> 0.25) under the old runs' worst: a margin_drop by the median, exit 2",
+       code_o == 2 and [(x["what"], x["stage"], x["old"], x["new"], x.get("rule")) for x in c_o["regressions"]]
+       == [("margin_drop", "stability", 0.5, 0.25, "median")])
+    code_i, c_i = run(out_, old)
+    ok("compare: the reverse is a margin_rise by the median, exit 0", code_i == 0 and [
+        (x["what"], x["old"], x["new"], x.get("rule")) for x in c_i["improvements"]]
+       == [("margin_rise", 0.25, 0.5, "median")])
+    one_fail = bench("sp_fail", [0.04, 0.09, 0.04])             # the median steady at 0.5, one run fails
+    code_f, c_f = run(old, one_fail)
+    ok("compare: one run fails the gate, the median unchanged: gate_failed all the same, exit 2",
+       code_f == 2 and ("gate_failed", "stability", "deform.self_intersection_p95")
+       in [(x["what"], x["stage"], x["gate"]) for x in c_f["regressions"]])
+    st_new = bench("sp_stable", [0.04, 0.05, 0.03], stable=0.3)
+    code_s, c_s = run(old, st_new)
+    ok("compare: the stable gate keeps the plain rule though gate_margins lists it: 0.5 -> 0.3 regresses, exit 2",
+       code_s == 2 and [(x["gate"], x.get("rule")) for x in c_s["regressions"]] == [("stable", None)])
+    sec = bench("sp_sec", [0.04, 0.05, 0.03], secondary_si=0.06)
+    code_2, c_2 = run(old, sec)
+    ok("compare: a step the repeat runs did not read (secondary_deform) keeps the plain rule: its drop regresses",
+       code_2 == 2 and [(x["stage"], x["gate"], x.get("rule")) for x in c_2["regressions"]]
+       == [("secondary_deform", "deform.self_intersection_p95", None)])
+    gone = json.loads(json.dumps(at))
+    gone["real"][0]["stability"]["gates"] = [g for g in gone["real"][0]["stability"]["gates"]
+                                             if g["name"] != "deform.self_intersection_p95"]
+    code_g, c_g = run(four, gone)
+    ok("compare: a gate the stability block no longer reads regresses (gate_not_read); the deform step's reading "
+       "is then judged by the median at the step: inside the spread, informational",
+       code_g == 2 and [(x["what"], x["stage"]) for x in c_g["regressions"]] == [("gate_not_read", "stability")]
+       and [(x["stage"], x.get("why")) for x in c_g["informational"]] == [("deform", "within_spread")])
+
+
 def selftest_refused(ok) -> None:
     """A body built to be refused (held_prop, held_both): the step the run stopped on with exit 1 reads as the pseudo
-    gate refused.<reason> (refused with no reason), scored against the truth's expect_fail like any gate."""
+    gates refused@<step> and refused.<reason>, scored against the truth's expect_fail: every expected refusal gate
+    present and no other, so a refusal at another step or without its reason is not the expected one."""
+    HP, HB = ["refused@markers", "refused.held_prop"], ["refused@markers"]
+
     def refused(name, expect, gates, markers=None):
         return score_case({"name": name, "truth": {"height": 1.7, "expect_fail": expect},
                            "markers": markers, "steps": [{"name": "markers", "failed_gates": gates}]}, 0.04)
-    ok("held_prop refused with reason held_prop: expected_fail",
-       refused("held_prop", ["refused.held_prop"], ["refused.held_prop"],
-               {"error": "a prop held beside the L arm", "reason": "held_prop"})["outcome"] == "expected_fail")
-    ok("held_prop refused without the reason: stopped, not a good outcome",
-       refused("held_prop", ["refused.held_prop"], ["refused"])["outcome"] not in GOOD_OUTCOMES)
-    ok("held_both refused without a reason: expected_fail; with reason held_prop: stopped",
-       refused("held_both", ["refused"], ["refused"])["outcome"] == "expected_fail"
-       and refused("held_both", ["refused"], ["refused.held_prop"])["outcome"] == "stopped")
-    ok("held_prop that every stage passed: false_pass, not true_pass",
-       score_case(planted(expect_fail=["refused.held_prop"]), 0.04)["outcome"] == "false_pass"
+    ok("held_prop refused at the markers with reason held_prop: expected_fail",
+       refused("held_prop", HP, HP, {"error": "a prop held beside the L arm", "reason": "held_prop"})["outcome"]
+       == "expected_fail")
+    ok("held_prop refused at the markers without the reason: stopped, not a good outcome",
+       refused("held_prop", HP, ["refused@markers"])["outcome"] == "stopped")
+    ok("held_prop refused with its reason at another step (arp): stopped, never expected_fail",
+       refused("held_prop", HP, ["refused@arp", "refused.held_prop"])["outcome"] == "stopped"
+       and refused("held_prop", HP, ["refused@markers", "refused@arp", "refused.held_prop"])["outcome"] == "stopped")
+    ok("held_both refused at the markers without a reason: expected_fail; with reason held_prop, or at the arp: "
+       "stopped", refused("held_both", HB, HB)["outcome"] == "expected_fail"
+       and refused("held_both", HB, HP)["outcome"] == "stopped"
+       and refused("held_both", HB, ["refused@arp"])["outcome"] == "stopped")
+    mk = planted(expect_fail=HP)
+    mk["steps"] = [{"name": "markers", "failed_gates": ["refused@markers"]}]
+    ok("held_prop with a markers file, refused without the reason: not a good outcome (outcome's own rule)",
+       score_case(mk, 0.04)["outcome"] not in GOOD_OUTCOMES
+       and outcome(True, HP, HP) == "expected_fail" and outcome(True, ["refused@markers"], HP) == "false_fail")
+    ok("held_prop or held_both that every stage passed: false_pass, not true_pass",
+       score_case(planted(expect_fail=HP), 0.04)["outcome"] == "false_pass"
+       and score_case(planted(expect_fail=HB), 0.04)["outcome"] == "false_pass"
        and score_case(planted(), 0.04)["outcome"] == "true_pass")
-    ok("expects_refusal: refused and refused.<reason>, not other gates",
-       expects_refusal(["refused"]) and expects_refusal(["refused.held_prop"])
+    ok("expects_refusal: refused@<step>, refused.<reason> (and an older bare refused), not other gates",
+       expects_refusal(HB) and expects_refusal(["refused.held_prop"]) and expects_refusal(["refused"])
        and not expects_refusal(["markers.windows", "refusedx"]) and not expects_refusal(None))
+    st = lambda *g: [{"name": "markers", "failed_gates": list(g)}]
+    ok("run: only the refusal the truth expects is an expected refusal (step and reason), only on exit 1",
+       refused_as_expected(1, HP, st(*HP)) and refused_as_expected(1, HB, st(*HB))
+       and not refused_as_expected(1, HP, st("refused@markers"))
+       and not refused_as_expected(1, HP, [{"name": "arp", "failed_gates": ["refused@arp", "refused.held_prop"]}])
+       and not refused_as_expected(1, HB, st(*HP)) and not refused_as_expected(2, HP, st(*HP))
+       and not refused_as_expected(1, [], st(*HB)))
     with tempfile.TemporaryDirectory() as d:
         def steps_of(summary):
             write_json(Path(d) / "autorig.all.json", summary)
             return [st["failed_gates"] for st in run_files(Path(d), "x")["steps"]]
-        ok("run_files: the step stopped on with exit 1 gets refused.<reason>; an earlier exit 1 (smart) does not",
-           steps_of({"exit_code": 1, "steps": [
+        ok("run_files: the step stopped on with exit 1 gets refused@<step> and refused.<reason>; an earlier exit 1 "
+           "(smart) does not", steps_of({"exit_code": 1, "steps": [
                {"name": "smart", "exit_code": 1, "failed_gates": []},
                {"name": "check", "exit_code": 0, "failed_gates": []},
                {"name": "markers", "exit_code": 1, "reason": "held_prop", "error": "a prop held", "failed_gates": []}]})
-           == [[], [], ["refused.held_prop"]])
-        ok("run_files: no reason gives refused; exit 2, a run that went on, or a step that stopped without a "
-           "report's error (a crash) gives none",
+           == [[], [], ["refused@markers", "refused.held_prop"]])
+        ok("run_files: no reason gives refused@<step> alone (another step: its own name); exit 2, a run that went "
+           "on, or a step that stopped without a report's error (a crash) gives none",
            steps_of({"exit_code": 1, "steps": [{"name": "markers", "exit_code": 1, "error": "both arms",
-                                                 "failed_gates": []}]}) == [["refused"]]
+                                                 "failed_gates": []}]}) == [["refused@markers"]]
+           and steps_of({"exit_code": 1, "steps": [{"name": "arp", "exit_code": 1, "error": "no rig",
+                                                     "reason": "held_prop", "failed_gates": []}]})
+           == [["refused@arp", "refused.held_prop"]]
            and steps_of({"exit_code": 1, "steps": [{"name": "prep", "exit_code": 1, "error": None,
                                                      "failed_gates": []}]}) == [[]]
            and steps_of({"exit_code": 1, "steps": [{"name": "markers", "exit_code": 1, "failed_gates": []}]})

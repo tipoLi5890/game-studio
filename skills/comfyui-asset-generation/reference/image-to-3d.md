@@ -181,11 +181,11 @@ a class of asset may cost is not set here: `unity-3d-models` → `reference/budg
 
 ## Acceptance
 
-`scripts/inspect_glb.py` is the numeric gate: exit 0 pass, 1 gate failed, 2 unreadable. It fails
-a triangle count over 1.05× `--max-triangles` (the face target the graph was given) or under half
-of it, more than one material, an image over `--texture-size`, a missing `--require` slot, a file
-over `--max-bytes`. `--extract DIR` writes the embedded images out. Keep the printed `extents` to
-compare variants.
+`scripts/inspect_glb.py` is the numeric gate: exit 0 pass, 1 gate failed, 2 could not run (a
+bad flag or an unreadable file). It fails a triangle count over 1.05× `--max-triangles` (the face
+target the graph was given) or under half of it, more than one material, an image over
+`--texture-size`, a missing `--require` slot, a file over `--max-bytes`. `--extract DIR` writes the
+embedded images out. Keep the printed `extents` to compare variants.
 
 ```bash
 python3 scripts/inspect_glb.py out/crate/*.glb --class pickup --budgets ART_DIRECTION.md \

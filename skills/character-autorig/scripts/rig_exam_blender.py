@@ -11,7 +11,9 @@ cast: per body of CAST below, a metaball body built around a known skeleton (A-p
 turned into one mesh, decimated to about --faces triangles, written as OUT_DIR/NAME.glb with OUT_DIR/NAME.truth.json
 (exam/1, kind truth: the joints it was built from, in the GLB's frame, Z up). Joints are the capsule ends the
 body was built from; the ends (hand_tip, toe_tip, heel, head_top, finger tips) are the mesh's own extreme
-points along the true axis; head_top is the skull's, measured before any hair is added. Each body's
+points along the true axis; head_top is the skull's, measured before any hair or hat is added (`hat`: a brim
+round the forehead and a crown over the skull, fused to it; `cape`: a thin sheet behind the legs from the waist,
+fused there, to its hem, as wide as the legs). Each body's
 proportions are jittered by at most 2 % from --seed, so a seed is one reproducible cast. A body with `prop`
 (held_prop "L", held_both "both") gets a closed flat board beside the arm, from over the shoulder to under the
 hand, added as its own piece after the truth is read (prop_boards).
@@ -28,6 +30,8 @@ for `deform_gate.py --armature RIG --mesh MESH --map CONTRACT.json`. FAULT is on
               sides at the midline: a skirt torn between the thighs, as a plain bind leaves a long coat
   mitten_split (a mitten base: autorig's mitten_bind folded it onto Middle) each Middle phalanx's weight given back
               to the nearest of the four chains' same phalanx: four strips, as a plain bind leaves a mitten
+  spike       one vertex of the left forearm (the most forearm-weighted one nearest its middle) with its whole
+              weight on Foot.L: a single vertex left behind as the arm moves, the long spike a pose draws
 Bones come from the contract report's retarget_map (an exporter's twist twin, `_stretch` -> `_twist`, counts
 with its bone). The report names the armature and mesh in the saved file.
 
@@ -51,13 +55,13 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 SCHEMA = "exam/1"
-FAULTS = ("none", "leg_smear", "elbow_blend", "knee_blend", "rigid", "skirt_split", "mitten_split")
+FAULTS = ("none", "leg_smear", "elbow_blend", "knee_blend", "rigid", "skirt_split", "mitten_split", "spike")
 FINGER_NAMES = ("index", "middle", "ring", "little")
 
 # Body parameters, metres for a 1.7 m adult; `scale` sets the final size. Every body starts from STANDARD.
 STANDARD = dict(scale=1.75 / 1.7, leg=1.0, torso=1.0, girth=1.0, limb=1.0, arm=1.0, head=1.0, neck=1.0,
                 arm_deg=(45.0, 45.0), hands="fingers", hair=False, skirt=None, knee_dz=0.0, shoulder_dz=0.0,
-                foot=1.0, prop=None)
+                foot=1.0, prop=None, hat=False, cape=None)
 CAST = {
     "standard":   dict(),
     "chibi":      dict(scale=1.0 / 1.7, leg=0.45, torso=0.75, head=2.1, arm=0.62, limb=1.25, girth=1.15,
@@ -67,10 +71,12 @@ CAST = {
     "long_limbs": dict(leg=1.12, arm=1.15, torso=0.95, arm_deg=(30.0, 30.0)),
     "mitten":     dict(hands="mitten"),
     "spiky_hair": dict(hair=True),
+    "hat":        dict(hat=True),                # a brim and a crown fused to the skull: head_top is the skull's
     "skirt":      dict(skirt=0.40),              # rigged with --body skirt (rig_exam.py run)
+    "cape":       dict(cape=0.30),               # a sheet behind the legs, hips to knees: rigged with --body skirt
     "asym":       dict(arm_deg=(43.5, 46.5), knee_dz=0.008, shoulder_dz=0.006),
-    "held_prop":  dict(prop="L", expect_fail=["refused.held_prop"]),   # a board beside the left arm: refused
-    "held_both":  dict(prop="both", expect_fail=["refused"]),          # one beside each arm: refused, no reason
+    "held_prop":  dict(prop="L", expect_fail=["refused@markers", "refused.held_prop"]),  # a board by the left arm
+    "held_both":  dict(prop="both", expect_fail=["refused@markers"]),  # one beside each arm: refused, no reason
 }
 # a held prop (prop "L" or "both"): a flat board standing beside the arm, x the scale
 PROP_HALF = 0.025       # its half-thickness across X
@@ -78,6 +84,11 @@ PROP_WIDTH = 0.15       # its half-width along Y
 PROP_GAP = 0.03         # from the hand's tip to its inner face
 PROP_ABOVE = 0.06       # its top over the shoulder joint
 PROP_BELOW = 0.30       # its foot under the hand's tip
+# a hat (hat True), x the head size, offsets from the head ellipsoid's centre (its top 0.12 over it)
+HAT_BRIM_Z, HAT_BRIM = 0.075, (0.16, 0.175, 0.012)      # a flat disc round the forehead
+HAT_CROWN_Z, HAT_CROWN = 0.12, (0.085, 0.095, 0.075)    # over the skull, its top 0.075 over the skull's
+# a cape (cape: its hem, a fraction of 1.7 m): a sheet behind the legs, x the girth across
+CAPE_Y, CAPE_HALF, CAPE_THICK = 0.11, 0.17, 0.014       # behind the thighs' backs, as wide as the legs
 
 
 # --- the skeleton -------------------------------------------------------------------------------------------
@@ -216,8 +227,9 @@ def build_body(s: dict, resolution=0.006, with_hair=True):
     j = skeleton(s)
     g, lm, hd = s["girth"], s["limb"], s["head"]
     skull_top = None
-    if s["hair"] and with_hair:      # the skull's top, before the hair (metaballs of one name fuse: build it apart)
-        body0, *_ = build_body(dict(s, hair=False, name=s["name"] + "Skull"), resolution, with_hair=False)
+    if (s["hair"] or s["hat"]) and with_hair:   # the skull's top, before the hair or hat (metaballs of one name
+        body0, *_ = build_body(dict(s, hair=False, hat=False, skirt=None, cape=None, name=s["name"] + "Skull"),
+                               resolution, with_hair=False)     # fuse: build it apart)
         V0, _ = _arrays(body0)
         skull_top = V0[np.argmax(V0[:, 2])].copy()
         _remove(body0)
@@ -274,6 +286,15 @@ def build_body(s: dict, resolution=0.006, with_hair=True):
             tip = base + np.array([0.05 * math.cos(ang), 0.05 * math.sin(ang), 0.11]) * hd
             b.capsule(base, tip, 0.016 * hd)
         b.capsule(head_c + np.array([0, 0, 0.05]) * hd, head_c + np.array([0, 0.01, 0.21]) * hd, 0.018 * hd)
+    if s["hat"] and with_hair:          # a brim round the forehead and a crown over the skull, fused to it
+        b.ellipsoid(head_c + np.array([0, 0, HAT_BRIM_Z]) * hd, HAT_BRIM[0] * hd, HAT_BRIM[1] * hd, HAT_BRIM[2] * hd)
+        b.ellipsoid(head_c + np.array([0, 0, HAT_CROWN_Z]) * hd, HAT_CROWN[0] * hd, HAT_CROWN[1] * hd,
+                    HAT_CROWN[2] * hd)
+    if s["cape"]:                       # a thin sheet behind the legs, from the waist (fused there) to its hem
+        top_z, hem_z = pz + 0.03, s["cape"] * 1.7
+        for k in range(12):
+            z = top_z + (hem_z + 0.015 - top_z) * k / 11
+            b.ellipsoid((0, CAPE_Y * g, z), CAPE_HALF * g, CAPE_THICK, 0.035)
     body = b.to_mesh(s["name"])
     body.scale = (s["scale"],) * 3
     return body, truth, fingers, skull_top
@@ -542,6 +563,27 @@ def apply_fault(rig, mesh, rmap: dict, fault: str, skirt=None) -> dict:
                     W[idx[pick == k], names.index(b)] += w[pick == k]
                 touched[idx] = True
                 info["strips"][f"{i}.{side}"] = [int((pick == k).sum()) for k in range(4)]
+    elif fault == "spike":
+        first = lambda n: n[0] if isinstance(n, list) else n
+        arm = _limb_groups(rmap, "LowerArm", "L", set(names))
+        foot = first(rmap.get("Foot.L"))
+        if not arm or not foot or foot not in deform:
+            raise ValueError("spike: no LowerArm.L groups or Foot.L bone")
+        if foot not in names:            # a foot with no weights yet: its group made here
+            mesh.vertex_groups.new(name=foot)
+            names.append(foot)
+            W = np.hstack([W, np.zeros((len(W), 1))])
+        bone = rig.data.bones[first(rmap["LowerArm.L"])]
+        mid = np.array(rig.matrix_world @ ((bone.head_local + bone.tail_local) / 2))
+        on = W[:, [names.index(n) for n in arm]].sum(axis=1)
+        cand = np.nonzero(on >= 0.9 * on.max())[0] if on.max() > 0 else np.array([], int)
+        if not len(cand):
+            raise ValueError("spike: no vertex weighted to the left forearm")
+        k = int(cand[np.argmin(np.linalg.norm(V[cand] - mid, axis=1))])    # on the skin by the forearm's middle
+        W[k] = 0.0
+        W[k, names.index(foot)] = 1.0
+        touched[k] = True
+        info.update(vertex=k, to=foot, at=[round(float(x), 4) for x in V[k]])
     elif fault != "none":
         raise ValueError(f"unknown fault {fault!r}; known {list(FAULTS)}")
     if touched.any():
@@ -607,10 +649,10 @@ def selftest() -> tuple[int, list]:
     opts = {"spine_bones": 3, "fingers": "fixed", "adjust": None, "arm_angle": (30.0, 60.0),
             "arm_ratios": (0.42, 0.75), "symmetry_max": 0.02, "no_window_gate": False}
     with tempfile.TemporaryDirectory() as d:
-        rep = cast(d, ["standard", "mitten", "held_prop"], 0, 20000)
+        rep = cast(d, ["standard", "mitten", "held_prop", "hat", "cape"], 0, 20000)
         doc = json.load(open(os.path.join(d, "standard.truth.json"), encoding="utf-8"))
-        ok("cast: three bodies written", set(rep["bodies"]) == {"standard", "mitten", "held_prop"} and all(
-            os.path.getsize(b["glb"]) > 10000 for b in rep["bodies"].values()))
+        ok("cast: five bodies written", set(rep["bodies"]) == {"standard", "mitten", "held_prop", "hat", "cape"}
+           and all(os.path.getsize(b["glb"]) > 10000 for b in rep["bodies"].values()))
         ok("truth: no prop key on a body without one", "prop" not in doc["spec"] and doc["expect_fail"] == [])
         ok("truth: exam/1 with joints and finger joints", doc["schema"] == SCHEMA and "elbow.L" in doc["landmarks"]
            and "index3.L" in doc["landmarks"] and doc["fingers"]["separate"] == 4)
@@ -636,9 +678,10 @@ def selftest() -> tuple[int, list]:
         hl = {k: np.array(v) for k, v in hp["landmarks"].items()}
         V3, F3 = M.load_mesh(Path(os.path.join(d, "held_prop.glb")))
         board = V3[V3[:, 0] > hl["hand_tip.L"][0] + 0.01]
-        ok("held_prop: expects refused.held_prop; the board stands apart outside the hand's tip, from over the "
+        ok("held_prop: expects refused@markers and refused.held_prop; the board stands apart outside the hand's tip, from over the "
            "shoulder to under the tip; the truth is the body's (fingers apart, the tip on the hand)",
-           hp["expect_fail"] == ["refused.held_prop"] and hp["spec"]["prop"] == "L" and len(board) > 8
+           hp["expect_fail"] == ["refused@markers", "refused.held_prop"] and hp["spec"]["prop"] == "L"
+           and len(board) > 8
            and board[:, 2].max() > hl["shoulder.L"][2] and board[:, 2].min() < hl["hand_tip.L"][2] - 0.1
            and not (V3[:, 0] < hl["hand_tip.R"][0] - 0.01).any() and hp["fingers"]["separate"] == 4
            and np.linalg.norm(hl["hand_tip.L"] - hl["wrist.L"]) < 0.25 and hp["triangles"] == len(F3))
@@ -649,6 +692,21 @@ def selftest() -> tuple[int, list]:
             why = e
         ok("held_prop: arp_markers refuses it as held_prop beside the L arm",
            why is not None and why.reason == "held_prop" and "beside the L arm" in str(why))
+        ht = json.load(open(os.path.join(d, "hat.truth.json"), encoding="utf-8"))
+        V4, _ = M.load_mesh(Path(os.path.join(d, "hat.glb")))
+        top, skull = float(V4[:, 2].max()), ht["landmarks"]["head_top"]
+        brim = V4[np.abs(V4[:, 2] - (skull[2] - 0.025 * ht["height"])) < 0.01]
+        ok("hat: head_top is the skull's, under the crown by 0.03 H or more; the brim wider than the skull; no "
+           "refusal expected", ht["spec"]["hat"] is True and top - skull[2] > 0.03 * ht["height"]
+           and abs(top - ht["height"]) < 1e-3 and np.ptp(brim[:, 0]) > 0.25 and ht["expect_fail"] == [])
+        cp = json.load(open(os.path.join(d, "cape.truth.json"), encoding="utf-8"))
+        V5, F5 = M.load_mesh(Path(os.path.join(d, "cape.glb")))
+        cl = {k: np.array(v) for k, v in cp["landmarks"].items()}
+        mid = (cl["hip.L"][2] + cl["knee.L"][2]) / 2
+        cut = V5[(np.abs(V5[:, 2] - mid) < 0.01) & (np.abs(V5[:, 0] - (cl["hip.L"][0] + cl["hip.R"][0]) / 2) < 0.02)]
+        ok("cape: a sheet crosses the midline behind the legs halfway down the thigh, none in front; the truth "
+           "the plain body's", cp["spec"]["cape"] == 0.30 and len(cut) > 0 and cut[:, 1].min() > 0.05
+           and cp["expect_fail"] == [] and cp["fingers"]["separate"] == 4 and cp["triangles"] == len(F5))
         # a weight fault on a hand-made skin
         A.clear_scene()
         body, _ = A.build_runner()
@@ -672,6 +730,15 @@ def selftest() -> tuple[int, list]:
         sel = np.nonzero(W2[:, names.index("LowerArm.L")] > 0)[0]
         ok("elbow_blend: 50/50 at the elbow", info["joints"]["L"]["vertices"] > 20 and np.isclose(
             W2[:, names.index("UpperArm.L")], W2[:, names.index("LowerArm.L")]).sum() > 20)
+        W4 = weight_matrix(body, names)
+        info = apply_fault(rig, body, rmap, "spike")
+        W5 = weight_matrix(body, names)
+        diff = np.nonzero(np.abs(W5 - W4).sum(axis=1) > 1e-6)[0]
+        k = info["vertex"]
+        ok("spike: one vertex of the left forearm, all its weight on Foot.L; every other vertex unchanged",
+           info["changed_vertices"] == 1 and list(diff) == [k] and info["to"] == "Foot.L"
+           and W4[k, names.index("LowerArm.L")] > 0.5 and np.isclose(W5[k, names.index("Foot.L")], 1.0)
+           and np.isclose(W5[k].sum(), 1.0))
         info = apply_fault(rig, body, rmap, "rigid")
         W3 = weight_matrix(body, names)
         ok("rigid: one bone per vertex", set(np.unique(np.round(W3[W3 > 0], 4))) <= {1.0})

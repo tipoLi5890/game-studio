@@ -22,10 +22,10 @@ The shapes it reads, tried in this order:
   codex        codex_generate.py's output (`out` and `size`): the image, a `codex.size` gate when
                --expect-size was given; more than one image is refused (none was chosen)
   review       a pre-review stamped "review/1" (schemas/review-1.json, codex-visual
-               prereview.py): kind qa-sheet, the review and its two sheets (read next to it), the
-               subject as input (with its sha256), and in params the review's stage, verdict
-               (clear or flagged), flagged ids, reviewer and model. It sets no gate, no verdict
-               and no status: a person approves the subject. A draft (verdict "draft", not yet
+               prereview.py): kind qa-sheet, the review and every sheet it lists (one a and one
+               b per sheet, read next to it), the subject as input (with its sha256), and in
+               params the review's stage, verdict (clear or flagged), flagged ids, reviewer and
+               model. It sets no gate, no verdict and no status: a person approves the subject. A draft (verdict "draft", not yet
                through `prereview.py check`) is refused (exit 2), and so are a review whose
                answers no longer give its flagged ids, a sheet changed since the review, and
                --status approved

@@ -136,7 +136,10 @@
           "type": "object",
           "properties": {"glb": {"type": "string"}, "painted": {"type": "string", "description": "the part repainted by mesh-texture-paint; absent, the assembly takes paint/<part>/<stem>_painted.glb when it exists"},
                          "paint": {"type": "object", "description": "set when every paint try failed a gate: the part keeps its generated texture", "properties": {"status": {"enum": ["unpainted"]}, "reason": {"type": "string"}, "report": {"type": "string"}}},
-                         "attempts": {"type": "array", "description": "a hand: each generation job (its GLB, the gate exit and the failed gates); a failed registration or finger gate runs the job again with every sampler seed moved", "items": {"type": "object"}}}
+                         "attempts": {"type": "array", "description": "a hand: each generation job (its GLB, the gate exit and the failed gates); a failed generation, registration or finger gate runs the job again with every sampler seed moved; the mirror route adds the attempt \"mirrored\" (its GLB, mirror_of, source_glb, the gate exit)", "items": {"type": "object"}},
+                         "route": {"enum": ["generated", "mirrored"], "description": "a hand: generated = one of its own jobs passed; mirrored = every seed failed and the opposite hand's passing GLB, mirrored across x by hand_parts.py mirror (not turned), passed this hand's gates. A mirrored hand is never a mirror's source"},
+                         "mirror_of": {"type": "string", "description": "route mirrored: the part whose generated GLB was mirrored"},
+                         "accessories": {"type": "object", "description": "route mirrored, report only: per shared view pair (pairs), the two hands' redraws compared over the wrist, the largest patch differing by more than CIE76 ACC_DE; picture is gen/<hand>/mirror_sides.png. flagged stays null: the number does not tell a watch from a glove pattern laid a few pixels off, so a person looks at the picture for a watch or band the mirror carried across", "properties": {"pairs": {"type": "object"}, "flagged": {"type": ["boolean", "null"]}, "note": {"type": "string"}, "picture": {"type": "string"}, "error": {"type": "string"}}}}
         },
         "split": {
           "type": "object",

@@ -136,6 +136,28 @@ straight to the bones. Changed vertices mean one more `export` (gate `arp.hand_r
 changed the gate is still written, `reexport: false`, the pipeline's FBX standing);
 the arp report's `hand_reach` lists them per side.
 
+Before that, the bind's sawtooth is smoothed (`smooth_outliers`): over the mesh's edges (welded at
+seams), a vertex whose weights differ from its one-ring's mean by more than `OUTLIER` (0.3, half the
+L1 distance: the share of the vertex's weight that sits on other bones than the ring's) takes that
+mean, every such vertex at once, for up to three rounds; each changed row keeps its four largest
+weights. The voxel bind can interleave the torso's and the arm's weights from one vertex to the next
+in an armpit, and `arms_up` then tears that skin into shards (`deform.spike`); a joint's own gradient
+is left as it is. The arp report's `weight_smooth` gives the vertices moved and the largest
+deviation before and after; a change is exported again like `hand_reach`'s.
+
+## The skirt bind's edges: `autorig.py contract` on the skirt route
+
+`skirt_bind` (the module docstring has the weights) also closes the seam the region's lowest edge
+left (`hem_ring`): `skirt_region` keeps the body's box under the hem, so a hem that dips lower at the
+centre back stays on the bind beside rows the skirt bind moved, and a squat pulls the two apart into
+a long spike; the rows within `HEM_DROP` (0.02) × H under the hem, off the legs and joined to the
+region over the mesh's edges, join it (the report's `hem_ring`). On a cape (`cape.behind`) the rows
+in front of the legs' centres (the trousers under the belt) keep the bind as it was: the skirt's
+thigh share there leaves a seam against the leg skin beside them that `deep_squat` pulls into a
+spike at the front of the hips. A seam left at the seat's border with the thigh is the spike rung's
+(below): blending every border row into the skin beside it would tear a plain skirt fused to the
+legs inside the region (`deform.skirt_tear`).
+
 ## An elbow or knee that loses volume: gate, repair, re-export, re-gate
 
 `deform_gate.py` reports `deform.volume_loss_max` at `LowerArm.*` (elbow) or `LowerLeg.*` (knee)
@@ -144,8 +166,8 @@ time, each on a copy, re-gating after each, stopping at the first that passes bo
 gates; no rung loosens a limit:
 
 1. **The weights** (automated: `scripts/autorig.py deform`, or `all`; `--no-repair` turns it off).
-   Only when `deform.volume_loss_max` is the one failing gate and every joint over the limit is an
-   elbow or a knee. Each attempt opens `rig/<Name>_arp.blend`, runs the transfers below for that
+   When `deform.volume_loss_max` fails and every joint over the limit is an elbow or a knee (the
+   cross-side and spike rungs below may join it; any other failing gate ends the ladder). Each attempt opens `rig/<Name>_arp.blend`, runs the transfers below for that
    hinge on both sides at amount 1.0, `brt_arp` `export`, saves a copy into `repair/aN/` and gates
    that FBX. Next attempt: a hinge that only now fails is added at the same amount; volume held but
    `deform.self_intersection_p95` failed → amount 0.8, then 0.6; anything else ends the ladder with
@@ -160,9 +182,21 @@ gates; no rung loosens a limit:
    from the midline (faded in from half of it) each one's weight there goes in full to its mirrored
    twin (`brt_weights` `transfer`, share `reach`, so its own side keeps it). A sole bound to the
    other foot is that case. Still failing after the move: rebind.
+   `deform.spike` failing (alone or with those) is a rung too: the vertices named in each sample
+   over the limit (`spike.top`, the near ones beside them included) are smoothed round
+   (`smooth_patch`: the skin within `SPIKE_RADIUS` (0.04) × H over the edges takes its one-ring's
+   mean ten times, faded out by a smoothstep of the distance; skin farther away never changes;
+   `--spike-at`), after any hand-over in the same attempt. A spike that moves elsewhere adds those
+   vertices; the same vertices again end the ladder. An attempt that passes with an elbow or knee
+   inside the near band below that it did not repair goes on as the near ladder from it (its own
+   smoothing and moves kept, `near_tail`, at most three attempts in all); the pass with the larger
+   worst margin is taken on (`result` `kept_repair`, `kept`).
    **Near the limit.** The ladder also runs when every deform gate passed but an elbow's or knee's
    volume margin is under `--repair-near` (default 0.05, a loss past 0.35 × 0.95 = 0.3325): those
-   hinges at amount 1.0, then the rungs above. The bind kept is the one with the larger worst
+   hinges at amount 1.0, then the rungs above. After an attempt that passes, the next lighter
+   amount (0.8, then 0.6) on the same hinges, while each pass's worst margin beats every earlier
+   pass's (at most three attempts; one that fails a gate after a pass ends the ladder): a lighter
+   hand-over can fold less at the same volume. The bind kept is the one with the larger worst
    margin over the deform gates, the original or an attempt that passed every gate (an attempt
    that fails any gate never is); the stage still exits 0. The summary's `repair` block says
    `trigger` `near_limit` (`failed` on a failed gate), `result` `kept_repair` (its files are taken
@@ -209,6 +243,29 @@ is why it is the first rung. The weight repair, step by step:
 amount (1.0) hands each band over completely and leaves the crease band blended; take it down
 toward 0.8 or 0.6 when the intersections climb. When the two gates cannot both pass, go back to the
 marker and the views, not a looser limit.
+
+## Repeated runs, the kept run and the review spec
+
+- **`--repeat N`.** `autorig.stability.json` carries, beside each gate's spread, `gate_margins`:
+  per gate the margin of each run in run order (`stable`'s too, from each run's worst margin), null
+  where a run read none (a gate it never reached, a failure without a margin, `stable` for a run that
+  did not exit 0). The median of a list and its range are what a later bench compares against.
+- **The kept run in OUT.** The chosen `repeat/rN/`'s `rig/`, `export/`, `repair/` and `logs/` are
+  copied into OUT and every JSON report in those copies is rewritten to name the copies
+  (`repeat.moved` in the summary says from where), so `prereview.spec.json` and the reports read on
+  once `repeat/` is removed.
+- **The S6 review spec** (`prereview.spec.json`, for codex-visual `prereview.py new --spec`): three
+  sheets. `markers` (`markers_front`, `markers_side`; two columns, a 640 × 768 cell: large enough
+  to see a stray marker), `poses` (each pose front and `<pose>_side`; the cell is the largest front
+  or side picture, and a contact sheet only shrinks a picture larger than its cell, so every pose
+  keeps the deform gate's one figure scale) and `hands` (the fist's or mitten's close-up,
+  `<pose>_hand`, at its own size, so the fingers stay readable).
+- **An older spec** is removed only when this run rewrote or removed a file it lists (a picture,
+  the subject, the deform report) without writing a new one: `check` alone keeps it, `markers`
+  (its pictures drawn again) or `all --no-render` drops it.
+- **`secondary` alone** takes the passing or kept repair the newest `autorig.deform.json` or
+  `autorig.all.json` names: the chains go on its blend, and when nothing loose is chained the
+  result and the spec name its files.
 
 ## The stages by hand
 

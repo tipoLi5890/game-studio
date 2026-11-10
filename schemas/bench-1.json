@@ -68,6 +68,43 @@
             ],
             "description": "the least margin over the stages' gates; null when none carries one"
           },
+          "gate_margins": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "description": "with `all --repeat`: per gate name the margin of each run, in run order (null where a run gave none), as autorig.stability.json carries it, else read from each OUT/repeat/rN/ run's reports; compare's median rule reads it; null without --repeat (a bench without the key reads as one run)"
+          },
+          "repeat_steps": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "the steps each --repeat run read: the steps whose gates gate_margins stands for (others, secondary_*, keep the plain rule); null without --repeat or when a run's summary is gone"
+          },
+          "gate_margins_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "stability",
+              "runs",
+              null
+            ]
+          },
           "repair": {
             "type": "object",
             "required": [
@@ -323,6 +360,10 @@
                   "type": "string"
                 },
                 "description": "the bones the cross-side move gave weight from"
+              },
+              "spike": {
+                "type": "boolean",
+                "description": "the rung smoothed the skin round the deform report's spike vertices"
               },
               "passed": {
                 "type": "boolean"

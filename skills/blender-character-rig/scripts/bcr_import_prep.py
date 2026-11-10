@@ -19,7 +19,8 @@ the box more than 1 % of the height off them), at a real height, welded by posit
 
 Calling it again with the same `name` reuses the object and imports nothing.
 
-Returns `vertices_before`, `vertices_after`, `islands`, `extents`, `height`,
+Returns `vertices_before`, `vertices_after`, `islands`, `extents`, `height`, `centre_x`
+(the box's X centre, before scaling) and `centred_on_feet` (the X taken instead, when the feet decided it),
 `custom_normals_before`/`_after`. The weld keeps every face and every island:
 UVs live on face corners, so seams survive it. Gates: one_mesh, identity
 transform, origin_at_base, weld_kept_faces.
@@ -33,7 +34,8 @@ from mathutils import Matrix, Vector
 import bcr_common as C
 
 FEET, CENTRE_SHIFT = 0.15, 0.01    # x height: the feet's band, and how far the box centre may sit off it (a
-                                   # wide part on one side pulls it past 1 %; arms a few degrees apart stay well under)
+                                   # wide part on one side pulls it past 1 %; arms a few degrees apart move it
+                                   # less, and centring between the hands keeps their mirrored markers close)
 
 
 def _bounds(mesh):
@@ -72,6 +74,7 @@ def run(params: dict, tracker: C.Tracker) -> dict:
 
         low, high = _bounds(mesh)
         cx = (low.x + high.x) / 2
+        stats["centre_x"] = round(cx, 5)
         feet = [v.co.x for v in mesh.vertices if v.co.z < low.z + FEET * (high.z - low.z)]
         if feet and abs((min(feet) + max(feet)) / 2 - cx) > CENTRE_SHIFT * (high.z - low.z):
             cx = (min(feet) + max(feet)) / 2      # a part widens one side: centre on the feet, not the box
@@ -120,4 +123,5 @@ def run(params: dict, tracker: C.Tracker) -> dict:
         extents=high - low, height=high.z - low.z,
         custom_normals_before=stats.get("custom_normals_before"), custom_normals_after=mesh.has_custom_normals,
         materials=[m.name for m in mesh.materials],
+        centre_x=stats.get("centre_x"), centred_on_feet=stats.get("centred_on_feet"),
     )

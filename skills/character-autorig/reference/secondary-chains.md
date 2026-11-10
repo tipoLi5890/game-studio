@@ -82,8 +82,11 @@ joined to them). The six blend round one ring and share its skin; where a vertex
 than four weights, chains merge only with chains on the same bone, then that bone's remainder goes
 into its own chain, so a pose moves the skirt as the bind did and the Blender gates read the same.
 No shorts hem is searched under a skirt. **A cape** reaches the hem only behind: with both back
-sectors live and neither front one it is chained on its live sectors, each half hung from the thigh it
-hangs behind (one parent for both tears it in a squat). A back bulge with at least half its skin in the
+sectors live and neither front one it is chained on its live sectors, each half hung from its own
+side's thigh or shoulder, whichever holds more of its skin (one parent for both halves tears the cape
+in a squat). Hung from a shoulder (the skirt bind keeps a cape's own cloth on the bind's body share),
+a half takes its share from that shoulder and the upper torso only, so the seat's skin under the cape,
+on Hips and the thighs, gets no chain weight and keeps moving with them. A back bulge with at least half its skin in the
 skirt's region is the coat's or the cape's own drape, never a bag (`detect.back.rejected`).
 
 **Weights.** A chain's share ramps from 0 at its root to its maximum along it, feathered at the

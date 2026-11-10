@@ -14,11 +14,13 @@ SPEC.json:
     {"title": "Runner v03 QA",              optional, a line above the cells
      "cols": 4, "cell": 512,                 cell = side in px, or [w, h]
      "bg": "#202020",                        optional sheet and cell colour
-     "items": [{"image": "qa/front_00001.png", "label": "front", "frame": 12}, ...]}
+     "items": [{"image": "qa/front_00001.png", "label": "front", "frame": 12,
+                "note": "showcase | game"}, ...]}
 
   `image` is relative to the spec's folder. `label` is printed above the cell;
   `frame`, when given, is printed after it ("f12") and, for an animated file
-  (GIF, APNG, WebP), picks that frame. An image larger than the cell is
+  (GIF, APNG, WebP), picks that frame. `note`, when given, is a second caption
+  line in grey (the strip grows only on a sheet where some item has one). An image larger than the cell is
   scaled down to fit, aspect kept; a smaller one stays at its own size,
   centred. Transparency is laid over `bg`.
 
@@ -140,14 +142,17 @@ def font(px: int):
         return ImageFont.load_default()
 
 
-def load_item(item: Any, base: Path, index: int) -> tuple[Image.Image, str]:
-    """The item's image (RGBA, its frame picked) and its caption."""
+def load_item(item: Any, base: Path, index: int) -> tuple[Image.Image, str, str]:
+    """The item's image (RGBA, its frame picked), its caption and its note ("" when none)."""
     if not isinstance(item, dict) or not isinstance(item.get("image"), str):
         raise SpecError(f"item {index}: needs an image path")
     label = item.get("label", "")
     frame = item.get("frame")
     if not isinstance(label, str):
         raise SpecError(f"item {index}: label must be text")
+    note = item.get("note", "")
+    if not isinstance(note, str):
+        raise SpecError(f"item {index}: note must be text")
     if frame is not None and (isinstance(frame, bool) or not isinstance(frame, int) or frame < 0):
         raise SpecError(f"item {index}: frame must be a whole number from 0")
     path = Path(item["image"])
@@ -165,7 +170,7 @@ def load_item(item: Any, base: Path, index: int) -> tuple[Image.Image, str]:
     except (OSError, ValueError) as exc:
         raise SpecError(f"item {index}: cannot read {path}: {exc}") from exc
     caption = label + (f"  f{frame}" if frame is not None else "")
-    return picture, caption.strip()
+    return picture, caption.strip(), note.strip()
 
 
 def permutation(count: int, seed: int) -> list[int]:
@@ -190,10 +195,12 @@ def compose(spec: dict[str, Any], items: list, base: Path) -> Image.Image:
     title = spec.get("title")
     if title is not None and not isinstance(title, str):
         raise SpecError("title must be text")
-    return lay_out([(picture, [(caption, WHITE)]) for picture, caption in loaded], cols, (cw, ch), bg, title)
+    return lay_out([(picture, [(caption, WHITE)] + ([(note, GREY)] if note else []))
+                    for picture, caption, note in loaded], cols, (cw, ch), bg, title)
 
 
 WHITE = (255, 255, 255)
+GREY = (170, 170, 170)
 
 
 def lay_out(cells: list, cols: int, cell: tuple[int, int], bg: tuple[int, int, int],
@@ -234,18 +241,23 @@ def shuffled(items: Any, seed: int | None) -> tuple[Any, list[int] | None]:
     return [items[k] for k in perm], perm
 
 
-def build(spec_path: Path, out: Path, seed: int | None = None) -> list[tuple[Path, Image.Image, int, list[int] | None]]:
+def build(spec_path: Path | dict, out: Path, seed: int | None = None,
+          base: Path | None = None) -> list[tuple[Path, Image.Image, int, list[int] | None]]:
     """Every sheet the spec asks for, composed in memory: (path, image, item count, the cell
-    order when --order shuffled it)."""
-    try:
-        spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise SpecError(f"cannot read {spec_path}: {exc.strerror or exc}") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise SpecError(f"{spec_path} is not JSON: {exc}") from exc
+    order when --order shuffled it). `spec_path` may be the spec itself (a dict), its images
+    then relative to `base`."""
+    if isinstance(spec_path, dict):
+        spec, base = spec_path, (base or Path.cwd()).resolve()
+    else:
+        try:
+            spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise SpecError(f"cannot read {spec_path}: {exc.strerror or exc}") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise SpecError(f"{spec_path} is not JSON: {exc}") from exc
+        base = spec_path.resolve().parent
     if not isinstance(spec, dict):
         raise SpecError(f"{spec_path}: the spec is a JSON object")
-    base = spec_path.resolve().parent
     if ("items" in spec) == ("sheets" in spec):
         raise SpecError("the spec takes items or sheets, one of the two")
     if "items" in spec:
@@ -310,7 +322,10 @@ def commit(staged: list[tuple[Path, Path]]) -> None:
                 pass
 
 
-def run(spec: Path, out: Path, required: list[Path], seed: int | None = None) -> tuple[int, dict[str, Any]]:
+def run(spec: Path | dict, out: Path, required: list[Path], seed: int | None = None,
+        base: Path | None = None) -> tuple[int, dict[str, Any]]:
+    """Compose and write the sheets (`spec` a path, or the spec as a dict with its images relative to
+    `base`): (exit code, the printed result)."""
     fmt = image_format(out)
     if fmt is None:
         return 2, {"error": f"--out {out}: the suffix names no image format Pillow writes "
@@ -321,7 +336,7 @@ def run(spec: Path, out: Path, required: list[Path], seed: int | None = None) ->
     if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or seed < 0):
         return 2, {"error": f"--order {seed}: the seed is a whole number from 0", "required": checks}
     try:
-        built = build(spec, out, seed)
+        built = build(spec, out, seed, base)
     except SpecError as exc:
         return 3, {"error": str(exc), "required": checks}
     # every sheet to a temporary name first, renamed only once all are saved
@@ -426,6 +441,27 @@ def selftest() -> int:
         checks.append(("nothing left on failure", code == 3 and left == ["anim-vault.png"]))
         code, res = run(t / "qa.json", t / "out" / "qa.jpg", [])
         checks.append(("jpeg", code == 0 and Image.open(res["written"][0]).format == "JPEG"))
+
+        # a note: a grey second caption line; the strip grows only where some item has one
+        noted = dict(spec, items=[dict(spec["items"][0], note="showcase | game")] + spec["items"][1:])
+        code, res = run(noted, t / "out" / "noted.png", [], base=t)
+        sheet_n = Image.open(t / "out" / "noted.png").convert("RGB") if code == 0 else None
+        label_px = max(14, min(32, 256 // 20))
+        title_h, strip2 = label_px + 18, 2 * label_px + 16
+        greys = set()
+        if sheet_n is not None:
+            for x in range(8, 248):
+                for y in range(title_h + label_px + 6, title_h + 2 * label_px + 8):
+                    px = sheet_n.getpixel((x, y))
+                    if px != (32, 32, 32):
+                        greys.add(px[0] == px[1] == px[2])
+        checks.append(("note: a second, grey line", code == 0 and sheet_n.size == (1024, title_h + 2 * (256 + strip2))
+                       and greys == {True} and sheet_n.getpixel((256 * 2 + 128, title_h + strip2 + 128)) == (80, 200, 30)))
+        checks.append(("a dict spec without a note is the file spec's sheet",
+                       run(spec, t / "out" / "qa_dict.png", [], base=t)[0] == 0
+                       and (t / "out" / "qa_dict.png").read_bytes() == (t / "out" / "qa.png").read_bytes()))
+        (t / "badnote.json").write_text(json.dumps(dict(spec, items=[dict(spec["items"][0], note=3)])))
+        checks.append(("a note that is not text", run(t / "badnote.json", t / "out" / "bn.png", [])[0] == 3))
 
         # --order: the same seed gives the same order; the cells move with their labels
         code, res = run(t / "qa.json", t / "out" / "qa_b.png", [], seed=7)

@@ -60,7 +60,10 @@ with the body height H; any of them replaced by a marker chain, reference/second
               SKIRT_FADE x H of the legs' own skin (a skirt joined to them); the six blend round the ring and
               share its skin (one ring, not one region each). Fewer than four live sectors is no hem, unless
               both back sectors are live and neither front one: a cape, chained on its live sectors, each half
-              hung from the thigh behind which it hangs (as the skirt bind moves it). A back
+              hung from its own side's thigh or shoulder, whichever holds more of its skin (one bone for both
+              halves tears it in a squat); hung from a shoulder it takes its share from that shoulder and the
+              upper torso only (the skirt bind keeps a cape's own cloth on the bind's body share), so the seat's
+              skin under it keeps moving with Hips and the thighs. A back
               bulge mostly of the skirt's own skin is its drape, not a bag; shorts_hem is not searched (the skirt
               covers the thighs)
   shorts_hem  per leg, the largest drop of the median skin radius around the thigh axis (hip to
@@ -165,6 +168,7 @@ for _s, _S in (("l", "L"), ("r", "R")):
                       f"Foot.{_S}": f"foot.{_s}"})
 LIMB_ROLES = ("Shoulder", "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot")
 TORSO = ("Hips", "Spine", "Chest", "UpperChest", "Neck", "Shoulder.L", "Shoulder.R")
+CAPE_TORSO = ("Spine", "Chest", "UpperChest")   # a cape hung from above: its hem chains take weight from these
 PONYTAIL = ("Head",) + TORSO   # a marker hair chain's skin and sources: a ponytail hangs onto the neck and back
 
 # Defaults per kind: stiffness, drag, gravity, wind, inertia, max angle, particle radius (x H),
@@ -830,10 +834,20 @@ def detect_skirt_hem(body, taken, skirt, skip=()):
         su, _ = polyline_u(co[idx], joints)
         share = np.zeros((len(co), 2))
         share[idx] = s[:, None] * split_bones(su, joints)
-        cape = info.get("hem", "").startswith("a cape")   # a cape's halves hang behind their own legs: as the bind
-        parent = pick_parent(body, share.sum(1), [f"UpperLeg.{nm[-1]}"] if cape else ["UpperLeg.L", "UpperLeg.R", "Hips"])
-        out.append(chain_dict(nm, "hem", joints, share, parent,
-                              source_bones(body, ["Hips", "Spine", "UpperLeg.L", "UpperLeg.R"]), az=a, ring="skirt"))
+        cape = info.get("hem", "").startswith("a cape")
+        if cape:   # each half hangs from its own side as the bind hung it: that side's thigh or shoulder, never one
+            S = nm[-1]   # bone for both halves (it tears the cape in a squat)
+            parent = pick_parent(body, share.sum(1), [f"UpperLeg.{S}", f"Shoulder.{S}"]) or pick_parent(
+                body, share.sum(1), list(CAPE_TORSO))
+            # from what the half hangs on: a cape hung on the thighs takes the thighs' weight; one the bind hung
+            # from above (the skirt bind keeps its cloth there) takes only the upper torso's and that shoulder's, so
+            # the seat's own skin under it (on Hips and the thighs) gets no chain weight and keeps moving with them
+            sources = source_bones(body, ["Hips", "Spine", "UpperLeg.L", "UpperLeg.R"] if parent.startswith("UpperLeg")
+                                   else list(CAPE_TORSO) + [f"Shoulder.{S}"])
+        else:
+            parent = pick_parent(body, share.sum(1), ["UpperLeg.L", "UpperLeg.R", "Hips"])
+            sources = source_bones(body, ["Hips", "Spine", "UpperLeg.L", "UpperLeg.R"])
+        out.append(chain_dict(nm, "hem", joints, share, parent, sources, az=a, ring="skirt"))
     return out, info
 
 

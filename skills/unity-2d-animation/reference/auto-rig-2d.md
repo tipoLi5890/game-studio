@@ -58,7 +58,7 @@ character's own left and right, so `_R` is on screen left) or `_near` / `_far` i
 | `foot_X` | `knee_X`, `ankle_X` |
 | `hair*`, `bag*`, `tail*`, `scarf*`, `cape*`, `ponytail*`, `ribbon*` | its own `<layer>_pivot`, hung from the item's top: hair from `neck`, anything else from `hips`, `chest` or `neck` |
 | `prop_<name>_X` (a held prop: a pole, a shield) | `wrist_X`, rigid, so it moves with that hand. A rig file can bind it to `elbow_X` instead |
-| `prop_<name>` (stood on: a board) | `board`, a child of `hips`, rigid; the bone comes from a rig file (`layer_split.py --props name@feet=...`), from the layers alone it rides the nearest bone. `RigDriver2D` keeps it on the ground and plants the feet on it |
+| `prop_<name>` (stood on: a board) | `board`, a child of `hips`, rigid; the bone comes from a rig file (`layer_split.py --props name@feet=...`), from the layers alone it rides the nearest bone. `RigDriver2D` keeps it on the ground and plants the feet on it. `prop_<name>_under` (the deck under a sole the board is drawn over) rides the same bone; the board's bounds come from the largest layer on it |
 | anything else | the nearest bone, rigid |
 
 **Bones are named after joints, never after a part.** The importer renames a bone that shares

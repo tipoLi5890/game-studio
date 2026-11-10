@@ -22,6 +22,9 @@ later, from the distribution of real sets.
                                 moved past the other (A -> B -> A on the leg sides). Legs of two
                                 colours are read by colour; legs of one colour by shape: the two leg
                                 blobs below the crotch, their shading, their positions. More is worse.
+  motion.lead_leg               1 when the same leg (the near one, or the far one) is in front in every
+                                frame read: a run or walk whose legs swing without ever trading places,
+                                0 when the forward leg changes, null when it cannot be read (see below).
 
 The seam distance is the one sprite-from-video's loop-detection reference defines: every frame
 shrunk to fit 96 px, RGB multiplied by alpha, mean absolute RGBA difference in 0..1. Here the
@@ -43,6 +46,19 @@ Examples
   audit_identity.py out/runner_run --still ArtDirection/runner_base.png --out review/identity.json
   audit_identity.py out/runner_run/frames.json --side out/runner_run_side --sims sims.json --out review/identity.json
   audit_identity.py frames/ --no-loop --embed --out review/attack/identity.json
+
+motion.lead_leg reads a side or three-quarter run or walk. In each frame whose legs are apart (the
+two leg blobs below the crotch), the forward blob is the one along the facing direction (--facing,
+else the head's offset from the torso axis, when every frame offsets the same way by at least
+FACING_MIN of the height; facing only names the leading leg near or far, the value does not need it).
+Which blob is the near leg is a vote of three cues: draw order at the
+crotch (the near leg's inner outline carries on above the crotch as an L* step edge, the far leg's
+ends there), the brighter median L* (LIGHT_VOTE), and the larger area (AREA_VOTE). A cue below its
+margin abstains; a frame is read when two cues agree and none disagrees. The clip reads 1 when every
+read frame tags the same leg forward, 0 when the tags differ, provided the read frames cover at
+least half the loop and the legs' spacing swings (SWING_MIN of its largest); else null with the
+reason. A front view (idle, cheer) or legs that move together (a hop) give legs that look alike, so
+too few frames are read.
 
 Exit codes: 0 the report was written · 1 usage · 2 nothing to read (no frame; the report, if
 written, has `pass: false` and `refused`). `--selftest`: 0 pass, 2 fail.
@@ -80,8 +96,15 @@ LEG_COVER = 0.85                 # the two leg blobs hold this share of the core
 LEG_MOVE = 0.5                   # a leg moving this share of the legs' spacing in one step may have passed the other
 SHADE_SEP_DE = 3.0               # two leg blobs this alike (CIE76) cannot be told apart by their look
 SEAM_SATURATED = 1.25            # span_ratio below this: frames any distance apart read about one step
+FACING_MIN = 0.025               # auto facing: the head sits this share of the height off the torso axis
+LIGHT_VOTE = 3.0                 # the near leg is brighter by this much median L* (else the cue abstains)
+AREA_VOTE = 1.30                 # the near leg is this many times larger (else the cue abstains)
+EDGE_STEP = 2.0                  # an L* step edge: gradient magnitude above this (L* per px)
+DRAW_VOTE = 0.5                  # draw order: one leg's edge carries on above the crotch this much more
+DRAW_ROWS = 0.08                 # draw order: the rows above the crotch looked at, a share of the height
+SWING_MIN = 0.10                 # the legs' spacing changes by this share of its largest over the clip
 GATES = ("identity.frame_to_frame_min", "identity.still_min", "identity.still_mean", "identity.front_side",
-         "motion.loop_seam_ratio", "motion.flicker_share", "motion.limb_swap_frames")
+         "motion.loop_seam_ratio", "motion.flicker_share", "motion.limb_swap_frames", "motion.lead_leg")
 
 
 class UsageParser(argparse.ArgumentParser):
@@ -428,6 +451,124 @@ def read_limbs(labs, cores, loop):
     return s2, detail, ""
 
 
+def head_offset(core):
+    """The head's x offset from the torso axis, over the core's height (+ = right), or None."""
+    ys = np.nonzero(core.any(axis=1))[0]
+    if not len(ys):
+        return None
+    top, h = int(ys.min()), int(ys.max() - ys.min() + 1)
+    hx = so.head_x(core)
+    tx = np.nonzero(core[top + int(TORSO_BAND[0] * h):top + max(int(TORSO_BAND[1] * h), int(TORSO_BAND[0] * h) + 1)])[1]
+    if hx is None or not len(tx):
+        return None
+    return (hx - float(tx.mean())) / h
+
+
+def read_facing(cores, given):
+    """(+1 right / -1 left or None, how, why)."""
+    if given in ("left", "right"):
+        return (1 if given == "right" else -1), "given", ""
+    offs = [head_offset(c) for c in cores]
+    if any(o is None for o in offs) or not offs:
+        return None, "auto", "facing not read: a frame has no head or torso band; give --facing"
+    med = float(np.median(offs))
+    if not (all(o > 0 for o in offs) or all(o < 0 for o in offs)) or abs(med) < FACING_MIN:
+        return None, "auto", (f"facing not read: the head's offset from the torso axis changes side or is "
+                              f"under {FACING_MIN:g} of the height (median {med:+.3f}); give --facing")
+    return (1 if med > 0 else -1), "auto", ""
+
+
+def draw_support(core, L, cut, blobs, h):
+    """For each leg blob, the share of the rows just above the crotch where its inner outline, carried
+    on by its slope below the crotch, meets an L* step edge: the near leg's outline crosses the far
+    leg, the far leg's ends at the near one. Only rows where the two carried-on outlines are more than
+    two tolerances apart count (at the crotch they coincide); None when fewer than 3 rows do."""
+    m, tol = max(4, int(DRAW_ROWS * h)), max(2, int(0.012 * h))
+    gy, gx = np.gradient(L)
+    edge = so.erode(core, 3) & (np.hypot(gx, gy) > EDGE_STEP)
+    fits = []
+    for mask, inner in zip(blobs, (np.max, np.min)):
+        ys, xs = [], []
+        for y in range(cut, min(core.shape[0], cut + max(4, int(0.05 * h)))):
+            row = np.nonzero(mask[y])[0]
+            if len(row):
+                ys.append(y)
+                xs.append(float(inner(row)))
+        if len(ys) < 3:
+            return None
+        fits.append(np.polyfit(ys, xs, 1))
+    hits, rows = [0, 0], 0
+    for y in range(max(0, cut - m), cut):
+        xs = [int(round(np.polyval(f, y))) for f in fits]
+        if abs(xs[0] - xs[1]) <= 2 * tol:
+            continue
+        rows += 1
+        for k, x in enumerate(xs):
+            hits[k] += bool(edge[y, max(0, x - tol):max(0, x + tol + 1)].any())
+    return None if rows < 3 else [x / rows for x in hits]
+
+
+def near_vote(core, L, legs, h):
+    """(index of the near blob 0/1 or None, {cue: vote 0/1/None}). Two cues must agree and none disagree."""
+    cut, ml, mr = legs
+    votes = {}
+    sup = draw_support(core, L, cut, (ml, mr), h)
+    votes["draw"] = None if sup is None or abs(sup[0] - sup[1]) < DRAW_VOTE else int(sup[1] > sup[0])
+    ll, lr = float(np.median(L[ml])), float(np.median(L[mr]))
+    votes["light"] = None if abs(lr - ll) < LIGHT_VOTE else int(lr > ll)
+    al, ar = int(ml.sum()), int(mr.sum())
+    votes["area"] = None if max(al, ar) < AREA_VOTE * min(al, ar) else int(ar > al)
+    said = [v for v in votes.values() if v is not None]
+    near = said[0] if len(said) >= 2 and len(set(said)) == 1 else None
+    return near, dict(votes, draw_support=None if sup is None else [round(x, 3) for x in sup],
+                      l_star=[round(ll, 2), round(lr, 2)], px=[al, ar])
+
+
+def lead_leg(frames, labs, cores, loop, facing_arg):
+    """(1 / 0 / None, extra, detail, why) — see motion.lead_leg in the docstring."""
+    n = len(frames)
+    facing, how, fwhy = read_facing(cores, facing_arg)
+    rows, spacing = [], []
+    for c, lb in zip(cores, labs):
+        ys = np.nonzero(c.any(axis=1))[0]
+        legs = leg_blobs(c) if len(ys) else None
+        if legs is None:
+            rows.append({"apart": False})
+            spacing.append(0.0)
+            continue
+        h = int(ys.max() - ys.min() + 1)
+        xl, xr = (float(np.nonzero(m)[1].mean()) for m in legs[1:])
+        spacing.append((xr - xl) / h)
+        near, votes = near_vote(c, lb[..., 0], legs, h)
+        row = {"apart": True, "near": None if near is None else ("left", "right")[near], "votes": votes}
+        if near is not None and facing is not None:
+            forward = 1 if facing > 0 else 0
+            row["forward"] = "near" if forward == near else "far"
+        rows.append(row)
+    sp = np.array(spacing)
+    swing = round(float((sp.max() - sp.min()) / sp.max()), 4) if n and sp.max() > 0 else 0.0
+    read = [r for r in rows if r.get("near")]
+    extra = {"read": len(read), "frames_total": n, "swing": swing,
+             "facing": None if facing is None else ("right" if facing > 0 else "left"), "facing_from": how}
+    detail = {"frames": rows, "spacing": [round(x, 4) for x in spacing]}
+    if n < 3:
+        return None, extra, detail, f"{n} frame(s): a lead leg needs a cycle of at least 3"
+    if swing < SWING_MIN:
+        return None, extra, detail, (f"the legs' spacing barely changes (swing {swing:g} < {SWING_MIN:g}): "
+                                     "no stride to read (an idle, a stand)")
+    if 2 * len(read) < n:
+        return None, extra, detail, (f"{len(read)} of {n} frames read (fewer than half): the legs look alike "
+                                     "(a front view, legs that move together) or the cues disagree")
+    # the near leg on one side in every read frame is the same leg forward in every frame, whichever way
+    # the character faces: facing only names that leg (near or far)
+    sides = {r["near"] for r in read}
+    value = 1 if len(sides) == 1 else 0
+    extra["lead"] = read[0]["forward"] if value and facing is not None else None
+    if value and facing is None:
+        extra["lead_why"] = fwhy
+    return value, extra, detail, ""
+
+
 # ---------------------------------------------------------------- identity ----
 def rel(path, folder):
     try:
@@ -584,6 +725,8 @@ def run(argv):
     em.add_argument("--embed", action="store_true", help="measure the embeddings here with embed.py (needs torch)")
     p.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"],
                    help="--embed: the torch device (default auto: cuda, then mps, then cpu)")
+    p.add_argument("--facing", choices=["left", "right"],
+                   help="motion.lead_leg: the way the character faces (default: read from the head's offset)")
     p.add_argument("--out", required=True, metavar="JSON", help="the gate/1 report; pairs.json goes beside it")
     a = p.parse_args(argv)
 
@@ -617,7 +760,7 @@ def run(argv):
 
     # ---- motion
     frames = [load_rgba(f) for f in files]
-    gates, missing, detail, seam_warning = [], [], {}, None
+    gates, missing, detail, seam_warning, warnings_motion = [], [], {}, None, []
     if len({f.shape for f in frames}) > 1:
         why = "the frames are not one canvas size"
         for name in GATES[4:]:
@@ -654,6 +797,16 @@ def run(argv):
         detail["limbs"] = ldetail
         if why:
             missing.append({"name": "motion.limb_swap_frames", "why": why})
+        if all(f[..., 3].min() == 255 for f in frames):
+            lv, lextra, ld, why = None, {}, {}, "the frames are opaque: no silhouette to split into legs"
+        else:
+            lv, lextra, ld, why = lead_leg(frames, labs, cores, loop, a.facing)
+        gates.append(report_gate("motion.lead_leg", lv, **lextra))
+        detail["lead_leg"] = ld
+        if why:
+            missing.append({"name": "motion.lead_leg", "why": why})
+        if lextra.get("lead_why"):
+            warnings_motion.append(f"motion.lead_leg reads 1 but does not name the leg: {lextra['lead_why']}")
 
     # ---- identity: pairs.json always; values from --sims, --embed, or not measured
     pairs = build_pairs(files, a.still, side, loop)
@@ -681,6 +834,7 @@ def run(argv):
         warnings.append(f"embeddings not measured: {route_why}")
     if seam_warning:
         warnings.append(seam_warning)
+    warnings += warnings_motion
     ig, im = identity_gates(pairs, sims, route_why)
     gates = ig + gates
     missing = im + missing
@@ -888,6 +1042,62 @@ def selftest():
         g, d, why = limbs("joined", [runner(k / n, shade=True, joined=True) for k in range(n)])
         check("legs that always touch: not measured, not 0, said why",
               g["value"] is None and "touch" in why and not any(d["apart"]))
+
+        # lead leg: a side-view courier runner, the near leg lit, wider and drawn last, each leg outlined
+        from PIL import ImageDraw
+        LIT, SHADOW, INK = (225, 170, 120), (165, 115, 75), (60, 40, 30)
+
+        def strider(near_x, far_x, look=True, w_near=18, w_far=11, k=2):
+            """A 256 px runner: feet at hip + near_x / far_x (x k px; + = forward, it faces right)."""
+            im = Image.new("RGBA", (128 * k, 128 * k), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            d.rectangle((48 * k, 30 * k, 82 * k, 78 * k), fill=(70, 110, 200, 255))           # torso
+            d.ellipse((60 * k, 6 * k, 88 * k, 34 * k), fill=(235, 190, 150, 255))   # head, ahead of the torso axis
+            legs = [(far_x, SHADOW if look else LIT, w_far if look else w_near),
+                    (near_x, LIT, w_near)]
+            for fx, col, w in legs:                                          # far first, near over it
+                hx = 64
+                poly = [((hx - w / 2) * k, 70 * k), ((hx + w / 2) * k, 70 * k), ((hx + fx + w / 2) * k, 122 * k),
+                        ((hx + fx - w / 2) * k, 122 * k)]
+                d.polygon(poly, fill=col + (255,), outline=INK + (255,), width=2 * k)
+            return np.asarray(im).copy()
+
+        def lead(name, frames, *extra):
+            _, r, _ = go(write(os.path.join(tmp, name), frames), *extra, "--out",
+                         os.path.join(tmp, "r_" + name, "report.json"))
+            return gate(r, "motion.lead_leg"), {m["name"]: m["why"] for m in r["not_measured"]}.get(
+                "motion.lead_leg", ""), r
+
+        swing = [10, 16, 22, 26, 22, 16, 10, 6]
+        g, _, r = lead("lead_const", [strider(s, -s) for s in swing])
+        check("lead leg: the near leg always forward reads 1, near, facing read from the head",
+              g["value"] == 1 and g["lead"] == "near" and g["facing"] == "right" and g["read"] >= 4)
+        g, _, _ = lead("lead_const_far", [strider(-s, s) for s in swing])
+        check("lead leg: the far leg always forward reads 1, far", g["value"] == 1 and g["lead"] == "far")
+        alt = [int(round(24 * math.sin(2 * math.pi * k / 8))) for k in range(8)]
+        g, _, r = lead("lead_alt", [strider(a_, -a_) for a_ in alt])
+        rows = r["detail"]["lead_leg"]["frames"]
+        check("lead leg: legs that trade places read 0, the crossing frames not read",
+              g["value"] == 0 and g["lead"] is None and rows[0]["apart"] is False
+              and {x.get("forward") for x in rows if x.get("near")} == {"near", "far"})
+        g, _, _ = lead("lead_const_left", [strider(s, -s) for s in swing], "--facing", "left")
+        check("lead leg: --facing names the leg and leaves the value", g["value"] == 1 and g["lead"] == "far"
+              and g["facing"] == "left")
+        g, why, _ = lead("lead_front", [strider(s, -s, look=False) for s in swing])
+        check("lead leg: legs that look alike (a front view): null, not 0, said why",
+              g["value"] is None and "fewer than half" in why)
+        g, why, _ = lead("lead_idle", [strider(12, -12) for _ in range(8)])
+        check("lead leg: no stride (an idle): null, said why", g["value"] is None and "barely changes" in why)
+        g, why, r = lead("lead_mixed", [strider(s, -s, w_near=9, w_far=16) for s in swing])
+        votes = [x["votes"] for x in r["detail"]["lead_leg"]["frames"] if x.get("apart")]
+        check("lead leg: the near leg lit but narrower, cues disagree: no frame read, null",
+              g["value"] is None and "fewer than half" in why and g["read"] == 0
+              and any(v["light"] is not None and v["area"] is not None and v["light"] != v["area"] for v in votes))
+        _, _, r = lead("lead_const", [strider(s, -s) for s in swing])
+        check("lead leg: on outlined legs the draw order votes, with the others",
+              sum(1 for x in r["detail"]["lead_leg"]["frames"] if x.get("near") and x["votes"]["draw"] == 1) >= 2)
+        g, why, _ = lead("lead_short", [strider(s, -s) for s in swing[:2]])
+        check("lead leg: two frames: null", g["value"] is None and "at least 3" in why)
 
         # the seat: a frame drawn 5 px to the side is moved back by audit_frames' slip
         base = runner(0.0)

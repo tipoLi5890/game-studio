@@ -25,6 +25,9 @@ pixels, and the two things that used to go wrong are both handled:
   * Pasting with the image as its own mask onto a transparent canvas SQUARES the
     alpha of every semi-transparent pixel (128 -> 64), thinning every soft rim.
     The paste is now mask-free.
+  * LANCZOS rings past a keyed edge: a band of alpha 1-3 pixels in noise colours
+    round every scaled subject. It is cleared unless the source has alpha 1-3
+    pixels of its own (a glow fading out), so no `--defringe` pass is needed.
 
 ANIMATION frames do NOT belong here: this script centres every cell on its own
 bounding box, so use `sheet_to_frames.py`, which seats frames on one reference by
@@ -58,6 +61,8 @@ Examples:
   slice_grid.py grid_keyed.png --rows 2 --cols 2 --gutters nominal --inset-frac 0.06 --raw-bbox ...
   # hard-edged art: scale with NEAREST instead of LANCZOS (warns when the factor is not an integer)
   slice_grid.py grid_keyed.png --rows 2 --cols 2 --resample nearest --outdir OUT
+
+--selftest checks the ring clearing here and in normalize_set.py (one JSON line, exit 0 or 1).
 
 Requires Pillow (use codex's imagegen venv: ~/.codex/imagegen-venv/bin/python).
 """
@@ -140,11 +145,21 @@ def core_offset(path):
             abs((core[0] + core[2]) / 2 - im.width / 2), abs((core[1] + core[3]) / 2 - im.height / 2))
 
 
+def clear_ring(src, out):
+    """LANCZOS rings past a keyed edge: a 1-3 px band of pixels at alpha 1-3 in noise colours
+    (what `key_unmix.py --defringe` would choke away). Cleared to transparent when the source
+    had no alpha 1-3 pixel of its own (a glow that fades through those values keeps them)."""
+    if any(src.getchannel("A").histogram()[1:4]):
+        return out
+    keep = out.getchannel("A").point(lambda p: 255 if p >= 4 else 0)
+    return Image.composite(out, Image.new("RGBA", out.size, (0, 0, 0, 0)), keep)
+
+
 def place(content, core, canvas_w, canvas_h, scale):
     """Scale the content, put the CORE's centre on the canvas centre, paste without a mask."""
     cw, ch = content.size
     nw, nh = max(1, round(cw * scale)), max(1, round(ch * scale))
-    content = content.resize((nw, nh), Image.NEAREST if RESAMPLE == "nearest" else Image.LANCZOS)
+    content = clear_ring(content, content.resize((nw, nh), Image.NEAREST if RESAMPLE == "nearest" else Image.LANCZOS))
     cx0, cy0, cx1, cy1 = (v * scale for v in core)
     x = round(canvas_w / 2 - (cx0 + cx1) / 2)
     y = round(canvas_h / 2 - (cy0 + cy1) / 2)
@@ -199,6 +214,30 @@ def cell_rects(im, rows, cols, inset, gutters):
             dx, dy = round((x1 - x0) * inset), round((y1 - y0) * inset)
             rects.append((r, c, x0 + dx, y0 + dy, x1 - dx, y1 - dy))
     return rects
+
+
+def selftest():
+    """A keyed disc scaled by LANCZOS here and in normalize_set.py leaves no alpha 1-3 ring;
+    a glow that already fades through alpha 1-3 keeps it. Prints one JSON line."""
+    import json, sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import normalize_set
+    disc = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    from PIL import ImageDraw
+    ImageDraw.Draw(disc).ellipse([20, 20, 280, 280], fill=(230, 120, 40, 255), outline=(30, 30, 30, 255), width=6)
+    ring = lambda im: sum(im.getchannel("A").histogram()[1:4])
+    raw = disc.resize((111, 111), Image.LANCZOS)
+    checks = {"lanczos_rings": ring(raw) > 50}
+    for name, fn in (("slice_grid", place), ("normalize_set", normalize_set.place)):
+        out = fn(disc, (0, 0, 300, 300), 160, 160, 0.37)
+        solid = sum(out.getchannel("A").histogram()[128:])
+        checks[name + "_no_ring"] = ring(out) == 0
+        checks[name + "_solid_kept"] = abs(solid - sum(raw.getchannel("A").histogram()[128:])) <= 2
+    glow = disc.filter(ImageFilter.GaussianBlur(8))
+    checks["glow_keeps_fade"] = ring(place(glow, (0, 0, 300, 300), 160, 160, 0.37)) > 0
+    bad = [k for k, v in checks.items() if not v]
+    print(json.dumps({"selftest": "fail" if bad else "pass", "checks": len(checks), "failed": bad}))
+    return 1 if bad else 0
 
 
 def main():
@@ -302,4 +341,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    raise SystemExit(selftest() if sys.argv[1:] == ["--selftest"] else main())

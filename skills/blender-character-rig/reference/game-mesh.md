@@ -70,7 +70,11 @@ in the user's Blender.
    it, let its neighbours follow with a falloff and project them back onto the voxel surface. No
    vertex is added. Refuse a pull that flips a face, lifts a face off the surface (a face across the
    air between two strands, which no bake ray can fill), or runs past about 3 edge lengths (a spike
-   the budget cannot carry).
+   the budget cannot carry). **Spend the budget where the detail is.** At an even edge, fingers come
+   out a paddle and hair spikes a blob. Grow the surface round each hand and the hair before the
+   retopology (a radial growth, `s` times inside the region, fading out one to one past it), run it on
+   the grown surface, and carry each new vertex back to the same point of the same voxel triangle:
+   one surface, about `s²` times the faces per area there, the total unchanged.
 3. **UVs.** Smart UV Project, or seams and Unwrap where islands should follow the body. A
    projected island can fold onto itself (a hem, a sleeve cuff): at a 66° angle limit that is a few
    percent of the texels on a coat. Project at 45°, mark seams from the islands, unwrap them
@@ -85,9 +89,10 @@ in the user's Blender.
    would otherwise miss — a floor closing a coat's or a skirt's hem, whose rays travel up inside
    before they meet anything. The Diffuse colour pass is base colour ×
    (1 − metallic): hold the showcase's Metallic at 0 for that bake, or a metal button bakes black.
-   Save each image to a file. A hem floor that still misses gets a second pass (the gated run does
-   it, below): a cage whose faces lying off the showcase aim their rays at the nearest showcase
-   point, kept only for the texels the first pass missed and the margin round them.
+   Save each image to a file. Bake roughness and metallic too when the showcase reads them from a
+   map: Cycles bakes `ROUGHNESS`; metallic has no bake type, so route it into an Emission shader for
+   an `EMIT` bake. A hem floor that still misses gets a second pass (the gated run does it, below),
+   kept only for the texels the first pass missed and the margin round them.
 5. **Look at it.** The game mesh textured, beside the showcase, from the same camera — front, three
    quarter, side, back.
 
@@ -156,12 +161,22 @@ second did, red where neither), `views/front.png`,
 `views/three_quarter.png`, `views/side.png`, `views/back.png` (one view each: showcase | game,
 textured over clay), `prereview.spec.json` (the S5 pre-review sheet: those four views and
 `bake_miss`, paths relative to the folder, with `stage`, `subject` and `require`, which
-`codex-visual` `prereview.py new` reads), `mesh_check.json` and `game_mesh.json` (gate/1). Roughness and metallic are not baked: the material reads 0.7 and 0. Exit 0 every gate passed, 2 a gate failed, 1 refused.
+`codex-visual` `prereview.py new` reads), `mesh_check.json` and `game_mesh.json` (gate/1). Exit 0 every gate passed, 2 a gate failed, 1 refused.
+
+Each view picture has three rows, showcase | game: textured, clay, and wire (Workbench draws no
+overlays, so a black Wireframe-modifier copy sits over the clay). `detail/head.png` (textured, clay,
+wire), `detail/hands.png` (each hand textured and wire) and `detail/wire_joints.png` (an elbow and a
+knee in wire) are close-ups from the front. `prereview.spec.json` has two sheets: `views` (front,
+three_quarter, side, back) and `detail` (head, hands, wire_joints, bake_miss), each cell captioned
+`showcase | game`; a close-up the run could not frame (no hand found) is left out. Roughness and
+metallic are baked to `textures/<name>_{Roughness,Metallic}.png` when the showcase reads them from a
+map (the exporter packs them into one metallic-roughness texture); otherwise the material reads 0.7
+and 0.
 
 | Gate | Value, and its limit |
 |---|---|
 | `game.tris` | triangles, in [0.5 × target, target] |
-| `game.one_surface` | loose pieces of the game mesh, ≤ 1 |
+| `game.one_surface` | loose pieces of the game mesh, ≤ 1; specks the retopology leaves (pieces under 1% of the vertices and under 0.03 H across, a few faces collapsed onto themselves) are deleted first and counted under `game.specks_dropped`; a small piece larger across (a detached finger or ear) stays and fails the gate (`kept_small`) |
 | `game.solid` | enclosed volume over that of a 2%-of-height voxel remesh of the game mesh (which fills a thin hollow wall), ≥ 0.9; a hollow shell reads its wall's share |
 | `game.extent` | the largest of the three axis differences between game and showcase extents, over the height, ≤ 0.01 |
 | `game.silhouette_iou_min` | the smallest silhouette IoU of 8 orthographic views (every 45°, one frame, 512 px), ≥ 0.95 |
@@ -176,8 +191,18 @@ The knobs, each a fraction of the height H where it is a length:
 
 ```bash
 python3 scripts/game_mesh.py SHOWCASE.glb --out DIR --target-tris N --voxel 0.005 --tips 0.005 \
-        --cage 0.02 --ray 0.10 --margin-px 4 --ao-samples 32 --seed 0
+        --cage 0.02 --ray 0.10 --margin-px 4 --ao-samples 32 --seed 0 \
+        --hand-density 4 --hair-density 2
 ```
+
+`--hand-density` and `--hair-density` are the region budget (step 2): faces per area at each hand and
+at the hair, times the rest of the body, at the same total; 1 turns a region off. A hand is the
+surface within 0.08 × H of the farthest point sideways on each side, when that point sits between a
+quarter and 0.85 of the height (an arm, not a skirt hem or the feet); the hair is the top 15% of the height, every body; the head close-up frames the top 15% of the
+height (40% for `--body chibi`). `regions` records each region and the game faces in it, and
+`close_up_iou` the silhouette IoU of the head and hand close-ups. A hand close-up centres on the
+front-view box of the showcase within its half side of the hand (the hand point itself leans to the
+fingertips).
 
 `--voxel` under the thinnest part to keep; `--tips` the loss past which a thin part the
 retopology rounded off is pulled back (step 2; half the `game.extent` limit, so a loss under it on
@@ -186,23 +211,49 @@ and `max_ray_distance`; `--margin-px` the island and bake margin in texels. The 
 pulls under `tips` (pulled, refused, the voxel-surface points still outside before and after) and
 a wider hem close under `voxel.close`.
 
-The bake runs in two passes. The first is step 4's. Where it misses, the second bakes again through
-a cage: a face whose centre lies more than `CAGE_AIM` (0.002) × H off the showcase — a floor the
-fill closed across a hem, whose own rays run up the leg opening — aims all its rays at the nearest
-showcase point, backed off at most half that distance so the first hit is not the back of a wall
-behind it; the other faces keep the first pass's rays. The second pass fills only the texels the
-first missed: base colour and occlusion from its bake, the normal flat (its ray meets a wall at an
-angle, and that wall's normal would shade the floor as a wall); the margin nearer a filled texel than
-a first-pass hit grows from the filled texels (the first pass grew it from black: a dark seam). Every
-texel the first pass hit keeps its bytes; `bake.first_pass_hit_changed` counts, per map, any that
-did not, and `bake.aimed_faces`, `bake.recovered_texels` and `bake.recovered_margin_texels` say what
-the second pass did. A recovered floor takes the colour of the nearer wall (the leg or the garment),
-so it can change colour at a face edge. A failed
+The bake runs in two passes. The first is step 4's. Where it misses, the second bakes again on a copy holding only the UV
+islands with such a texel (`bake.pass2.faces` of `faces_all`), through a cage. A
+face whose centre lies more than `CAGE_AIM` (0.002) × H off the showcase is aimed: a floor the fill
+closed across a hem, whose own rays run up the leg opening. Aimed faces sharing edges form a patch,
+and the whole patch aims one way: from its centre out through each face, flat on the face, at the
+outer wall the floor closes (the garment), backed off at most half the face's distance to the
+showcase so the first hit is not behind it. Where that ray meets no front face within `--ray`, the
+face aims at the nearest showcase point (`pass2.aimed_outer`, `aimed_nearest`). The other faces keep
+the first pass's rays. The second pass fills the texels the first missed, every map from its
+bake but the normal, which is flat (its ray meets a wall at an angle, and that wall's normal would
+shade the floor as a wall). A written floor texel then moves toward the colour of the hem ring
+beside its patch (the patch's outer neighbours, the first pass's colour, weighted by inverse
+distance) by its ΔE to it over 15, at most all the way: a leg's colour goes, the garment's own
+shading mostly stays, so the floor reads as the garment and its faces do not change colour at their edges;
+`pass2.recovered_ring_de_pass2` and `recovered_ring_de` are the mean ΔE to that ring colour before and
+after. The margin nearer a written texel than a first-pass hit grows from the written texels (the
+first pass grew it from black or from the leg: a seam). Every texel the first pass hit keeps its
+bytes, in every map: `bake.first_pass_hit_changed` counts, per map over every first-pass hit, any
+that did not (0). That holds on a hem floor too: a floor texel whose first-pass ray ran up the
+opening and met the leg (a `--ray` long enough to reach it) keeps the leg's colour, and so does a
+floor face within `CAGE_AIM` of the showcase (not aimed) at the floor's inner edge. Read the view from
+below; a shorter `--ray` turns such a hit into a miss the second pass fills. The second pass never
+overwrites a first-pass hit: a rule that picks floor texels to repaint also picks openings that are
+no hem (under a chibi head, at a collar) and streaks them. `bake.aimed_faces`, `bake.recovered_texels` and
+`bake.recovered_margin_texels` say what else the second pass did. `bake.miss_causes` sorts the texels neither pass
+reached by the ray Blender cast for them (along the interpolated vertex normal, as Blender casts it,
+or the planned ray of an aimed face): `edge`
+(within 2 texels of an island border, where Blender's coverage and the gate's raster differ),
+`no_hit`, `beyond` (the first hit past `--ray` from the ray's start), `back_face`, and `hit` (a front
+face within reach, which the ray alone does not explain). A failed
 `game.bake_miss` (neither pass) is a cage or ray too short, webbing the retopology stretched across
 a gap (an armpit, between fingers), or a face near the showcase whose rays still run past
 `max_ray_distance`: the miss map says where. A failed `game.silhouette_iou_min` or `game.extent` at a sound bake is detail the
 budget cannot carry (a spike the pull refused, fingers merged into a mitten): look at the sheet,
 then a larger budget, hair cards, or the regenerate route.
+
+**The strip route.** `--strip` (a `.glb` showcase) runs `scripts/shell_strip.py --manifold` on it first
+(by the host's `python3`, or `$GAME_MESH_PYTHON`: it needs Pillow and scipy, which Blender's Python
+lacks), and steps 1 and 2 run on the stripped mesh; the bake still reads the showcase. It writes
+`<name>_stripped.glb` and `<name>.strip.json`, and the report keeps the strip's gates and manifold
+counts under `strip`. Compare the two routes by `game.outer_share` (report only): the share of the
+game mesh's area whose outward ray meets no face of it within 0.02 × H, the budget spent where it can
+be seen.
 
 **AutoRemesher** (MIT, a desktop app with a command line; OBJ only) is the alternative retopology:
 

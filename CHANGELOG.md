@@ -2,6 +2,149 @@
 
 Versions are the plugin's, in `.claude-plugin/plugin.json`.
 
+## 0.51.0
+
+The open items from earlier releases, worked through. The skull top under hair, a spike gate
+and binds that pass it, a compare that reads the spread of repeated runs, paint coverage that
+leaves out the generator's inner shell, an off-palette blob gate, the right hand's shard meshes,
+pre-review sheets with room for every cell, a game mesh that spends its budget on hands and hair,
+and a lead-leg reading for 2D runs. Limits of existing gates are unchanged; the new gates are
+calibrated on the rig exam and the bench.
+
+- **Markers** (`arp_markers.py`, `arp_smart.py`, `markers.md`, `arp-ai.md`).
+  - Under hair standing off the skull (spikes, a tuft), `head_top` goes to the skull's top
+    (method `measured_skull`), and the neck search stops under the head's widest cut.
+    `spiky_hair` now passes the exam as a correct rig.
+  - With `--smart`, under a cap or a helmet, the AI's head tip is taken when it is lower than
+    the slice reading and agrees within `--smart-tol` (method `ai_head_tip`). The runner,
+    gatekeeper and guard take it; the mascot's large cap does not agree, and its head top stays
+    on the cap.
+  - The chin marker sits on the skin; marker spheres are 0.007 H.
+  - The shorts-hem rule applies on every route; a covered knee with no cue takes its X and Y
+    from the shin's centre line.
+  - The AI's finger joints snap to the finger's section centre across the chain (`--no-finger-snap`
+    turns it off). `--finger-runs` 5 → 9; `--finger-samples` is bounded 2–30; each finger's
+    spread is reported. The restore after a failed finger guess is tested.
+  - One AI run at a time per AI folder: a kernel lock (`--lock-wait`, default 900 s);
+    `--timeout` (now 900 s) counts from the lock. `autorig.py` kills the window only past both.
+- **Deform** (`deform_gate.py`, `gates.md`, `failures.md`).
+  - New gate `deform.spike` (≤ 5, `--spike-max`): the sharpest vertex that leaves its one-ring by
+    more than 0.04 H and 3× its rest offset, over every sample; `spike.top` names the vertices and
+    their heaviest bones. Clean exam bodies read 0, planted spikes 35–118.
+  - Report-only readings: `deform.stretch_p99` (whole-skin outward-edge stretch),
+    `deform.inner_crossing` (inner-shell triangles crossing the outer skin in a pose), and
+    `deform.tear` (the largest stretch of a bone-boundary edge that opens past 0.02 H, with its
+    two bones). None separates clean skin from torn skin on the exam and bench without failing
+    correct rigs, so they do not gate; `gates.md` says what each misses.
+  - Every pose renders at one figure scale (the union box of every posed mesh); fist and mitten
+    add a close-up of the hand.
+- **Binds** (`autorig.py`, `secondary_chains.py`, `mesh_check.py`).
+  - After the Auto-Rig Pro bind, a vertex more than 0.3 from its one-ring's mean weights takes
+    that mean, up to three rounds (`weight_smooth`). It clears the runner's and the mascot's armpit
+    sawtooth.
+  - The repair ladder has a `deform.spike` rung: it smooths the skin round the named vertices
+    (0.04 H, 10 rounds). After a pass, an elbow or knee still near its limit goes on down the
+    near ladder, which now also tries lighter amounts while the worst margin improves; the best
+    pass is kept, and the gates are read from it.
+  - `skirt_bind` takes in the hem's lowest connected ring under the hem line. On a cape hung
+    only behind the legs, the thighs stay off the cape's own skin and rows in front of the legs
+    keep the bind; each half of the cape hangs from its own side's shoulder or thigh in the
+    secondary chains. The cape no longer wraps round a raised thigh.
+  - `mesh_check`: a cape wider than the legs also gets `skirt_hint` with `behind: true`.
+  - `autorig.stability.json` carries `gate_margins`, each gate's margin per run. `--repeat`
+    rewrites copied report paths to OUT; a pre-review spec is removed only when the run rewrote a
+    file it lists; a secondary run alone names the kept repair's files.
+- **The rig exam** (`rig_exam.py`, `rig_exam_blender.py`, `rig-exam.md`, `bench-1.json`).
+  - `compare` judges a repeated character by each gate's median margin. A drop is informational
+    (`within_spread`) only when the new median stays at or above the old runs' floor, the lowest
+    run once the worst is set aside; with three runs any drop past `--margin-drop` is judged as
+    before. Pass → fail, `stable`, a gate no longer read and every exam line always regress.
+  - A refusal scores as `refused@<step>` and `refused.<reason>`; the held bodies must be refused
+    at the markers.
+  - New content: a `spike` weight fault, a `hat` body (head top truth on the skull) and a `cape`
+    body (skirt route). `spiky_hair` is expected to pass.
+- **Paint** (`paint_loop.py`, `mvtex.py`, `concept_match.py`).
+  - The seeable surface leaves out the inner shell behind a seen sheet and any texel fewer than
+    three orbit directions see; those texels take the sheet's colour. `coverage_seeable_all` keeps
+    the old count. The coverage floors are unchanged.
+  - New gate `--max-off-blob 0.03`, every kind: the largest connected off-palette region among
+    the pixels a view paints for the first time. It refuses the gatekeeper's pink braid, and
+    every accepted view reads under it. `--max-off-palette` is unchanged and now reads only the
+    pixels a view projects.
+  - A clay gate on grey guides refuses a try handed back grey.
+  - An unpainted seeable crevice takes the painted counterpart of its prior colour when one
+    mapping holds 70 % of the bin (finished texture only, never a context render).
+  - The nearest reference is fitted by silhouette IoU over separate x and y scales and a shift;
+    a back anchor repaints texels only oblique cameras painted; `--detail` takes a list, and
+    `feet` adds three zoomed passes.
+  - Three refusals in a row end the main loop only once coverage reaches its floor (a part: its
+    `--target`); below it the view budget stops it.
+- **Hands** (`hand_parts.py`, `hand_views.py`).
+  - `generation.collapsed` refuses a generated hand whose largest side is under 0.80 of its
+    cube or whose sliver area is over 0.3 %, before registration. The right hand's failures were
+    such shard meshes.
+  - When one hand passes and the other fails every seed, the passing hand is mirrored
+    (`hand_parts.py mirror`) and gated as the other side; `mirror_sides.png` shows both redraws
+    for a person to check for a watch or band.
+- **Game mesh** (`game_mesh.py`, `shell_strip.py`).
+  - The surface is grown round each hand and the hair before QuadriFlow (`--hand-density 4`,
+    `--hair-density 2`), one surface with no seam; hands are no longer paddles at 8,000 triangles.
+  - Bake pass 2 runs only on UV islands that missed; a hem floor aims at the outer wall it closes
+    and recovered texels move toward the hem ring's colour. Every first-pass hit keeps its bytes.
+    `bake.miss_causes` explains each missed texel.
+  - Roughness and metallic are baked when the showcase has maps for them.
+  - QuadriFlow specks (under 1 % of the vertices and 0.03 H across) are deleted before
+    `game.one_surface`; a detached finger or ear still fails it.
+  - `shell_strip.py --manifold` and `game_mesh.py --strip`; `game.outer_share` compares routes.
+- **Pre-review** (`prereview.py`, `contact_sheet.py`, `review-1.json`, `registry_ingest.py`).
+  - A review takes several sheets (`sheets` spec, `NAME-SHEET.a/.b.png`); S6 has markers, poses
+    and hands sheets, S5 views (textured, clay, wire) and detail sheets. Cells take a grey `note`.
+  - New items `s5.bake_miss` and `s6.stray_marker`; `new` prints `hints_missing`; S3b says the
+    render is unlit; `--model` defaults to `$UNITY_DEV_REVIEW_MODEL`.
+- **2D and the rest.**
+  - `audit_identity.py`: report-only `motion.lead_leg` reads 1 when the same leg leads in every
+    frame read (draw order at the crotch, brightness, area); null for front views, hops and idles.
+  - `embed.py` downloads and loads only SigLIP 2's vision tower.
+  - `slice_grid.py` and `normalize_set.py` clear the alpha 1–3 ring LANCZOS leaves round a keyed
+    subject (the 0.18 defringe note).
+  - `layer_split.py` completes a board's deck under each sole; `--head-base` redraws the head as
+    the base for its fills; `--props name@body` for a worn prop; the near leg is drawn over the
+    pelvis from its hip down. `RigDriver2D` takes the board's bounds from its largest layer.
+  - `inspect_glb.py` and `audit_3d_source.py` document exit 2 as "could not run": a bad flag or
+    an unreadable file.
+- **Regression.**
+  - **Rig exam:** 13 bodies right (11 pass, `held_prop` and `held_both` refused at the markers),
+    35 planted faults caught, none slipped, 4 controls passing. The hat body passes with `--smart`.
+  - **Characters:** runner, gatekeeper, mascot and guard2 pass every stage, `stable` over
+    `--repeat 3`. `deform.spike` 0.50 → 0.51: runner 3.06 → 0, mascot 6.27 → 4.06, gatekeeper
+    6.61 → 3.44, guard2 31.3 → 3.35; the gatekeeper and guard2 pass through the spike rung.
+  - **Compare against 0.50.0** flags two margins, both passing: the mascot's `mitten_tear`
+    (0 → 0.00095, margin 1.0 → 0.525, from the weight smoothing near the wrist) and guard2's
+    `skirt_tear` (0.00021 → 0.00159, margin 0.895 → 0.205, from the cape bind).
+  - **Paint**, new coverage count (old count in brackets): runner 0.952 (0.903), gatekeeper
+    0.962 (0.891), mascot 0.931 (0.877), shield 0.972 (0.948). The braid streak is refused; the
+    runner's sneakers read white and orange.
+  - **Hands:** the runner's right hand generated, passed and painted (0.88 past the wrist); the
+    left reads 0.87, below its 0.50 paint (0.93): the extra views it tries fail off-palette.
+  - **Game mesh at 8,000 triangles:** all four pass every gate on two seeds; hand close-up IoU
+    rises on every character (runner 0.93/0.85 → 0.95/0.94).
+  - **2D:** the deck notch 13 → 1 px, the ollie's pose holes 732 → 249 (limit 741). Both
+    baton-run clips read `lead_leg` 1: the same leg leads in every frame.
+- **Still open.**
+  - Torn skin the gates do not catch: shards on edges whose ends share a heaviest bone (the
+    mascot's and runner's armpits, guard2's crotch in a deep squat), the exam cape's seat web,
+    and fingertips pushed through the palm in guard2's fist. `deform.tear` reads part of this and
+    stays report-only.
+  - The mascot's head top stays on its cap (the AI's tip does not agree).
+  - Hand paint: grey fingertips on both hands; the left hand below its 0.50 coverage. The mirror
+    route has not run on a real pair, and the accessory check is a picture for a person.
+  - Skin-coloured patches under the mascot's shorts hem, where the first-pass ray reached the leg.
+  - The front board rider fails `split.prop_whole` and `split.composite_px40` (the bag layer) and
+    is not in the showcase; the shorts' hem still opens a step on big thigh swings.
+  - Prep centring on the asym body (0.0073 H against 0.01 H) and the heavy body's shoulder
+    (0.033 H against 0.04 H).
+  - OpenAI's terms pages still refuse a direct read; the gpt-image rows rest on indexed text.
+
 ## 0.50.0
 
 The rig exam tests the held-prop refusal, a cape takes the skirt route, the pre-review sheets come

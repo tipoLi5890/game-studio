@@ -47,11 +47,13 @@ closed board added as its own piece after the truth is read, so no landmark land
 | `thin` | slim limbs, arms 55° | every stage passes |
 | `long_limbs` | longer arms and legs, arms 30° | every stage passes |
 | `mitten` | the standard body with fused fingers | `fingers.mode` `fixed`, `mitten_bind`, the `mitten` pose |
-| `spiky_hair` | hair that raises the top of the mesh | the windows read the hair as height |
+| `spiky_hair` | spikes of hair that raise the top of the mesh | every stage passes: the neck is searched under the skull, not in the spikes |
+| `hat` | a brim round the forehead and a crown over the skull, fused to it | every stage passes; `head_top`'s truth is the skull, under the crown |
 | `skirt` | a solid skirt over the crotch, hem at 0.40 of 1.7 m; run with `--body skirt` | without it, the crotch read at the hem; with it, the crotch hidden and the hip placed from the knee |
+| `cape` | a thin sheet behind the legs, as wide as they are, from the waist to the knees (hem at 0.30 of 1.7 m); run with `--body skirt` | `mesh_check` gives `skirt_hint` with `behind: true` on the default route; on the skirt route every stage passes |
 | `asym` | arms a few degrees apart, one knee and shoulder a few mm higher | within the symmetry gate |
-| `held_prop` | the standard body with a flat board (a shield) beside the left arm, from over the shoulder to under the hand | `arp_markers` refuses it with reason `held_prop` (`expect_fail` `refused.held_prop`) |
-| `held_both` | a board beside each arm | refused without a reason code (`expect_fail` `refused`): the reason code's negative control |
+| `held_prop` | the standard body with a flat board (a shield) beside the left arm, from over the shoulder to under the hand | `arp_markers` refuses it with reason `held_prop` (`expect_fail` `refused@markers`, `refused.held_prop`) |
+| `held_both` | a board beside each arm | refused at the markers without a reason code (`expect_fail` `refused@markers`): the reason code's negative control |
 
 **Truth** (`NAME.truth.json`, `exam/1`, kind `truth`, in the GLB's frame with Z up):
 
@@ -60,7 +62,7 @@ closed board added as its own piece after the truth is read, so no landmark land
   neck.
 - **Ends** are the mesh's own extreme points along the true axis: `hand_tip`, `toe_tip` and `heel`.
   `ball` is where the toe capsule starts. `head_top` is the top of the skull, measured before any
-  hair is added.
+  hair or hat is added.
 - **Fingers** count as apart only where the built surface falls into four parts across the middle
   phalanx (`fingers.parts_across`). Metaballs can fuse fingers that sit close together, and fused
   fingers are scored as a mitten.
@@ -75,10 +77,14 @@ anyway with `--no-window-gate` (`rig/NAME.markers_only.json`). Those landmarks a
 case can never count as a pass.
 
 A step that refuses its input stops the run with exit 1 and says why in its report's `error`. The
-step the run stopped on reads as the gate `refused.<reason>` when the refusal carries a reason code
-(`arp_markers`' `held_prop`), else `refused`, and is scored against `expect_fail` like any gate; a
-step that stopped with no report (a crash) adds no gate. `run` lists a case whose truth expects
-a refusal and that stopped on one under `expected_refusals`, not `errors`.
+step the run stopped on reads as the gate `refused@<step>`, plus `refused.<reason>` when the refusal
+carries a reason code (`arp_markers`' `held_prop`). These are scored against `expect_fail` like any
+gate, with one more rule: a case built to be refused is an `expected_fail` only when the refusal
+gates read are exactly the ones it expects. A refusal without its reason, or at another step than the
+markers, is `stopped`. A step that stopped with no report (a crash) adds no gate. `run` lists a case
+that stopped on exactly its expected refusal under `expected_refusals`, and any other refusal under
+`errors`. An exam folder built before the refusal gates carried their step holds the older
+`expect_fail`: `build` it again before `score`.
 
 Each landmark's error is its distance from the truth divided by H, the markers' height. The exam
 scores the markers file and also the exported skeleton (UpperArm head against the shoulder, LowerArm
@@ -127,6 +133,7 @@ the result with `deform_gate.py`.
 | `rigid` | every vertex on its heaviest bone alone | `deform.hinge_blended` (or the self-intersection gate) |
 | `mitten_split` | a mitten base only (`fingers.mode` `fixed`, not a reference): each Middle phalanx's weight back on the nearest of the four chains, four strips as a plain bind leaves a mitten | `deform.mitten_tear` |
 | `skirt_split` | a skirt base only (planted when its markers carry `skirt`): the skirt's own skin on Hips and the thigh of its own side, the thigh's share rising to 1 at the hem, switching sides at the midline (a plain bind's long coat) | `deform.skirt_tear` |
+| `spike` | one vertex of the left forearm (the most forearm-weighted one nearest the forearm's middle) with its whole weight on `Foot.L`: it stays by the foot as the arm moves, one long spike | `deform.spike` |
 | `none` | the base FBX unchanged (the control) | none: a failure here is a false fail |
 
 The verdict is `caught` when the expected gate failed, `caught_by_other_gate` when another gate
@@ -207,12 +214,19 @@ them. Neither needs Blender.
   step of `autorig.all.json` every gate of the step's report with `value`, `limit`, `pass` and
   `margin` (null when the gate has none). `deform` is the reading after the repair ladder.
   `stability` is `autorig.stability.json` when the folder was run with `--repeat`, and
-  `worst_margin` is the least margin over its gates. `repair` says what the repair ladder did:
+  `worst_margin` is the least margin over its gates. With `--repeat`, `gate_margins` holds each
+  gate's margin per run, in run order, as `autorig.stability.json` carries it. A stability file
+  without them has them read from each `repeat/rN/` run's own reports (`gate_margins_from` `runs`),
+  so an older folder benched again gets them too. `repeat_steps` names the steps each run read, from
+  each `repeat/rN/autorig.all.json`: bench a folder before its `repeat/` is removed, or only the
+  stability block is judged by the median.
+  `repair` says what the repair ladder did:
   `chosen` for the run `autorig.all.json` stands for (`result`: the ladder's `passed`, `exhausted`,
   `error` or `not_applicable`, after a pass near the limit `kept_repair` or `kept_original`, `none`
   when no ladder ran, `not_reached` when deform did not run; `trigger` `failed` or `near_limit`;
-  `fired`, an attempt was made; `used`, the bind taken on is the repair; each rung's hinges, amount
-  and cross-side bones), and with `--repeat` `runs`: each `repeat/rN/autorig.all.json` read the
+  `fired`, an attempt was made; `used`, the bind taken on is the repair; each rung's hinges, amount,
+  cross-side bones and `spike`, the smoothing round the spike vertices; compare's `repair` list
+  writes a rung as its parts and amount, `spike @1.0`, and one naming none of them `rebind @1.0`), and with `--repeat` `runs`: each `repeat/rN/autorig.all.json` read the
   same way, how many of them were `repaired` (fired) and how many `used` it. After `kept_original`
   `deform` is the first reading.
 - **`made_with`**: `--label` (say, the version), the plugin version when its manifest is found, and
@@ -223,7 +237,23 @@ is no longer read, a gate new to a step OLD read that fails, a margin that drops
 `--margin-drop` (0.02) and ends under `--near` (1.0) or drops by more than it, a real character or exam case of OLD missing
 from NEW, a case that was a true pass or an expected fail and is not now, fewer fingers right, or a
 new false pass, slipped fault or failed control. Improvements, the same changes the other way, are
-listed too and never fail it. Two more lists hold drops that are not regressions:
+listed too and never fail it. A rule for repeated runs comes first; then two more lists hold drops
+that are not regressions:
+
+- **The median rule: one run against its spread.** A character run with `--repeat` reads each gate
+  several times, and the run `autorig.all.json` stands for is one of them. When both benches carry
+  `gate_margins`, a gate of the stability block, or of a step the repeat runs read, is judged once,
+  at the stability block, by its median margin over the runs. A median drop past `--margin-drop`
+  whose new median is still at or above the old runs' floor goes to `informational` with `why`
+  `within_spread` and the `floor`. The floor is the lowest old run once the single worst old run is
+  set aside (the second-lowest margin), so one outlying old run cannot widen the range a collapse
+  falls into. With two or three old runs the floor is at or above the old median, so no median drop
+  past `--margin-drop` is within it; `within_spread` needs four runs or more. Any other median drop goes
+  through the rules below with the medians (`rule` `median`, `old_runs`, `new_runs`); a median rise
+  is an improvement. The plain rule stays for a gate going from pass to fail (any run failing it fails
+  the stability block's gate), the `stable` gate, a gate no longer read, a step the runs did not read
+  (`secondary`, `secondary_contract`, `secondary_deform` run once), every exam line, and a bench
+  without `gate_margins` (one run, or a bench written before them).
 
 - **`informational`: the noise floor.** A margin is in units of the limit (gate/1), so a margin of
   1.0 sits one limit's size away from it. A `<=` gate (a loss, a tear, an intersection) or a range

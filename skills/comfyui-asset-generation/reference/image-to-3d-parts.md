@@ -194,7 +194,22 @@ python3 scripts/part_views.py generate ArtDirection/parts/courier/courier.parts.
   anchor (the head's limits: scale ± 5 %, RMS ≤ 3 % of the region height, rotation ≤ 6°) and counts
   fingers (`hand.fingers`: ≥ 4 separate sections in ≥ 30 % of 40 slices across the hand). On a failure
   the job runs again with every sampler seed moved, up to `--hand-seeds` (3) jobs: never loosen a
-  gate. `generated.attempts` keeps each job's gates.
+  gate. `generated.attempts` keeps each job's gates. A job can come back as a heap of shards from good
+  views: `generation.collapsed` (the GLB's largest side under 0.80 of its unit cube, or over 0.3 % of
+  its area in slivers) fails it before registration, whose readings on shards mean nothing.
+- **Mirror route.** When one hand passes and the other fails every seed, the passing hand's GLB is
+  mirrored across x (`hand_parts.py mirror`: positions, normals and tangents mirrored, winding
+  reversed, UVs and textures kept) and gated as the failing hand's candidate with the same gates; the
+  opposite hand is generated first when this run generates it. `generated.route` reads `generated` or
+  `mirrored` (with `mirror_of` and an attempt `mirrored`). A hand is never mirrored from a mirror.
+  The mirrored mesh carries the other wrist's shape: a watch or band worn on one side comes across
+  (the paint follows this hand's own views, so it comes across in this hand's colours). The route
+  always warns and writes `gen/<hand>/mirror_sides.png`: per shared view (front, back, outer side)
+  the view this hand's job took (its redraw: a watch the redraw draws is in the mesh), the other
+  hand's flipped and laid on it by the anchor's frame (box scale, forearm axis, rim), and the pixels
+  over the wrist whose colours differ by more than CIE76 25 in magenta. `generated.accessories` keeps the readings (largest patch share, its centre, pixels
+  compared; null when the two views share too little of the wrist), with `flagged` null: the number
+  does not tell a watch from a glove pattern laid a few pixels off, so a person looks at the sheet.
 - **Paint.** `--paint` runs `mesh-texture-paint` `paint_loop.py --kind object --prior ''` on each
   passing hand into `paint/<hand>/`: the multi-view bake darkens an orange glove to brown; the paint
   loop takes the colour back from the redrawn views. The bake's own texture is not the context: it

@@ -17,7 +17,7 @@ usage:
     prereview.py new --spec OUT/prereview.spec.json --out review/NAME   # stage, subject, require from the spec
     prereview.py answer review/NAME.review.json --pass a --id s3.hole --answer defect
                      --view left --note "a gap under the left arm"
-    prereview.py answer review/NAME.review.json --pass b --from answers_b.json
+    prereview.py answer review/NAME.review.json --pass b --from answers_b.json [--model NAME]
     prereview.py check review/NAME.review.json
     prereview.py --selftest
 
@@ -25,8 +25,14 @@ list    prints each stage's checklist: id, question, the views to look at first.
 new     composes NAME.a.png (the spec's order) and NAME.b.png (contact_sheet.py
         --order with a seed taken from the subject's sha256) and writes
         NAME.review.json, a review/1 draft: the checklist copied in, no answers.
-        The spec is contact_sheet.py's, with `items` (one sheet). --require is
-        contact_sheet's: every file must pass, or nothing is written.
+        The spec is contact_sheet.py's, with `items` (one sheet) or `sheets`
+        (several, each {name, items, cols?, cell?, bg?, title?}): every sheet gives
+        NAME-SHEET.a.png and NAME-SHEET.b.png (each shuffled on its own, same seed);
+        pass a reads every .a sheet, pass b every .b. Across sheets every label is
+        unique. An item's `note` is a grey second caption line. --require is
+        contact_sheet's: every file must pass, or nothing is written. It prints
+        hints_missing (info): items none of whose suggested views is a cell.
+        --model defaults to $UNITY_DEV_REVIEW_MODEL.
         A spec may also carry `stage`, `subject` and `require` (paths relative to
         the spec's folder), as the sidecar prereview.spec.json the producers write
         (autorig.py S6, concept_match.py S3b, game_mesh.py S5): --stage, --subject
@@ -35,11 +41,12 @@ answer  records answers into the draft, one item (--id --answer [--view] [--note
         or a whole pass (--from FILE, or - for stdin: {id: {answer, view, note}}).
         An answer is defect, clear or unsure; a view is a cell label or omitted.
         Editing NAME.review.json by hand is accepted too: check validates it.
-        Any answer puts the review back to draft until check runs again.
+        Any answer puts the review back to draft until check runs again. --model
+        records the reviewer's model; without it $UNITY_DEV_REVIEW_MODEL fills a null one.
 check   validates the review, needs every item answered in both passes, refuses a
         sheet or subject whose bytes changed since the draft, writes `flagged`
         and `verdict` (clear | flagged) back and prints the flagged items with
-        their views and notes, for the person.
+        their views and notes, for the person; it warns when the model is null.
 
 Paths in the review (the sheets, the subject) are relative to its folder.
 
@@ -57,6 +64,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -70,17 +78,23 @@ SCHEMA = "review/1"
 ANSWERS = ("defect", "clear", "unsure")
 PASSES = ("a", "b")
 SUFFIX = ".review.json"
+MODEL_ENV = "UNITY_DEV_REVIEW_MODEL"       # the reviewer's model when --model is not given
+SHEET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 # What each stage's sheet is, for `list`.
 SHEETS = {
     "S1": "the approved three-quarter image and FRONT, LEFT, BACK, RIGHT from the turnaround sheet",
     "S3": "the 8-view mesh QA sheet: front, left, back, right, top, clay, occlusion, uv_atlas",
     "S3b": "paint_loop.py's turntable.png: eight yaws of the painted GLB (a before row with --compare); or "
-           "concept_match.py's concept|render pairs: front, left, back, right, three_quarter",
+           "concept_match.py's concept|render pairs: front, left, back, right, and three_quarter when given. "
+           "Both render the texture unlit (base colour only), so any light or shade seen on the model is "
+           "painted into the texture",
     "S3c": "assemble_parts.py's compare.png: anchor and assembly, clay and textured, four columns",
-    "S5": "game_mesh.py's showcase|game pairs at azimuth 0, 45, 90, 180 (front, three_quarter, side, back) "
-          "and its bake_miss map (UV space: blue where only the second pass reached, red where neither did)",
-    "S6": "markers_front.png and markers_side.png, then deform_gate.py --render's pose pictures",
+    "S5": "game_mesh.py's sheets: views (front, three_quarter, side, back; each cell textured, clay and "
+          "wire rows, showcase | game) and detail (head, hands, wire_joints, and the bake_miss map in UV space: "
+          "blue where only the second pass reached, red where neither did)",
+    "S6": "autorig.py's sheets: markers (markers_front, markers_side), poses (deform_gate.py --render's "
+          "pose pictures, each pose and its _side) and hands (the fist_hand or mitten_hand close-up)",
     "S8": "one clip's rest and wrist stills, beside the source",
     "S12": "the Unity screenshot under the game camera",
     "A2": "a 2D clip's frames in order, one cell each, after the approved still (codex-visual PHASE 3A)",
@@ -146,8 +160,9 @@ CHECKLISTS: dict[str, list[dict[str, Any]]] = {
         {"id": "s3b.colours", "question": "Do the painted colours depart from the concept views?"},
         {"id": "s3b.unpainted", "question": "Is a large patch the camera sees left unpainted (the old texture, "
          "a different shade)?"},
-        {"id": "s3b.baked_light", "question": "Is a shadow, a highlight or a background colour painted into "
-         "the texture?"},
+        {"id": "s3b.baked_light", "question": "The render is unlit base colour, so any light or shade on the "
+         "model is painted in: is a shadow, a highlight, a rim light or a background colour painted into the "
+         "texture?"},
         {"id": "s3b.outline", "question": "Is there a dark or light outline along the silhouette or a part's "
          "edge?"},
         {"id": "s3b.washed_out", "question": "Is any area washed out, ghostly or blurred next to the rest?"},
@@ -179,10 +194,13 @@ CHECKLISTS: dict[str, list[dict[str, Any]]] = {
          "showcase does not?"},
         {"id": "s5.uv_seam", "question": "Is there a visible UV seam or colour step on the game mesh?"},
         {"id": "s5.joints", "question": "Are the elbows, knees, shoulders or hips too coarse to bend (a few "
-         "edges, a sharp corner)?"},
+         "edges, a sharp corner)?", "views": ["wire_joints"]},
         {"id": "s5.face", "question": "Has the face lost its features, or does it read as another character "
-         "in the front or three-quarter pair?", "views": ["front", "three_quarter"]},
+         "in the head close-up or the front pair?", "views": ["head", "front"]},
         {"id": "s5.hole", "question": "Is there a hole, a gap or a missing part on the game mesh?"},
+        {"id": "s5.bake_miss", "question": "Does the bake_miss map show a red patch (texels neither pass "
+         "reached) on a part the camera sees, or a blue patch large enough to carry the wrong colour?",
+         "views": ["bake_miss"]},
     ],
     "S6": [
         {"id": "s6.hips", "question": "In the front picture, is a hip marker outside the thigh or off the "
@@ -191,12 +209,14 @@ CHECKLISTS: dict[str, list[dict[str, Any]]] = {
          "an ankle marker off the ankle?", "views": ["markers_front"]},
         {"id": "s6.arms", "question": "Is a shoulder marker on the torso's surface, or an elbow or wrist "
          "marker off the arm?", "views": ["markers_front"]},
-        {"id": "s6.spine_head", "question": "In the side picture, is the spine outside the body, the neck "
-         "outside the neck, or the head top on a hat or a hair spike?", "views": ["markers_side"]},
+        {"id": "s6.spine_head", "question": "The chin marker sits on the face's surface by design (a dot in "
+         "front of the face at the chin is not a defect). In the side picture, is the spine outside the body "
+         "or the neck outside the neck, or is the head-top marker away from the top of the skull (up a hair "
+         "spike, on a hat's crown, or sunk below the skull)?", "views": ["markers_side"]},
         {"id": "s6.feet", "question": "Is a toe tip away from the front of the shoe, or a heel away from its "
          "back?", "views": ["markers_side"]},
-        {"id": "s6.tear", "question": "In a pose picture, is the skin torn, pulled into strands, or parted "
-         "between the legs (a coat, a skirt)?", "views": ["deep_squat", "leg_raise"]},
+        {"id": "s6.tear", "question": "In any pose picture or its side view, is the skin torn, pulled into "
+         "strands, or parted between the legs (a coat, a skirt)?"},
         {"id": "s6.joint_collapse", "question": "Does an elbow or knee collapse, pinch or lose volume at the "
          "bend?", "views": ["elbow_120", "deep_squat"]},
         {"id": "s6.intersection", "question": "Does a part pass through another (an arm through the torso, a "
@@ -204,8 +224,11 @@ CHECKLISTS: dict[str, list[dict[str, Any]]] = {
         {"id": "s6.wrong_bone", "question": "Does skin follow the wrong bone (a sleeve with the torso, hair with "
          "a hand)?"},
         {"id": "s6.hand", "question": "Does a hand fold into itself, or do fingers cross or splay, in the fist "
-         "or mitten pose?", "views": ["fist", "mitten"]},
+         "or mitten close-up?", "views": ["fist_hand", "mitten_hand"]},
         {"id": "s6.spike", "question": "Does any vertex shoot out as a spike or a stretched sheet?"},
+        {"id": "s6.stray_marker", "question": "Does a marker float away from the body part it names (in the "
+         "air, outside the silhouette, or on another part), other than the chin marker on the face's "
+         "surface?", "views": ["markers_front", "markers_side"]},
     ],
     "S8": [
         {"id": "s8.rest", "question": "In the rest still, does the target's pose differ from the source's (an "
@@ -301,11 +324,12 @@ def rel_to(path: Path, base: Path) -> str:
         return path.resolve().as_posix()
 
 
-def review_paths(out: Path) -> tuple[Path, Path, Path]:
-    """NAME.a.png, NAME.b.png and NAME.review.json from --out NAME (a trailing .review.json is dropped)."""
+def review_paths(out: Path, sheet: str | None = None) -> tuple[Path, Path, Path]:
+    """NAME.a.png, NAME.b.png and NAME.review.json from --out NAME (a trailing .review.json is dropped);
+    for one sheet of a `sheets` spec, NAME-SHEET.a.png and NAME-SHEET.b.png."""
     name = out.name[:-len(SUFFIX)] if out.name.endswith(SUFFIX) else out.name
-    base = out.with_name(name)
-    return (base.with_name(name + ".a.png"), base.with_name(name + ".b.png"), base.with_name(name + SUFFIX))
+    stem = name if sheet is None else f"{name}-{sheet}"
+    return (out.with_name(stem + ".a.png"), out.with_name(stem + ".b.png"), out.with_name(name + SUFFIX))
 
 
 def write_json(path: Path, doc: dict[str, Any]) -> None:
@@ -364,65 +388,124 @@ def from_spec(doc: dict[str, Any], base: Path, stage: str | None, subject: Path 
     return stage, subject, require
 
 
+def spec_sheets(doc: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The spec's sheets as single-sheet specs ({name, spec}), or None for an `items` spec. Each sheet
+    takes cols, cell and bg from the top level unless it sets its own; its title is its own, else the
+    spec's title and its name. Raises ValueError on a malformed `sheets` list."""
+    if "items" in doc:
+        return None
+    sheets = doc.get("sheets")
+    if not isinstance(sheets, list) or not sheets:
+        raise ValueError("`sheets` must be a non-empty list")
+    out, names = [], set()
+    for k, sub in enumerate(sheets):
+        if not isinstance(sub, dict) or not isinstance(sub.get("name"), str) or not SHEET_NAME.match(sub["name"]):
+            raise ValueError(f"sheet {k}: needs a name of letters, digits, '.', '_' or '-'")
+        if sub["name"].casefold() in names:   # a case-blind file system writes Poses and poses to one file
+            raise ValueError(f"sheet {k}: the name {sub['name']} is used twice (case ignored)")
+        if not isinstance(sub.get("items"), list) or not sub["items"]:
+            raise ValueError(f"sheet {sub['name']}: needs a non-empty `items` list")
+        names.add(sub["name"].casefold())
+        one = {key: doc[key] for key in ("cols", "cell", "bg") if key in doc}
+        one.update({key: sub[key] for key in ("cols", "cell", "bg") if key in sub})
+        title = sub.get("title") or (f"{doc['title']} · {sub['name']}" if isinstance(doc.get("title"), str)
+                                     and doc["title"] else sub["name"])
+        one.update(title=title, items=sub["items"])
+        out.append({"name": sub["name"], "spec": one})
+    return out
+
+
+def hints_missing(stage: str, labels: list[str]) -> list[dict[str, Any]]:
+    """Checklist items none of whose suggested views is a cell label (info for `new`). An item whose
+    views are alternatives (fist_hand or mitten_hand) or a first look (head, then front) is fine with one."""
+    have = set(labels)
+    return [{"id": i["id"], "views": list(i["views"])}
+            for i in CHECKLISTS[stage] if i.get("views") and not any(v in have for v in i["views"])]
+
+
 def cmd_new(stage: str | None, spec: Path, subject: Path | None, out: Path, require: list[Path] | None,
             reviewer: str, model: str | None, force: bool) -> tuple[int, dict[str, Any]]:
-    path_a, path_b, path_review = review_paths(out)
     try:
         doc = json.loads(spec.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return 3, {"error": f"cannot read the spec {spec}: {exc}"}
-    if not isinstance(doc, dict) or not isinstance(doc.get("items"), list) or "sheets" in doc:
-        return 3, {"error": "the spec needs `items` (one sheet); a `sheets` spec makes several pairs, "
-                            "so pre-review each sheet from its own spec"}
+    if not isinstance(doc, dict) or ("items" in doc) == ("sheets" in doc) or (
+            "items" in doc and not isinstance(doc["items"], list)):
+        return 3, {"error": "the spec needs `items` (one sheet) or `sheets` (several), one of the two"}
+    base = spec.resolve().parent
     try:
-        stage, subject, require = from_spec(doc, spec.resolve().parent, stage, subject, require)
+        stage, subject, require = from_spec(doc, base, stage, subject, require)
+        parts = spec_sheets(doc)
     except ValueError as exc:
         return 3, {"error": f"the spec {spec}: {exc}"}
+    if parts is None:
+        parts = [{"name": None, "spec": doc}]
+    path_review = review_paths(out)[2]
     if path_review.exists() and not force:
         return 3, {"error": f"{path_review} is already there; --force replaces it and its answers"}
-    labels = [item.get("label", "") if isinstance(item, dict) else "" for item in doc["items"]]
+    labels = [item.get("label", "") if isinstance(item, dict) else "" for part in parts
+              for item in part["spec"]["items"]]
+    if len(parts) > 1 or parts[0]["name"] is not None:
+        repeated = sorted({x for x in labels if labels.count(x) > 1})
+        if repeated or "" in labels:
+            return 3, {"error": f"the spec {spec}: across its sheets every item needs a label of its own"
+                                + (f" (repeated: {', '.join(repeated)})" if repeated else " (one has none)")}
     if not subject.is_file():
         return 3, {"error": f"the subject {subject} is not a file"}
     digest = sha256_file(subject)
-    seed = int(digest[:8], 16)
-    code, res_a = compose_sheet(spec, path_a, require)
-    if code != 0:
-        return code, {"error": res_a.get("error"), "required": res_a.get("required", [])}
-    if stage in SEQUENCE_STAGES:
-        # a sequence keeps its neighbours: sheet b is the spec reversed, not shuffled, so a pop
-        # or a loop seam can still be read on it
-        seed = None
-        rev = dict(doc, items=list(reversed(doc["items"])))
-        tmp = spec.with_name(f".{spec.stem}.reversed{spec.suffix}")
-        tmp.write_text(json.dumps(rev), encoding="utf-8")
-        try:
-            code, res_b = compose_sheet(tmp, path_b, require)
-        finally:
-            tmp.unlink(missing_ok=True)
-        if code == 0:
-            res_b["order"] = [list(range(len(doc["items"]) - 1, -1, -1))]
-    else:
-        code, res_b = compose_sheet(spec, path_b, require, seed)
-    if code != 0:
-        path_a.unlink(missing_ok=True)
-        return code, {"error": res_b.get("error"), "required": res_b.get("required", [])}
+    seed = None if stage in SEQUENCE_STAGES else int(digest[:8], 16)
+    entries_a, entries_b, written, required = [], [], [], []
     folder = path_review.parent
+    for part in parts:
+        path_a, path_b, _ = review_paths(out, part["name"])
+        one = part["spec"]
+        code, res_a = compose_sheet(one, path_a, require, base=base)
+        if code == 0:
+            written.append(path_a)
+            required = res_a.get("required", [])
+            if stage in SEQUENCE_STAGES:
+                # a sequence keeps its neighbours: sheet b is the spec reversed, not shuffled, so a pop
+                # or a loop seam can still be read on it
+                code, res_b = compose_sheet(dict(one, items=list(reversed(one["items"]))), path_b, require, base=base)
+                if code == 0:
+                    res_b["order"] = [list(range(len(one["items"]) - 1, -1, -1))]
+            else:
+                code, res_b = compose_sheet(one, path_b, require, seed, base=base)
+            if code == 0:
+                written.append(path_b)
+            else:
+                res_a = res_b
+        if code != 0:
+            for path in written:
+                path.unlink(missing_ok=True)
+            return code, {"error": res_a.get("error"), "required": res_a.get("required", [])}
+        tag = {} if part["name"] is None else {"sheet": part["name"]}
+        entries_a.append({"name": "a", **tag, "path": rel_to(path_a, folder), "sha256": sha256_file(path_a),
+                          "order": None})
+        entries_b.append({"name": "b", **tag, "path": rel_to(path_b, folder), "sha256": sha256_file(path_b),
+                          "order": res_b["order"][0], "seed": seed})
     review = {
         "schema": SCHEMA, "tool": "prereview.py", "stage": stage,
         "subject": {"path": rel_to(subject, folder), "sha256": digest},
-        "sheets": [{"name": "a", "path": rel_to(path_a, folder), "sha256": sha256_file(path_a), "order": None},
-                   {"name": "b", "path": rel_to(path_b, folder), "sha256": sha256_file(path_b),
-                    "order": res_b["order"][0], "seed": seed}],
+        "sheets": entries_a + entries_b,
         "labels": labels,
         "checklist": [dict(item) for item in CHECKLISTS[stage]],
         "answers": {"a": {}, "b": {}},
         "flagged": [], "verdict": "draft", "reviewer": reviewer, "model": model, "ts": now(),
     }
     write_json(path_review, review)
-    return 0, {"review": str(path_review), "sheets": [str(path_a), str(path_b)], "stage": stage,
-               "items": len(review["checklist"]), "required": res_a.get("required", []),
-               "next": "answer every item looking at sheet a only, then again looking at sheet b only; "
-                       "then check"}
+    result = {"review": str(path_review), "sheets": [str(p) for p in written], "stage": stage,
+              "items": len(review["checklist"]), "required": required,
+              "next": "answer every item looking at the a sheets only, then again looking at the b sheets only; "
+                      "then check"}
+    missing = hints_missing(stage, labels)
+    if missing:
+        result["hints_missing"] = missing
+        result["info"] = ("some items suggest views these sheets do not have (hints_missing): answer them "
+                          "from the cells there are")
+    if model is None:
+        result["warning"] = f"no --model (and no ${MODEL_ENV}): the review records model null"
+    return 0, result
 
 
 # ---------------------------------------------------------------------------------- reading
@@ -439,6 +522,37 @@ def load_review(path: Path) -> dict[str, Any]:
     if problems:
         raise Malformed(f"{path}: " + "; ".join(problems))
     return doc
+
+
+def sheet_label(s: dict[str, Any]) -> str:
+    """How a sheet entry is named in messages: `a`, or `a/markers` for one sheet of several."""
+    return s["name"] + (f"/{s['sheet']}" if isinstance(s.get("sheet"), str) else "")
+
+
+def sheet_errors(sheets: Any) -> list[str]:
+    """What keeps `sheets` from being [a, b] (one sheet) or every named sheet once as a and once as b."""
+    if not (isinstance(sheets, list) and sheets and all(isinstance(s, dict) for s in sheets)):
+        return ["sheets must be a list of {name, path, sha256, order}"]
+    errs = []
+    named = [isinstance(s.get("sheet"), str) and s["sheet"] for s in sheets]
+    if not any(named):
+        if [s.get("name") for s in sheets] != list(PASSES):
+            return ["sheets must be [a, b]"]
+    elif not all(named):
+        return ["sheets: every entry names its sheet, or none does"]
+    else:
+        per = {p: [s["sheet"] for s in sheets if s.get("name") == p] for p in PASSES}
+        if any(s.get("name") not in PASSES for s in sheets):
+            errs.append("sheets: each entry's name is a or b")
+        if any(len(set(v)) != len(v) for v in per.values()) or set(per["a"]) != set(per["b"]):
+            errs.append("sheets: every sheet once as a and once as b")
+    for s in sheets:
+        if not (isinstance(s.get("path"), str) and isinstance(s.get("sha256"), str)):
+            errs.append(f"sheet {s.get('name')} needs path and sha256")
+        if "order" not in s or not (s["order"] is None or (isinstance(s["order"], list) and all(
+                isinstance(k, int) and not isinstance(k, bool) and k >= 0 for k in s["order"]))):
+            errs.append(f"sheet {s.get('name')}: order must be a list of indices or null")
+    return errs
 
 
 def shape_errors(doc: Any) -> list[str]:
@@ -459,17 +573,7 @@ def shape_errors(doc: Any) -> list[str]:
     if not (isinstance(subject, dict) and isinstance(subject.get("path"), str)
             and isinstance(subject.get("sha256"), str) and len(subject["sha256"]) == 64):
         errs.append("subject must be {path, sha256}")
-    sheets = doc.get("sheets")
-    if not (isinstance(sheets, list) and [s.get("name") if isinstance(s, dict) else None for s in sheets]
-            == list(PASSES)):
-        errs.append("sheets must be [a, b]")
-    else:
-        for s in sheets:
-            if not (isinstance(s.get("path"), str) and isinstance(s.get("sha256"), str)):
-                errs.append(f"sheet {s['name']} needs path and sha256")
-            if "order" not in s or not (s["order"] is None or (isinstance(s["order"], list) and all(
-                    isinstance(k, int) and not isinstance(k, bool) and k >= 0 for k in s["order"]))):
-                errs.append(f"sheet {s['name']}: order must be a list of indices or null")
+    errs += sheet_errors(doc.get("sheets"))
     checklist = doc.get("checklist")
     if not (isinstance(checklist, list) and checklist and all(
             isinstance(i, dict) and isinstance(i.get("id"), str) and isinstance(i.get("question"), str)
@@ -523,7 +627,7 @@ def one_answer(doc: dict[str, Any], answer: Any, view: Any, note: Any) -> dict[s
 
 
 def cmd_answer(review: Path, pass_: str, ident: str | None, answer: str | None, view: str | None,
-               note: str | None, source: str | None) -> tuple[int, dict[str, Any]]:
+               note: str | None, source: str | None, model: str | None = None) -> tuple[int, dict[str, Any]]:
     doc = load_review(review)
     ids = [i["id"] for i in doc["checklist"]]
     if (ident is None) == (source is None):
@@ -550,6 +654,10 @@ def cmd_answer(review: Path, pass_: str, ident: str | None, answer: str | None, 
             raise Usage("--id needs --answer")
         new = {ident: one_answer(doc, answer, view, note)}
     doc["answers"][pass_].update(new)
+    if model:                                  # a model named here wins; the environment fills only a null
+        doc["model"] = model
+    elif doc.get("model") is None and os.environ.get(MODEL_ENV):
+        doc["model"] = os.environ[MODEL_ENV]
     doc["flagged"], doc["verdict"], doc["ts"] = [], "draft", now()
     write_json(review, doc)
     missing = {p: [i for i in ids if i not in doc["answers"][p]] for p in PASSES}
@@ -568,7 +676,7 @@ def cmd_check(review: Path) -> tuple[int, dict[str, Any]]:
         return 3, {"review": str(review), "error": "every item is answered in both passes before check",
                    "unanswered": missing}
     changed = []
-    for what, entry in [("sheet " + s["name"], s) for s in doc["sheets"]] + [("subject", doc["subject"])]:
+    for what, entry in [("sheet " + sheet_label(s), s) for s in doc["sheets"]] + [("subject", doc["subject"])]:
         path = Path(entry["path"])
         path = path if path.is_absolute() else folder / path
         if not path.is_file():
@@ -590,6 +698,9 @@ def cmd_check(review: Path) -> tuple[int, dict[str, Any]]:
         items.append({"id": i, "question": questions[i], "why": why, "a": a[i], "b": b[i]})
     out = {"review": str(review), "stage": doc["stage"], "verdict": doc["verdict"], "flagged": items,
            "sheets": [s["path"] if Path(s["path"]).is_absolute() else str(folder / s["path"]) for s in doc["sheets"]]}
+    if doc.get("model") is None:
+        out["warning"] = (f"model is null: say which model answered (answer --model NAME, or ${MODEL_ENV}) "
+                          "so the person knows whose reading this is")
     if flagged:
         out["next"] = ("a person looks at these items on the sheets; approving stays theirs "
                        "(registry.py status ID approved)")
@@ -714,6 +825,7 @@ def selftest() -> int:
         doc = json.loads(review.read_text())
         checks.append(("all clear -> 0", code == 0 and res["verdict"] == "clear" and doc["verdict"] == "clear"
                        and doc["flagged"] == []))
+        checks.append(("check warns on a null model", "model is null" in res.get("warning", "")))
         contract_out(review, "clear")
 
         code, res = cmd_answer(review, "b", "s3.hole", "defect", "left", "a gap under the left arm", None)
@@ -767,9 +879,117 @@ def selftest() -> int:
         (t / "runner.glb").write_bytes(b"glTF the runner, remeshed")
         code, res = cmd_check(review)
         checks.append(("changed subject -> 3", code == 3 and "subject" in res["error"]))
-        (t / "sheets.json").write_text(json.dumps({"cols": 1, "cell": 64, "sheets": [{"name": "x", "items": spec["items"]}]}))
-        code, _ = cmd_new("S3", t / "sheets.json", t / "runner.glb", t / "review" / "multi", [], "claude", None, False)
-        checks.append(("sheets spec -> 3", code == 3))
+
+        # several sheets in one review: NAME-SHEET.a/.b.png, pass a = every .a sheet, pass b = every .b
+        rig = {"title": "Runner rig", "cols": 2, "cell": 64, "stage": "S6", "subject": "runner.glb",
+               "sheets": [{"name": "markers", "cell": [64, 80], "items": [
+                   {"image": "front.png", "label": "markers_front", "note": "front, x-ray"},
+                   {"image": "left.png", "label": "markers_side"}]},
+                   {"name": "poses", "cols": 4, "items": [
+                       {"image": f"{v}.png", "label": lab} for v, lab in
+                       (("back", "deep_squat"), ("right", "deep_squat_side"), ("top", "fist"),
+                        ("clay", "fist_hand"))]}]}
+        (t / "rig.json").write_text(json.dumps(rig))
+        old_env = os.environ.get(MODEL_ENV)
+        os.environ[MODEL_ENV] = "a-model"
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = main(["new", "--spec", str(t / "rig.json"), "--out", str(t / "review" / "rig")])
+        finally:
+            if old_env is None:
+                os.environ.pop(MODEL_ENV, None)
+            else:
+                os.environ[MODEL_ENV] = old_env
+        printed = json.loads(buf.getvalue()) if code == 0 else {}
+        multi = t / "review" / "rig.review.json"
+        md = json.loads(multi.read_text()) if multi.is_file() else {}
+        names = sorted(p.name for p in (t / "review").glob("rig*.png"))
+        checks.append(("sheets spec: NAME-SHEET.a/.b per sheet", code == 0 and names == [
+            "rig-markers.a.png", "rig-markers.b.png", "rig-poses.a.png", "rig-poses.b.png"]))
+        checks.append(("sheets spec: a entries then b, each sheet named", shape_errors(md) == [] and [
+            (x["name"], x.get("sheet")) for x in md["sheets"]] == [("a", "markers"), ("a", "poses"),
+                                                                   ("b", "markers"), ("b", "poses")]
+            and md["labels"] == ["markers_front", "markers_side", "deep_squat", "deep_squat_side", "fist",
+                                 "fist_hand"]))
+        b_orders = [x["order"] for x in md.get("sheets", []) if x["name"] == "b"]
+        checks.append(("sheets spec: each b sheet shuffled on its own, the subject's seed",
+                       len(b_orders) == 2 and b_orders[0] == [1, 0] and sorted(b_orders[1]) == [0, 1, 2, 3]
+                       and b_orders[1] != [0, 1, 2, 3]
+                       and all(x["seed"] == int(md["subject"]["sha256"][:8], 16) for x in md["sheets"] if x["name"] == "b")))
+        mk = Image.open(t / "review" / "rig-markers.a.png")
+        checks.append(("sheets spec: a sheet's own cell size, the note's second line",
+                       mk.width == 128 and mk.height > 80 + 2 * 14 + 16))
+        checks.append(("--model from the environment", md.get("model") == "a-model" and "warning" not in printed))
+        checks.append(("hints_missing: none when every hinted item has one of its views", "hints_missing" not in printed))
+        missing = {h["id"]: h["views"] for h in hints_missing("S5", ["front", "three_quarter", "side", "back"])}
+        checks.append(("hints_missing: items none of whose views is a cell", missing == {
+            "s5.joints": ["wire_joints"], "s5.bake_miss": ["bake_miss"]}))
+        ids6 = [i["id"] for i in CHECKLISTS["S6"]]
+        clear6 = {i: {"answer": "clear", "view": None, "note": ""} for i in ids6}
+        clear6["s6.hand"] = {"answer": "clear", "view": "fist_hand", "note": ""}
+        (t / "clear6.json").write_text(json.dumps(clear6))
+        for pass_ in PASSES:
+            cmd_answer(multi, pass_, None, None, None, None, str(t / "clear6.json"), "another-model")
+        code, res = cmd_check(multi)
+        checks.append(("sheets spec: check reads every sheet", code == 0 and len(res["sheets"]) == 4
+                       and json.loads(multi.read_text())["model"] == "another-model" and "warning" not in res))
+        contract_out(multi, "sheets")
+        os.environ[MODEL_ENV] = "env-model"
+        try:
+            cmd_answer(multi, "a", "s6.hips", "clear", None, None, None)
+            kept = json.loads(multi.read_text())["model"]
+            single = json.loads(review.read_text())
+            single["model"] = None
+            review.write_text(json.dumps(single))
+            cmd_answer(review, "a", "s3.hole", "clear", None, None, None)
+            filled = json.loads(review.read_text())["model"]
+        finally:
+            if old_env is None:
+                os.environ.pop(MODEL_ENV, None)
+            else:
+                os.environ[MODEL_ENV] = old_env
+        checks.append(("the environment fills a null model, never replaces one", kept == "another-model"
+                       and filled == "env-model"))
+        cmd_check(multi)
+        try:
+            cmd_answer(multi, "a", "s6.hand", "clear", "mitten", None, None)
+            checks.append(("a view on no sheet is refused", False))
+        except Usage:
+            checks.append(("a view on no sheet is refused", True))
+        with open(t / "review" / "rig-poses.b.png", "ab") as fh:
+            fh.write(b"\0")
+        code, res = cmd_check(multi)
+        checks.append(("one changed sheet of several -> 3", code == 3 and "sheet b/poses" in res["error"]))
+        dup = json.loads(json.dumps(rig))
+        dup["sheets"][1]["items"][0]["label"] = "markers_front"
+        (t / "dup.json").write_text(json.dumps(dup))
+        code, res = cmd_new("S6", t / "dup.json", t / "runner.glb", t / "review" / "dup", [], "claude", None, False)
+        checks.append(("a label on two sheets -> 3, nothing written", code == 3 and "markers_front" in res["error"]
+                       and not list((t / "review").glob("dup*"))))
+        cased = dict(rig, sheets=[rig["sheets"][0], dict(rig["sheets"][1], name="Markers")])
+        (t / "cased.json").write_text(json.dumps(cased))
+        code, res = cmd_new("S6", t / "cased.json", t / "runner.glb", t / "review" / "cs", [], "claude", None, False)
+        checks.append(("sheet names equal but for case -> 3, nothing written", code == 3 and "twice" in res["error"]
+                       and not list((t / "review").glob("cs*"))))
+        bad = dict(rig, sheets=[rig["sheets"][0], dict(rig["sheets"][1], items=[{"image": "nope.png", "label": "x"}])])
+        (t / "badsheet.json").write_text(json.dumps(bad))
+        code, _ = cmd_new("S6", t / "badsheet.json", t / "runner.glb", t / "review" / "bs", [], "claude", None, False)
+        checks.append(("a later sheet that cannot be read -> 3, no sheet left", code == 3
+                       and not list((t / "review").glob("bs*"))))
+        code, _ = cmd_new("S6", t / "rig.json", t / "runner.glb", t / "review" / "rr", [t / "red.gate.json"], "claude",
+                          None, False)
+        checks.append(("sheets spec refused by --require -> 2", code == 2 and not list((t / "review").glob("rr*"))))
+        code, _ = cmd_new("A2", t / "rig.json", t / "runner.glb", t / "review" / "seq", [], "claude", None, False)
+        sq = json.loads((t / "review" / "seq.review.json").read_text()) if code == 0 else {"sheets": []}
+        checks.append(("A2 sheets: each b sheet reversed", [x["order"] for x in sq["sheets"] if x["name"] == "b"]
+                       == [[1, 0], [3, 2, 1, 0]] and all(x["seed"] is None for x in sq["sheets"] if x["name"] == "b")))
+        for name, mangle in (("a sheet named in a only", lambda d: d["sheets"].pop()),
+                             ("named and unnamed sheets mixed", lambda d: d["sheets"][0].pop("sheet")),
+                             ("a sheet twice in one pass", lambda d: d["sheets"][1].update(sheet="markers"))):
+            d = json.loads(json.dumps(md))
+            mangle(d)
+            checks.append((f"shape: {name}", shape_errors(d) != []))
 
         # the sidecar a producer writes: stage, subject and require in the spec, relative to its folder
         side = t / "rig"
@@ -832,7 +1052,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--require", nargs="+", action="extend", type=Path, default=None, metavar="FILE",
                    help="as on contact_sheet.py: every file must pass, or nothing is written (default: the spec's)")
     p.add_argument("--reviewer", default="claude", help="who answers (default claude)")
-    p.add_argument("--model", help="the reviewer's model, when known")
+    p.add_argument("--model", default=os.environ.get(MODEL_ENV) or None,
+                   help=f"the reviewer's model (default ${MODEL_ENV}; null when neither is set)")
     p.add_argument("--force", action="store_true", help="replace an existing review and its answers")
     p = sub.add_parser("answer", help="record answers into a draft")
     p.add_argument("review", type=Path)
@@ -842,6 +1063,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--view", help="the cell label the answer rests on")
     p.add_argument("--note", help="a short note for the person")
     p.add_argument("--from", dest="source", metavar="FILE", help="a whole pass: {id: {answer, view, note}}; - is stdin")
+    p.add_argument("--model", help=f"record the reviewer's model in the review (else ${MODEL_ENV} fills a null model)")
     p = sub.add_parser("check", help="validate, flag, and write the verdict")
     p.add_argument("review", type=Path)
     args = parser.parse_args(argv)
@@ -856,7 +1078,8 @@ def main(argv: list[str] | None = None) -> int:
             code, out = cmd_new(args.stage, args.spec, args.subject, args.out, args.require, args.reviewer,
                                 args.model, args.force)
         elif args.cmd == "answer":
-            code, out = cmd_answer(args.review, args.pass_, args.ident, args.answer, args.view, args.note, args.source)
+            code, out = cmd_answer(args.review, args.pass_, args.ident, args.answer, args.view, args.note, args.source,
+                                   args.model)
         else:
             code, out = cmd_check(args.review)
     except Malformed as exc:

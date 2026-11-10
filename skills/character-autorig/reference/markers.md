@@ -39,10 +39,10 @@ midline when its X range contains it: that is the torso (or the head) at that he
 | shoulder | the arm part's centroids below the armpit (the longest run of cuts with a part wholly outside the torso) lie on the arm's axis; the shoulder is the axis point a quarter of the arm's radius outside the torso's edge at the armpit cut (a heavy chest there reaches past the joint) | measured |
 | hand_tip | the arm vertex farthest along the axis, projected onto the axis | measured |
 | elbow, wrist | 0.42 and 0.75 of shoulder → hand_tip (`--arm-ratios`); the wrist moves to a narrowing of the arm within 0.66–0.84 when one is at least 5 % narrower, and the elbow keeps 0.42 / 0.75 of shoulder → wrist (an AI wrist too), so the forearm keeps its length | proportion / measured |
-| neck | the narrowest central cut between the shoulders and 0.95 H | measured |
-| chin | the lowest cut above the neck whose front reaches a quarter of the way from the neck's front to the face's | measured |
+| neck | the narrowest central cut between the shoulders and 0.95 H, and under the head's widest cut (below) | measured |
+| chin | the lowest cut above the neck whose front reaches a quarter of the way from the neck's front to the face's; the marker sits on the skin there (the front-most vertex near the midline), so half its dot shows in front of the face in the side picture | measured |
 | head_base | neck + 35 % of the way to the chin (neck + 0.02 H without a chin) | measured |
-| head_top | the highest vertex, at the mid-depth of the head | measured |
+| head_top | the highest vertex, at the mid-depth of the head; under hair standing off the skull, the skull's top (below); under a cap or a helmet, the AI's head tip when it is lower and agrees (`--smart`) | measured / measured_skull / ai_head_tip |
 | neck_base | the higher of the shoulders and neck − 0.03 H | measured |
 | pelvis, spine1…3 | on the midline at hip height, then the pelvis → neck_base line split evenly; Y at 55 % of the torso cut's depth (a little toward the back) | measured / proportion |
 
@@ -53,6 +53,20 @@ prop-on-bone.md), or regenerate the character empty-handed. The same beside both
 each hand) is refused as both arms reading vertical, with no reason. A prop that starts under the hand fails
 `markers.symmetry`. The refusal is a backstop for that one shape: the stop for a held prop is the pre-review at S1
 and S3 (`codex-visual` reference/pre-review.md, `s1.hands`, `s3.held_prop`).
+
+**The head and the skull's top.** Going down from the highest cut that crosses the midline, the head's
+widest cut is the largest central area before the area falls under 0.6 × that for two cuts in a row (the
+neck). The skull's highest cut is the first from the top whose central part is the only part over the widest
+cut's footprint and holds at least a quarter of its area. A dome of the widest cut's radius R rises
+R (1 − √(1 − a)) above that cut (a: the cut's share of the widest area); when the mesh rises more than
+0.02 H past that, hair stands off the skull (spikes, a tuft): `head_top` goes to the skull's top, the next
+cut up or where the dome would end (the lower), method `measured_skull`, and a note gives how far the hair
+rises. A bare head, a bun or a flat-topped helmet rises no further than its dome and keeps the highest
+vertex. The neck search stops under the widest cut, so a spike's thin section is never the neck. A cap or a
+helmet reads like a skull in the cuts; with `--smart`, when the AI's head tip lies under the slices' and
+within `--smart-tol` of it (`smart_agreement` `agrees`), the AI's height and depth are taken on the midline,
+method `ai_head_tip` (`smart.used.head_tip`). One further away (a big cap on a chibi), a head top a person
+adjusted, a rejected smart file or a failed `smart.body_markers` keeps the slices'.
 
 **The midline comes from the feet** when the extent under 0.4 H is pulled more than 0.02 H off them (a wide part on
 one side), and prep centres X on the feet when the box is more than 0.01 H off them: the markers mirror about x = 0,
@@ -79,6 +93,14 @@ neither is used. With no cue
 (a straight tube, a hem over a straight leg) the knee is placed at 52 % (proportion). The notes
 say which cue each side took (`L knee: valley at 0.492 of ankle -> hip`). The knee's X and Y are the
 section's centre.
+
+**Shorts over the knee** (every route). A hem 35–70 % of the way up where the section steps out going up is
+shorts over the knee: above it the leg is not seen, so a bulge or a narrowing there (a pocket, a fold) is the
+cloth's and is not used; a cue on the bare leg under the hem still is. With no cue under it, the knee keeps
+the 52 % height but its X and Y come from the shin: a line through the centres of the sections from 10 % of
+the way up to 0.03 under the hem, not the shorts' section (the note says `on the shin's centre line`). A knee
+pad's lower edge reads as such a hem too: its bulge is refused and the knee falls back to 52 % (check the
+pictures).
 
 ## The skirt route (`--body skirt`)
 
@@ -117,7 +139,7 @@ type a person picks at G0, like the skirt: `autorig.py all --body chibi` passes 
 | crotch | as above, searched from 0.10 H up (short legs part low) |
 | hip | the crotch + the leg's half-width just under it, as above, without the 0.02 H floor or the 1.1 x shin cap |
 | ankle | the highest cut under the shin's narrowest whose depth reaches 1.3 x the shin's: where a big shoe starts |
-| knee | as above (cue, else 52 % of ankle → hip); a hem 35–70 % of the way up where the section steps out going up is shorts over the knee: above it the leg is not seen, so a bulge or a narrowing there (a pocket, a fold) is the cloth's and is not used; a cue on the bare leg under the hem still is. A knee pad's lower edge reads as such a hem too: its bulge is refused and the knee falls back to 52 % (check the pictures) |
+| knee | as above (cue, else 52 % of ankle → hip), shorts over the knee included |
 | shoulder | where the arm's axis crosses the torso's edge at the armpit (a thick arm joins there, not a quarter of its radius outside); the arm is followed down to 0.2 H |
 | wrist, elbow | a narrowing within 0.52–0.80 of shoulder → hand_tip, else 0.66; the elbow at 0.36 / 0.66 of shoulder → wrist (a mitten is a third of a short arm) |
 | neck | the narrowest central cut from the shoulder up to 0.15 H above it (under the head, never inside it) |
@@ -208,6 +230,13 @@ so the index side faces −Y. `L` = |hand_tip − wrist|.
   leaves the forearm, short of the slices' 0.75, and an elbow left at 0.42 of shoulder → hand_tip
   would shorten the forearm by about a quarter, and the elbow gate reads that short span. A finger
   the AI did not fit (the add-on's four-finger hand has no index) keeps the fixed shape.
+- **The AI's finger joints go onto the finger's centre** (`--no-finger-snap` keeps them as the AI put them).
+  Per joint the mesh is cut by the plane through it square to the chain there, and the joint moves to the
+  centroid of the smallest loop around it, across the chain only. A loop wider than 0.12 L (the palm, a
+  thumb's root, fingers fused in a glove) or none around the joint leaves it, so a mitten keeps the AI's
+  points. The references follow, each from joint to joint, so the chain stays joined. Repeated AI reads
+  then differ only along the finger and by which finger the AI saw where; `fingers.snap` gives the joints
+  snapped and the largest move.
 - A `fixed` hand on Auto-Rig Pro's bind is a mitten: `autorig.py`'s `mitten_bind` folds Index,
   Ring and Little phalanx i onto Middle i (the thumb keeps its own), so one chain bends the mitten
   whole and an animation that moves the fingers one by one cannot tear it (`reference/gates.md`,
@@ -220,8 +249,8 @@ so the index side faces −Y. `L` = |hand_tip − wrist|.
 
 With `--preview-dir`, two orthographic Workbench renders: `markers_front.png` looks along +Y (the
 character's left on the right of the picture), `markers_side.png` along −X (its front on the
-left). Markers are spheres drawn in front of the mesh: **green** left, **red** right, **yellow**
-centre; blue rods join each chain. Fingertips are drawn, the other finger joints are not.
+left). Markers are spheres of radius 0.007 H drawn in front of the mesh: **green** left, **red**
+right, **yellow** centre; blue rods join each chain. The chin's dot sits on the skin of the chin. Fingertips are drawn, the other finger joints are not.
 
 What the person checks, in this order:
 
@@ -229,7 +258,7 @@ What the person checks, in this order:
    flare; shoulders inside the deltoid, not on the torso's surface.
 2. Front: elbows and wrists on the arm; a wrist past the cuff of a sleeve means the sleeve is wide.
 3. Side: the spine column inside the body, a little behind its middle; the neck inside the neck;
-   the head top on the skull, not on a hat or a hair spike.
+   the head top on the skull, not on a hat or a hair spike (`methods.head_top` says which rule placed it).
 4. Side: toe tip at the front of the shoe, heel at its back.
 
 ## Moving a marker: `--adjust`
@@ -257,10 +286,10 @@ marker at a time and look again. Through the runner: `autorig.py markers OUT --a
 | Key | Holds |
 |---|---|
 | `landmarks` | every marker, `.L` and `.R`, plus `spine1…`, finger joints `<finger><0-3>.L/.R` (0 the knuckle or thumb base, 3 the tip) |
-| `methods` | per marker: measured, proportion, fixed, adjusted |
+| `methods` | per marker: measured, proportion, fixed, adjusted, ai; `head_top` also measured_skull or ai_head_tip |
 | `height`, `ground_z`, `midline_x`, `crotch_h`, `arm_angle_deg`, `asymmetry_m` | the measures above |
 | `asymmetry_accepted` | the measured left/right difference of each adjusted side marker, left out of `markers.symmetry` |
-| `fingers` | `{mode: detected|fixed|ai, reason?}`; with `ai` also `count`, `names` and the slices' own `slices` |
+| `fingers` | `{mode: detected|fixed|ai, reason?}`; with `ai` also `count`, `names`, the slices' own `slices` and `snap` {joints, snapped, max_move_m} |
 | `hand_frames` | `{".L"/".R": {x, y, z, length}}`, the hand frames used for the fingers |
 | `arp_refs` | head and tail per reference bone of Auto-Rig Pro's human preset, `.x` and `.l` only: root, spine_01…03, neck, head, shoulder, arm, forearm, hand, the finger bases and phalanges, thumb1–3, thigh, leg, foot, toes, foot_heel, foot_bank_01/02 |
 | `arp_spine_count` | spine bones + 1 (the add-on's Count includes its root) |

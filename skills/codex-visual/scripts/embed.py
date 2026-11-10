@@ -6,7 +6,8 @@ model and the pair's cosine similarity is reported (1 = the same embedding; high
 Two models, because they see different things:
 
   dinov2   facebook/dinov2-base, the CLS token (pooler output): shape, layout, parts
-  siglip2  google/siglip2-base-patch16-224, get_image_features: what the picture shows, its style
+  siglip2  google/siglip2-base-patch16-224, the vision tower's pooled output (what the model's
+           get_image_features returns): what the picture shows, its style
 
 Every embedding is L2-normalised. An image with alpha is composited over mid-grey (128) first, so
 a transparent background never reads as black. torch and transformers are optional and imported
@@ -22,6 +23,12 @@ there with any Python that has torch + transformers. sims.json:
   {"engine": {"models": {"dinov2": "facebook/dinov2-base@main", ...}, "device": "cuda",
               "torch": "2.x", "transformers": "4.x"},
    "sims": {"front": {"dinov2": 0.91, "siglip2": 0.88}, ...}}
+
+SigLIP 2 is loaded without its text tower. The checkpoint is one 1.5 GB safetensors file whose
+text tensors come first; only the vision tensors' byte range (about 370 MB) is fetched, with an
+HTTP range request, checked against the sha256 and the offsets pinned below, and kept as a
+vision-only safetensors file in $UNITY_DEV_MODEL_CACHE (default ~/.cache/unity-dev). A full
+checkpoint already in the Hugging Face cache is sliced locally instead. No tokenizer is fetched.
 
 When torch or transformers is missing (or a model cannot be loaded) nothing is measured:
 sims.json is still written with "engine": null, every similarity null and a "reason", a WARN goes
@@ -53,6 +60,13 @@ DINOV2_REV = "f9e44c814b77203eaa57a6bdbbd535f21ede1415"
 SIGLIP2_ID = "google/siglip2-base-patch16-224"
 SIGLIP2_REV = "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2"
 MODELS = {"dinov2": (DINOV2_ID, DINOV2_REV), "siglip2": (SIGLIP2_ID, SIGLIP2_REV)}
+# SigLIP 2's vision tower inside the pinned model.safetensors: the header's length, the vision
+# tensors' byte range in the data section (they are contiguous, after every text tensor), its
+# sha256, and the tensor count. A fetched or sliced block that differs is refused.
+SIGLIP2_VISION = {"file": "model.safetensors", "prefix": "vision_model.", "header_len": 49016,
+                  "start": 1129214984, "end": 1500751880, "tensors": 208,
+                  "sha256": "18961e504f32bb65c0c1bb0ae3d0b23b7b2d587c733644d3df1be655b4a52fb5"}
+CACHE_ENV = "UNITY_DEV_MODEL_CACHE"
 GREY = 128
 BATCH = 8
 
@@ -101,6 +115,118 @@ def _l2(x: np.ndarray) -> np.ndarray:
     return x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
 
 
+# ----------------------------------------------------------------- the vision tower alone
+
+def _header(read_range) -> tuple[int, dict]:
+    """(header length, header dict) of a safetensors file, read through read_range(start, end_exclusive)."""
+    import struct
+    n = struct.unpack("<Q", read_range(0, 8))[0]
+    if not 0 < n < 100_000_000:
+        raise ValueError(f"not a safetensors header (length {n})")
+    return n, json.loads(read_range(8, 8 + n).decode("utf-8"))
+
+
+def slice_tower(read_range, pin: dict, dest: Path, chunk: int = 1 << 24) -> Path:
+    """Write a safetensors file holding only the tensors under pin["prefix"], read from a larger
+    one through read_range(start, end_exclusive) (an HTTP range request, or a local file). The
+    header must place those tensors exactly at pin's [start, end) of the data section and the block
+    must hash to pin["sha256"]; otherwise ValueError and nothing is left at dest."""
+    import hashlib
+    import struct
+    n, head = _header(read_range)
+    if n != pin["header_len"]:
+        raise ValueError(f"header length {n}, pinned {pin['header_len']}: not the pinned checkpoint")
+    tower = {k: v for k, v in head.items() if k.startswith(pin["prefix"])}
+    if not tower:
+        raise ValueError(f"no tensor under {pin['prefix']}")
+    lo = min(v["data_offsets"][0] for v in tower.values())
+    hi = max(v["data_offsets"][1] for v in tower.values())
+    others = [v["data_offsets"] for k, v in head.items() if k != "__metadata__" and k not in tower]
+    if (lo, hi, len(tower)) != (pin["start"], pin["end"], pin["tensors"]) or any(
+            a < hi and b > lo for a, b in others):
+        raise ValueError(f"the {pin['prefix']} tensors sit at [{lo}, {hi}) x{len(tower)}, pinned "
+                         f"[{pin['start']}, {pin['end']}) x{pin['tensors']}, or are not one block")
+    new = {"__metadata__": head.get("__metadata__") or {"format": "pt"}}
+    for k, v in tower.items():
+        a, b = v["data_offsets"]
+        new[k] = dict(v, data_offsets=[a - lo, b - lo])
+    blob = json.dumps(new, separators=(",", ":")).encode("utf-8")
+    blob += b" " * (-len(blob) % 8)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    h = hashlib.sha256()
+    try:
+        with open(part, "wb") as fh:
+            fh.write(struct.pack("<Q", len(blob)) + blob)
+            base = 8 + n
+            for at in range(lo, hi, chunk):
+                data = read_range(base + at, base + min(hi, at + chunk))
+                if len(data) != min(hi, at + chunk) - at:
+                    raise ValueError(f"short read at {at}: {len(data)} bytes")
+                h.update(data)
+                fh.write(data)
+        if h.hexdigest() != pin["sha256"]:
+            raise ValueError(f"the {pin['prefix']} block hashes to {h.hexdigest()}, pinned {pin['sha256']}")
+        part.replace(dest)
+    finally:
+        part.unlink(missing_ok=True)
+    return dest
+
+
+def _file_range(path):
+    def read(a, b):
+        with open(path, "rb") as fh:
+            fh.seek(a)
+            return fh.read(b - a)
+    return read
+
+
+def _http_range(url):
+    import urllib.request
+
+    def read(a, b):
+        req = urllib.request.Request(url, headers={"Range": f"bytes={a}-{b - 1}", "User-Agent": "embed.py"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            if r.status != 206:
+                raise ValueError(f"{url}: no range support (HTTP {r.status})")
+            return r.read()
+    return read
+
+
+def _hf_cached(mid: str, rev: str, name: str) -> Path | None:
+    """The file of a model revision already in the Hugging Face cache, when it is there."""
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    path = Path(hub) / f"models--{mid.replace('/', '--')}" / "snapshots" / rev / name
+    return path if path.is_file() else None
+
+
+def vision_weights(mid: str = SIGLIP2_ID, rev: str = SIGLIP2_REV, pin: dict = SIGLIP2_VISION) -> Path:
+    """The vision-only safetensors file of a pinned checkpoint: from the cache when sliced before,
+    else sliced from a full checkpoint in the Hugging Face cache, else fetched by range."""
+    root = Path(os.environ.get(CACHE_ENV) or os.path.join(os.path.expanduser("~"), ".cache", "unity-dev"))
+    dest = root / mid.replace("/", "--") / rev / "vision_model.safetensors"
+    if dest.is_file():
+        return dest
+    full = _hf_cached(mid, rev, pin["file"])
+    if full is not None:
+        return slice_tower(_file_range(full), pin, dest)
+    endpoint = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+    return slice_tower(_http_range(f"{endpoint}/{mid}/resolve/{rev}/{pin['file']}"), pin, dest)
+
+
+def _siglip2_vision(device: str):
+    """SigLIP 2's vision tower with the pinned weights, and no text tower."""
+    from safetensors.torch import load_file
+    from transformers import SiglipVisionConfig, SiglipVisionModel
+    net = SiglipVisionModel(SiglipVisionConfig())     # the checkpoint's vision_config is the default
+    state = load_file(str(vision_weights()))
+    if not any(k.startswith(SIGLIP2_VISION["prefix"]) for k in net.state_dict()):
+        state = {k[len(SIGLIP2_VISION["prefix"]):]: v for k, v in state.items()}   # transformers 5 drops the prefix
+    net.load_state_dict(state, strict=True)
+    return net.to(device).eval()
+
+
 def _engine(model: str, device: str):
     """(processor, model) for a model key, loaded once per process."""
     key = (model, device)
@@ -109,7 +235,10 @@ def _engine(model: str, device: str):
         from transformers import AutoImageProcessor, AutoModel
         mid, rev = MODELS[model]
         proc = AutoImageProcessor.from_pretrained(mid, revision=rev)
-        net = AutoModel.from_pretrained(mid, revision=rev).to(device).eval()
+        if model == "siglip2":
+            net = _siglip2_vision(device)
+        else:
+            net = AutoModel.from_pretrained(mid, revision=rev).to(device).eval()
         _LOADED[key] = (proc, net)
     return _LOADED[key]
 
@@ -133,7 +262,7 @@ def _transformers_embed(images, model: str, device: str) -> np.ndarray:
             if model == "dinov2":
                 f = net(**inputs).pooler_output          # the CLS token after the final layer norm
             else:
-                f = _features(net.get_image_features(**inputs))
+                f = _features(net(**inputs))                # the vision tower's pooled output
             rows.append(f.float().cpu().numpy())
     return np.concatenate(rows, 0)
 
@@ -397,6 +526,54 @@ def selftest() -> int:
             raise OSError("cannot download")
         nd, code = run_pairs(pairs, ["dinov2"], embedder=broken)
         check("engine_error_not_measured", code == 3 and nd["engine"] is None and "download" in nd["reason"])
+
+        # the vision tower alone: a synthetic checkpoint, text tensors first, sliced without network or torch
+        import hashlib
+        import struct
+        tensors = [("logit_bias", 4), ("text_model.emb", 24), ("text_model.ln", 8), ("vision_model.patch", 16),
+                   ("vision_model.head", 8)]
+        head, data, at = {"__metadata__": {"format": "pt"}}, b"", 0
+        for k, (name, size) in enumerate(tensors):
+            head[name] = {"dtype": "F32", "shape": [size // 4], "data_offsets": [at, at + size]}
+            data += bytes([k + 1]) * size
+            at += size
+        hb = json.dumps(head).encode()
+        ckpt = Path(td) / "hub" / "models--courier--tiny" / "snapshots" / "rev1" / "model.safetensors"
+        ckpt.parent.mkdir(parents=True)
+        ckpt.write_bytes(struct.pack("<Q", len(hb)) + hb + data)
+        pin = {"file": "model.safetensors", "prefix": "vision_model.", "header_len": len(hb), "start": 36,
+               "end": 60, "tensors": 2, "sha256": hashlib.sha256(data[36:60]).hexdigest()}
+        out = slice_tower(_file_range(ckpt), pin, Path(td) / "v" / "vision.safetensors", chunk=5)
+        n, vh = _header(_file_range(out))
+        raw = out.read_bytes()[8 + n:]
+        check("slice_keeps_only_the_tower", sorted(k for k in vh if k != "__metadata__")
+              == ["vision_model.head", "vision_model.patch"] and n % 8 == 0)
+        check("slice_rebases_offsets", vh["vision_model.patch"]["data_offsets"] == [0, 16]
+              and raw[slice(*vh["vision_model.head"]["data_offsets"])] == bytes([5]) * 8 and len(raw) == 24)
+        for name, bad in (("sha", dict(pin, sha256="0" * 64)), ("offsets", dict(pin, start=32)),
+                          ("header", dict(pin, header_len=len(hb) + 1)), ("count", dict(pin, tensors=3))):
+            dest = Path(td) / "v" / f"bad_{name}.safetensors"
+            try:
+                slice_tower(_file_range(ckpt), bad, dest)
+                check(f"slice_refuses_{name}", False)
+            except ValueError:
+                check(f"slice_refuses_{name}", not dest.exists() and not dest.with_name(dest.name + ".part").exists())
+        saved_env = {k: os.environ.get(k) for k in ("HF_HUB_CACHE", CACHE_ENV)}
+        os.environ["HF_HUB_CACHE"], os.environ[CACHE_ENV] = str(Path(td) / "hub"), str(Path(td) / "cache")
+        try:
+            got = vision_weights("courier/tiny", "rev1", pin)
+            ckpt.unlink()                          # the second call reads the sliced file, not the checkpoint
+            again = vision_weights("courier/tiny", "rev1", pin)
+            check("vision_weights_from_hf_cache_then_own_cache", got == again and got.read_bytes() == out.read_bytes()
+                  and str(got).startswith(str(Path(td) / "cache")))
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        check("pinned_tower_is_one_block_after_the_text", SIGLIP2_VISION["start"] < SIGLIP2_VISION["end"]
+              and SIGLIP2_VISION["prefix"] == "vision_model." and len(SIGLIP2_VISION["sha256"]) == 64)
 
         # usage errors exit 1
         for args, why in ((["--nope"], "unknown_flag"), (["--pairs", str(root / "pairs.json")], "no_out"),

@@ -16,11 +16,11 @@ result, project the painted pixels into the UV texture, pick the next camera, re
 |---|---|
 | "Repaint this dull Pixal3D texture from the concept art" (a character) | `reference/pipeline.md` §1–4 |
 | The same for a prop (the courier backpack, a parcel crate, a cone) | `reference/pipeline.md` §1, §4 (`--kind object`) |
-| The face is blurry | `reference/projection.md` §7 (`--detail head`) |
+| The face is blurry, the shoes the wrong colour | `reference/projection.md` §7 (`--detail head,feet`; a chibi: `head` only) |
 | A collage of several small figures in one view | `reference/painting.md` §3; `reference/gates.md` §2 |
 | Dark hair or fabric came back silver or grey | `reference/painting.md` §5; `reference/troubleshooting.md` |
 | A purple or olive tint spreading | `reference/painting.md` §5 (rejected markers) |
-| A colour the concept never has (a navy palm, grey streaks on a glove) | `reference/gates.md` §2 (off palette, `--max-off-palette`) |
+| A colour the concept never has (a pink braid on a blue coat, a navy palm) | `reference/gates.md` §2 (the blob, `--max-off-blob`; off palette, `--max-off-palette`) |
 | A green fringe on the edges | `reference/painting.md` §6 (despill) |
 | Side views rejected | `reference/troubleshooting.md` (Cameras); `reference/gates.md` §5 |
 | Low-angle or top-down views rejected | `reference/projection.md` §1 (pitch band) |
@@ -92,12 +92,13 @@ The self-tests need no server. A paint run needs a ComfyUI server with the four 
 ```bash
 python3 "$S/paint_loop.py" out/runner_r01/runner.glb \
   --concept views/runner --sheet runner_sheet.png --out paint/runner \
-  --kind character --subject "courier runner" --detail head --server "$COMFYUI_SERVER_URL"
+  --kind character --subject "courier runner" --detail head,feet --server "$COMFYUI_SERVER_URL"
 ```
 
-A prop: `--kind object --subject "courier backpack"`, no `--detail`. A runner reaches about 0.90
-of its seeable surface in about 16 painted views plus three head passes; a prop about 0.8, its
-underside staying on the prior. Thin props (a flat sign, a thin frame) paint without zoom and with
+A prop: `--kind object --subject "courier backpack"`, no `--detail`. A chibi: `--detail head` (a
+feet close-up comes back as a whole small figure). A character paints its anchors, then next-best
+cameras until the target, the view budget or a run of refusals once past its coverage floor, then
+the detail passes; a prop's underside often stays on the prior. Thin props (a flat sign, a thin frame) paint without zoom and with
 a lower IoU around holes.
 
 ## Outputs

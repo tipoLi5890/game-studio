@@ -8,8 +8,8 @@ and normals on every primitive, the texture slots that were supposed to be
 baked, texture dimensions, and sane bounds.
 
 Stdlib only. Prints one gate/1 report (schemas/gate-1.json); exit 0 = pass,
-1 = a gate failed, 2 = the file could not be read (with --budgets: nor the
-budget row).
+1 = a gate failed, 2 = could not run: a bad flag or an unreadable file
+(with --budgets: nor the budget row).
 
 Examples
   inspect_glb.py crate.glb --max-triangles 20000

@@ -49,8 +49,8 @@ python3 <skill>/scripts/prereview.py --selftest
 
 **One command from a producer's folder.** `autorig.py` (S6, `OUT/`), `concept_match.py` (S3b,
 `DIR/`) and `game_mesh.py` (S5, `DIR/`) write `prereview.spec.json` beside their pictures whenever
-they rendered any: a `contact_sheet.py` `items` spec plus `stage`, `subject` and `require`, every
-path relative to the spec's folder. `new` reads those three keys when the flags are left out; a
+they rendered any: a `contact_sheet.py` spec (`items`, or `sheets` for several) plus `stage`,
+`subject` and `require`, every path relative to the spec's folder. `new` reads those three keys when the flags are left out; a
 flag given wins, and a given `--require` replaces the spec's list:
 
 ```bash
@@ -58,19 +58,21 @@ python3 <skill>/scripts/prereview.py new --spec out/runner/prereview.spec.json \
     --out ArtDirection/review/runner_s6
 ```
 
-1. **`new`** reads a `contact_sheet.py` spec with `items` (one sheet; a `sheets` spec is refused:
-   pre-review each sheet from its own spec). It writes `NAME.a.png` in the spec's order,
-   `NAME.b.png` with `contact_sheet.py --order` (the seed is taken from the subject's sha256, so
-   the same subject always gives the same b; S8 and A2 reverse the spec instead, `seed` null), and `NAME.review.json`, a draft: the stage's
-   checklist copied in, no answers. `--subject` is the file the sheet shows (the GLB, the painted
+1. **`new`** reads a `contact_sheet.py` spec with `items` (one sheet) or `sheets` (several, below).
+   It writes `NAME.a.png` in the spec's order, `NAME.b.png` with `contact_sheet.py --order` (the
+   seed is taken from the subject's sha256, so the same subject always gives the same b; S8 and A2
+   reverse the spec instead, `seed` null), and `NAME.review.json`, a draft: the stage's checklist
+   copied in, no answers. `--subject` is the file the sheet shows (the GLB, the painted
    GLB, the rig's `.blend`); its sha256 pins the review to those bytes. `--require` refuses as on
    `contact_sheet.py`: nothing is written while a numeric check fails. An existing review is kept
-   unless `--force` is given. `--reviewer` (default `claude`) and `--model` name who answered.
-2. **`answer`**, pass a: look at sheet a, and only sheet a. Answer every item.
-3. **`answer`**, pass b: a fresh look at sheet b. Do not reread pass a's answers first.
+   unless `--force` is given. `--reviewer` (default `claude`) and `--model` name who answered;
+   `--model` defaults to `$UNITY_DEV_REVIEW_MODEL`, and `answer --model` sets it later. It prints
+   `hints_missing` (information only): items none of whose suggested views is a cell label.
+2. **`answer`**, pass a: look at the a sheets, and only those. Answer every item.
+3. **`answer`**, pass b: a fresh look at the b sheets. Do not reread pass a's answers first.
 4. **`check`** validates the review, needs every item answered in both passes, refuses a sheet or
    a subject whose bytes changed since the draft, writes `flagged` and `verdict` back and prints
-   the flagged items with each pass's view and note.
+   the flagged items with each pass's view and note. It warns when the review's model is null.
 5. **The person** reads the flagged items on the sheets, decides, and approves or rejects in the
    registry. Record the review first, so the approval can name it:
 
@@ -79,6 +81,27 @@ python3 registry.py ingest --json ArtDirection/review/runner_r03_s3.review.json 
 python3 registry.py status artdirection/models/runner/runner approved --approver lead \
     --evidence artdirection/review/runner-r03-s3-review
 ```
+
+**Several sheets, one review.** A stage with several kinds of picture (S5: views and detail; S6:
+markers, poses and hands) is one spec with `sheets`:
+
+```json
+{"stage": "S6", "subject": "rig.blend", "require": ["autorig.gate.json"], "title": "runner S6",
+ "sheets": [{"name": "markers", "cols": 2, "cell": [640, 768],
+             "items": [{"image": "markers_front.png", "label": "markers_front"},
+                       {"image": "markers_side.png", "label": "markers_side"}]},
+            {"name": "poses", "cols": 4, "cell": [384, 448],
+             "items": [{"image": "deform/deep_squat.png", "label": "deep_squat"},
+                       {"image": "deform/deep_squat_side.png", "label": "deep_squat_side"}]},
+            {"name": "hands", "cols": 1, "cell": [960, 512],
+             "items": [{"image": "deform/fist_hand.png", "label": "fist_hand", "note": "right hand"}]}]}
+```
+
+Each sheet takes `cols`, `cell` and `bg` from the top level unless it sets its own, and gives
+`NAME-SHEET.a.png` and `NAME-SHEET.b.png` (each b shuffled on its own, the same seed). Labels are
+unique across all the sheets, so an answer's `view` names one cell. Pass a reads every `.a` sheet,
+pass b every `.b`. An item's `note` prints as a grey second caption line (`showcase | game`). A
+one-sheet `items` spec keeps `NAME.a.png` / `NAME.b.png`.
 
 `ingest` refuses a draft and never changes a status. `registry.py check` warns `review-flagged`
 when an asset is approved while its latest pre-review of the same bytes flagged items.
@@ -127,16 +150,21 @@ checklists live only in the script.
 |---|---|---|
 | S1 | the three-quarter image and FRONT, LEFT, BACK, RIGHT | `front`, `left`, `back`, `right` |
 | S3 | the 8-view mesh QA sheet (`reference/review-sheets.md`) | `front`, `left`, `back`, `right`, `top`, `clay`, `occlusion`, `uv_atlas` |
-| S3b | `turntable.png` from `mesh-texture-paint`, or `concept_match.py`'s concept\|render pairs | the yaws; `front`, `left`, `back`, `right`, `three_quarter` |
+| S3b | `turntable.png` from `mesh-texture-paint`, or `concept_match.py`'s concept\|render pairs; both unlit base colour, so any light or shade seen is painted in | the yaws; `front`, `left`, `back`, `right`, and `three_quarter` when given |
 | S3c | `compare.png` from `blender-character-rig` part assembly | the four columns |
-| S5 | `game_mesh.py`'s showcase\|game pairs at azimuth 0, 45, 90, 180, and its bake-miss map | `front`, `three_quarter`, `side`, `back`, `bake_miss` |
-| S6 | `markers_front.png`, `markers_side.png`, then the `deform_gate.py --render` poses | `markers_front`, `markers_side`, each pose's name (front) and `<pose>_side` |
+| S5 | `game_mesh.py`'s sheets: `views` (showcase\|game at azimuth 0, 45, 90, 180; textured, clay and wire rows) and `detail` | `front`, `three_quarter`, `side`, `back`; `head`, `hands`, `wire_joints`, `bake_miss` |
+| S6 | `autorig.py`'s sheets: `markers`, `poses` (the `deform_gate.py --render` pictures) and `hands` (the close-up) | `markers_front`, `markers_side`; each pose's name (front) and `<pose>_side`, `fist_hand` or `mitten_hand` |
 | S8 | one clip's rest and wrist stills, beside the source | `rest`, the frames |
 | S12 | the Unity screenshot under the game camera | — |
 | A2 | a 2D clip's frames in order, after the approved still (`codex-visual` PHASE 3A; run `audit_identity.py` first) | `still`, `first`, `last`, the frame labels |
 
-Label the cells with those names where they apply: a `view` must be one of the sheet's labels.
-A stage with two kinds of picture (S6) is one sheet of both, or two reviews.
+Label the cells with those names where they apply: a `view` must be one of the sheets' labels.
+A stage with two kinds of picture (S5, S6) is one review of several sheets.
+
+**S6 markers.** The chin marker sits on the face's surface by design: a dot in front of the face
+at the chin is not a stray marker. `s6.spine_head` asks whether the head-top marker is on the top
+of the skull, not up a hair spike or on a hat's crown; `s6.stray_marker` asks about any other
+marker away from its part.
 
 **Held props stop at S1 and S3.** `s1.hands`, `s1.prop_sheet` and `s3.held_prop` flag anything
 held in a hand, worn on a forearm or touching a hand (a shield, a weapon, a board, a bag), and a

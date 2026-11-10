@@ -7,23 +7,34 @@ turnaround sheet. Every later view is a context render: what is painted so far i
 unpainted surface showing a prior (by default the GLB's own texture, brightness-matched to the
 painted texels), which the model repaints to match the reference. The output is registered to
 the render silhouette, gated (silhouette IoU, outline distance, painted share, brightness drift,
-dark-to-light share, background deviation; colours off the concept's palette when --max-off-palette
-is set, else only reported) and its painted
-pixels are projected into the UV texture. Anchor cameras go first, then the camera that sees the most unpainted surface
+dark-to-light share, background deviation; the largest off-palette region over the newly painted
+pixels, --max-off-blob; the off-palette share when --max-off-palette is set, else only reported; on a
+grey guide, a clay return: colour on under a quarter of the concept's coloured share, all views together or
+the view nearest the camera, whichever is lower) and
+its painted pixels are projected into the UV texture (the off-palette share and blob read those pixels: a
+clay pixel the model left grey is neither projected nor counted). Anchor cameras go first, then the camera that sees the most unpainted surface
 (zoomed onto it unless the mesh is thin or, for objects, the view is steep; never within 35
 degrees of a next-best camera whose paint was rejected), until coverage, the view budget, three
-next-best views rejected in a row (a rejected anchor does not count) or three next-best views in a
-row with nothing unpainted stop the loop; optional detail passes follow.
+next-best views rejected in a row (a rejected anchor does not count; under the --min-coverage floor,
+for a part with no floor under --target, only the view budget or three views in a row with no output
+from the server stop it) or three
+next-best views in a row with nothing unpainted stop the loop; optional detail passes follow.
 Up to --tries seeds per camera: the sheet (composed from the concept views when --sheet is not
 given) first and again after a try that failed other gates, the nearest concept view, fitted onto
-the guide's silhouette box, after a try that failed IoU or the outline; an unzoomed camera within
-45 degrees of the back and 15 of level starts with the back view and falls back to the sheet. --detail-tries seeds per
-head detail pass, alternating between the front concept view and that view cut to the head (a
---detail-ref is used as given). report.json lists every try with its gate values and the gates it
+the guide's silhouette (box fit, then an IoU search over x and y scale and shift), after a try that
+failed IoU or the outline; an unzoomed camera within
+45 degrees of the back and 15 of level starts with the back view and falls back to the sheet; a back
+anchor also repaints the texels only oblique cameras painted. --detail head,feet adds zoomed passes;
+--detail-tries seeds per pass, alternating between the front concept view and that view cut to the
+pass's region (a --detail-ref is used as given). report.json lists every try with its gate values and the gates it
 failed, and `unpainted`: the seeable texels left unpainted by cause (never seen by a used or rejected
 camera, seen only by rejected ones, outside the drawn figure, inside the 6 px outline band, on a zero
 edge ramp; report only). --coverage-plane adds `coverage_plane`, the same numbers on one side of a
-plane (a hand without its forearm stub).
+plane (a hand without its forearm stub). Seeable leaves out what a viewer never really sees (mvtex
+narrow_seeable: the inner shell behind a seen sheet, texels under 3 orbit directions see), filled
+with the colour of the sheet behind them; coverage_seeable_all keeps the old count. In the finished
+texture only, an unpainted seeable crevice takes its prior colour's painted counterpart where one is
+clear (mvtex learn_recolour).
 
 Writes <out>/basecolor.png, <out>/<glb-stem>_painted.glb (the input GLB with only the base
 colour image replaced), <out>/coverage.png, <out>/turntable.png, <out>/report.json,
@@ -215,12 +226,28 @@ def compose_sheet(paths, dst, height=512, pad=24):
     return Path(dst)
 
 
-def fit_reference(concept, guide_mask, dst):
-    """The concept view scaled and placed so its figure's box matches the guide silhouette's box (one
-    scale, from the box's longer side), on black at the guide's size. A single view as picture 2 makes
-    the model redraw that drawing at the drawing's own framing; framed like the guide, the redraw
-    lands on the render instead of beside it. For unzoomed views. Returns dst, or None when either
-    image holds no figure."""
+FIT_SCALE = (0.85, 1.15, 7)   # fit_reference: x and y scale factors searched around the box fit
+FIT_SHIFT = 32                 # ... and shifts, px at the guide's size
+
+
+def _place(mask, s, cc, gc, shape):
+    """mask scaled by s = (sx, sy) about its point cc, put at gc on a canvas of shape (nearest)."""
+    sx, sy = s
+    coef = (1 / sx, 0, cc[0] - gc[0] / sx, 0, 1 / sy, cc[1] - gc[1] / sy)
+    im = Image.fromarray(mask.astype(np.uint8) * 255)
+    return np.asarray(im.transform((shape[1], shape[0]), Image.AFFINE, coef, Image.NEAREST)) > 127
+
+
+def fit_reference(concept, guide_mask, dst, info=None):
+    """The concept view scaled and placed onto the guide's silhouette, on black at the guide's size:
+    the box fit (one scale from the box's longer side, box centres matched), then a search over a
+    separate x and y scale (FIT_SCALE x the box fit) and a shift (+-FIT_SHIFT px) for the best
+    silhouette IoU, coarse at a quarter of the size and refined at half (align_painted's kind of
+    search). A drawing whose arms or skirt spread wider than the mesh's no longer shrinks the whole
+    figure to fit the box. A single view as picture 2 makes the model redraw that drawing at the
+    drawing's own framing; framed like the guide, the redraw lands on the render instead of beside
+    it. For unzoomed views. info (a dict) gets the fit's iou, scale and shift. Returns dst, or None
+    when either image holds no figure."""
     rgb, m = figure_on_black(concept)
     if not m.any() or not guide_mask.any():
         return None
@@ -228,36 +255,113 @@ def fit_reference(concept, guide_mask, dst):
     gy, gx = np.nonzero(guide_mask)
     ch, cw = ys.max() - ys.min() + 1, xs.max() - xs.min() + 1
     gh, gw = gy.max() - gy.min() + 1, gx.max() - gx.min() + 1
-    s = gh / ch if ch >= cw else gw / cw
-    crop = Image.fromarray(rgb[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
-    crop = crop.resize((max(1, round(cw * s)), max(1, round(ch * s))), Image.LANCZOS)
-    canvas = Image.new("RGB", (guide_mask.shape[1], guide_mask.shape[0]))
-    cx, cy = (gx.min() + gx.max() + 1) / 2, (gy.min() + gy.max() + 1) / 2
-    canvas.paste(crop, (round(cx - crop.width / 2), round(cy - crop.height / 2)))
-    canvas.save(dst)
+    s0 = gh / ch if ch >= cw else gw / cw
+    cc = ((xs.min() + xs.max() + 1) / 2, (ys.min() + ys.max() + 1) / 2)
+    gc = ((gx.min() + gx.max() + 1) / 2, (gy.min() + gy.max() + 1) / 2)
+
+    def score(k, sx, sy, dx, dy, cm, gm):
+        w = _place(cm, (sx, sy), (cc[0] / k, cc[1] / k), ((gc[0] + dx) / k, (gc[1] + dy) / k), gm.shape)
+        return M.iou(w, gm)
+
+    box_fit = (score(1, s0, s0, 0, 0, m, guide_mask), s0, s0, 0, 0)
+    best = box_fit
+    for k, facs, shifts in ((4, np.linspace(*FIT_SCALE), range(-FIT_SHIFT, FIT_SHIFT + 1, 4)), (2, None, None)):
+        cm = np.asarray(Image.fromarray(m.astype(np.uint8) * 255).resize(
+            (max(1, m.shape[1] // k), max(1, m.shape[0] // k)), Image.BILINEAR)) > 127
+        gm = np.asarray(Image.fromarray(guide_mask.astype(np.uint8) * 255).resize(
+            (max(1, guide_mask.shape[1] // k), max(1, guide_mask.shape[0] // k)), Image.BILINEAR)) > 127
+        if facs is None:   # refine around the coarse winner
+            _, bx, by, bdx, bdy = best
+            step = (FIT_SCALE[1] - FIT_SCALE[0]) / (FIT_SCALE[2] - 1) / 2
+            cands = [(bx * (1 + i * step / 2), by * (1 + j * step / 2), bdx + u, bdy + v)
+                     for i in (-1, 0, 1) for j in (-1, 0, 1) for u in (-2, 0, 2) for v in (-2, 0, 2)]
+        else:
+            cands = [(s0 * fx, s0 * fy, dx, dy) for fx in facs for fy in facs for dx in shifts for dy in shifts]
+        top = None
+        for sx, sy, dx, dy in cands:
+            v = score(k, sx, sy, dx, dy, cm, gm)
+            if top is None or v > top[0] + 1e-9:
+                top = (v, sx, sy, dx, dy)
+        best = top
+    # the winner against the box fit at full size: the coarse grids must not make the fit worse
+    best = max((score(1, *best[1:], m, guide_mask), *best[1:]), box_fit)
+    _, sx, sy, dx, dy = best
+    canvas = np.zeros((*guide_mask.shape, 3), np.uint8)
+    for ch_i in range(3):
+        im = Image.fromarray(rgb[..., ch_i])
+        coef = (1 / sx, 0, cc[0] - (gc[0] + dx) / sx, 0, 1 / sy, cc[1] - (gc[1] + dy) / sy)
+        canvas[..., ch_i] = np.asarray(im.transform((guide_mask.shape[1], guide_mask.shape[0]), Image.AFFINE,
+                                                    coef, Image.BICUBIC))
+    Image.fromarray(canvas).save(dst)
+    if info is not None:
+        placed = _place(m, (sx, sy), cc, (gc[0] + dx, gc[1] + dy), guide_mask.shape)
+        info.update({"iou": round(M.iou(placed, guide_mask), 4), "scale": [round(float(sx / s0), 3), round(float(sy / s0), 3)],
+                     "shift": [int(dx), int(dy)]})
     return Path(dst)
 
 
 HEAD_TOP, HEAD_DROP, HEAD_MARGIN = 0.16, 0.02, 1.3   # the head detail camera, on the mesh and on the drawing
+# the detail regions: (top, bottom) of the band as shares of the height from the top, the frame's centre
+# moved down by drop x the height, the frame margin x the band's half-extent, the passes' (yaw, pitch)
+DETAIL = {"head": {"band": (0.0, HEAD_TOP), "drop": HEAD_DROP, "margin": HEAD_MARGIN,
+                   "cams": ((0.0, 5.0), (40.0, 5.0), (320.0, 5.0))},
+          "feet": {"band": (0.88, 1.0), "drop": 0.0, "margin": 1.2,
+                   "cams": ((0.0, 15.0), (40.0, 15.0), (320.0, 15.0))}}
 
 
-def head_reference(concept, dst, size=1024, fill=0.92):
-    """The concept view cut to the frame the head detail camera sees: the top HEAD_TOP of the figure's
-    height, its centre HEAD_DROP of the height lower, HEAD_MARGIN x its half-extent over fill. Picture 2
-    for every other head detail try: a whole-body view makes the model redraw the head larger and
-    higher, a head framed like the guide often lands on it. Returns dst, or None without a figure."""
+def detail_arg(text):
+    """--detail: a comma list of detail regions (head, feet), or '' for none."""
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    bad = [p for p in parts if p not in DETAIL]
+    if bad:
+        raise argparse.ArgumentTypeError(f"unknown detail region {', '.join(bad)} (choose from {', '.join(DETAIL)})")
+    return list(dict.fromkeys(parts))
+
+
+def detail_plans(mesh, region):
+    """The detail cameras of one region on the mesh: aimed at the centre of the box of the vertices in
+    the region's height band (moved down by its drop), at margin x that box's largest half-extent."""
+    d = DETAIL[region]
+    lo_y, hi_y = mesh.v[:, 1].min(), mesh.v[:, 1].max()
+    h = hi_y - lo_y
+    top, bot = d["band"]
+    sel = mesh.v[(mesh.v[:, 1] <= hi_y - top * h + 1e-9) & (mesh.v[:, 1] >= hi_y - bot * h - 1e-9)]
+    tgt = (sel.max(0) + sel.min(0)) / 2
+    tgt[1] -= d["drop"] * h
+    r = float((sel.max(0) - sel.min(0)).max() / 2) * d["margin"]
+    return [{"yaw": yw, "pitch": pt, "radius": r, "target": tgt.tolist(), "source": "detail", "region": region}
+            for yw, pt in d["cams"]]
+
+
+def band_reference(concept, dst, region="head", size=1024, fill=0.92):
+    """The concept view cut to the frame a detail camera sees (DETAIL[region]): the figure's rows in the
+    region's height band, the frame centred on their box (moved down by drop x the height), margin x
+    its half-extent over fill. Picture 2 for every other detail try: a whole-body view makes the model
+    redraw the head larger and higher, a head framed like the guide often lands on it; the feet cut
+    carries the shoes' and socks' colours at the scale the close-up shows them. Returns dst, or None
+    without a figure."""
+    d = DETAIL[region]
     rgb, m = figure_on_black(concept)
     if not m.any():
         return None
     rows = np.nonzero(m.any(1))[0]
     y0, h = int(rows[0]), int(rows[-1] + 1 - rows[0])
-    sy, sx = np.nonzero(m[y0:y0 + max(1, int(round(HEAD_TOP * h)))])
-    cy = y0 + (sy.min() + sy.max() + 1) / 2 + HEAD_DROP * h
+    a = y0 + int(round(d["band"][0] * h))
+    b = max(a + 1, y0 + int(round(d["band"][1] * h)))
+    sy, sx = np.nonzero(m[a:b])
+    if not sy.size:
+        return None
+    cy = a + (sy.min() + sy.max() + 1) / 2 + d["drop"] * h
     cx = (sx.min() + sx.max() + 1) / 2
-    half = max(sy.max() - sy.min() + 1, sx.max() - sx.min() + 1) / 2 * HEAD_MARGIN / fill
+    half = max(sy.max() - sy.min() + 1, sx.max() - sx.min() + 1) / 2 * d["margin"] / fill
     box = tuple(int(round(v)) for v in (cx - half, cy - half, cx + half, cy + half))
     Image.fromarray(rgb).crop(box).resize((size, size), Image.LANCZOS).save(dst)
     return Path(dst)
+
+
+def head_reference(concept, dst, size=1024, fill=0.92):
+    """band_reference for the head."""
+    return band_reference(concept, dst, "head", size, fill)
 
 
 OUTLINE_GATES = {"iou", "edge"}   # failed by a collage or a figure the model moved
@@ -284,6 +388,40 @@ def next_reference(order, t, tries):
         return order[0]
     last = tries[-1] if tries else None
     return order[1] if last and last["ref"] == order[0] and OUTLINE_GATES & set(last["fails"]) else order[0]
+
+
+def coloured_share(img, mask, chroma_min=20):
+    """Share of mask's pixels with colour (max - min channel over chroma_min)."""
+    if not mask.any():
+        return 0.0
+    c = (img.max(2).astype(np.int16) - img.min(2)) > chroma_min
+    return float((c & mask).sum() / mask.sum())
+
+
+def concept_coloured(paths):
+    """coloured_share over the figure pixels of every concept view (figure_on_black), or None."""
+    col = tot = 0
+    for p in paths:
+        if Path(p).is_file():
+            rgb, m = figure_on_black(p)
+            col += coloured_share(rgb, m) * m.sum()
+            tot += m.sum()
+    return col / tot if tot else None
+
+
+def clay_reference(refs):
+    """The clay gate's reference per concept view: the lower of the views' coloured share together and
+    that view's own (a camera reads the view nearest its yaw), so a view whose drawing is mostly black
+    or grey (a dark coat's back) is held to its own drawing, never to the colourful front. {view: share}
+    or None."""
+    avg = concept_coloured(list(refs.values()))
+    if not avg:
+        return None
+    out = {}
+    for k, p in refs.items():
+        own = concept_coloured([p])
+        out[k] = min(avg, own) if own is not None else avg
+    return out
 
 
 def make_cam(mesh, plan, size, fill):
@@ -313,9 +451,13 @@ class UsageParser(argparse.ArgumentParser):
 
 
 OFFPAL_PICTURE = 0.015   # a try flagging more than this leaves views/<name>_s<seed>_offpal.png
+OFF_BLOB = 0.03          # --max-off-blob: the largest off-palette region over the newly painted pixels
+CLAY_RETURN = 0.25       # a try on a grey guide with colour on under this share of what the concept colours
+                         # (clay_reference: the lower of all views' share and the nearest view's own)
+BACK_REPAINT_BEST = 0.5  # a back anchor repaints texels whose best weight is under this (painted only obliquely)
 # report.json views[].tries[]: every paint try of a camera with its gate values and the gates it failed
 TRY_KEYS = ("seed", "ref", "iou_after", "edge_p90", "scale", "shift", "filled", "drift", "lighten", "bg_dev",
-            "off_palette", "fails")
+            "off_palette", "off_blob", "coloured", "fails")
 COVERAGE_FLOOR = {"character": 0.85, "prop": 0.75, "part": None}   # gates.json paint.coverage; None: reported
 
 
@@ -374,11 +516,14 @@ def build_parser() -> argparse.ArgumentParser:
                                                                    "(grey/magenta markers) to accept a view")
     ap.add_argument("--tries", type=count_arg, default=3, help="seeds per camera before giving up on it")
     ap.add_argument("--refine", type=float, default=1.5, help="0 blends every view")
-    ap.add_argument("--detail", default="", help="character: 'head' adds zoomed repaint passes on the head")
-    ap.add_argument("--detail-ref", type=Path, help="picture 2 for detail passes (default: front concept)")
+    ap.add_argument("--detail", type=detail_arg, default="",
+                    help="zoomed repaint passes after the main loop, a comma list: 'head' (three on the head), "
+                         "'feet' (three on the feet: shoes and socks), e.g. head,feet")
+    ap.add_argument("--detail-ref", type=Path, help="picture 2 for every detail pass (default: the front concept "
+                                                    "view, alternating with its cut to the pass's region)")
     ap.add_argument("--detail-tries", type=count_arg, default=6,
                     help="seeds per detail pass; picture 2 alternates between the front concept view and that "
-                         "view cut to the head as the detail camera frames it (a --detail-ref is used as given)")
+                         "view cut to the region as the detail camera frames it (a --detail-ref is used as given)")
     ap.add_argument("--no-match", action="store_true")
     ap.add_argument("--prior", default="self",
                     help="texture shown on unpainted surface (fill context): 'self' = the GLB's own base colour "
@@ -391,10 +536,16 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--max-drift", type=float, default=0.08,
                     help="reject a view that changes the brightness of this share of already-painted pixels")
     ap.add_argument("--max-off-palette", type=float, default=1.0,
-                    help="reject a view whose figure has this share of colours that are in none of the concept "
-                         "views (a navy palm on a black glove, a silver hand). Default 1: measured and reported, "
+                    help="reject a view whose painted pixels (what it projects; clay it left grey is not) have "
+                         "this share of colours that are in none of the concept views (a navy palm on a black "
+                         "glove, a silver hand). Default 1: measured and reported, "
                          "not gated (hair sheen and small tints on whole characters and objects read off the "
-                         "flat concept); the parts route (hand_views.py) sets 0.03")
+                         "flat concept); the parts route (hand_views.py) sets 0.03. The blob gate "
+                         "(--max-off-blob) is on for every kind")
+    ap.add_argument("--max-off-blob", type=float, default=OFF_BLOB,
+                    help="reject a view whose largest connected off-palette region covers this share of the "
+                         "pixels it paints for the first time (a pink braid on a blue coat); sheen and tints "
+                         "scatter into small regions")
     ap.add_argument("--coverage-for", choices=list(COVERAGE_FLOOR), default=None,
                     help="what is painted, for the coverage gate in gates.json: character (floor 0.85), prop "
                          "(0.75) or part (reported only; a hand or a head painted alone). Default: character "
@@ -512,18 +663,24 @@ def main(argv=None) -> int:
     radius = float((mesh.v.max(0) - mesh.v.min(0)).max() / 2)
     acc = M.Accumulator(mesh, a.res)
     lo_p, hi_p = a.pitch_range
-    seeable = []
-    for d in M.fibonacci_dirs(128):
-        yw, pt = M.dir_to_yaw_pitch(d)
-        if lo_p <= pt <= hi_p:
-            seeable.append(M.Camera.orbit(mesh.center, radius, yw, pt, size=256, fill=a.fill))
-    acc.mark_seeable(seeable)
     log, used = [], []
     if a.resume and (out / "state.npz").exists():
         acc.load(out / "state.npz")
         st = json.loads((out / "report.json").read_text())
         log = st["views"]
         used = [(v["yaw"], v["pitch"]) for v in log]
+    # seeable: what the orbit cameras inside the pitch band see, less what a viewer never really sees
+    # (mvtex narrow_seeable: the inner shell behind a seen sheet, texels fewer than MIN_DIRS cameras see)
+    acc.seeable[:] = False
+    seeable, sphere = [], []
+    for d in M.fibonacci_dirs(128):
+        yw, pt = M.dir_to_yaw_pitch(d)
+        cam = M.Camera.orbit(mesh.center, radius, yw, pt, size=256, fill=a.fill)
+        sphere.append(cam)
+        if lo_p <= pt <= hi_p:
+            seeable.append(cam)
+    acc.mark_seeable(seeable)
+    seeable_info = acc.narrow_seeable(sphere, size=max(128, a.size // 2))
     anchors = [tuple(float(x) for x in s.split(":")) for s in a.anchors.split(",") if s]
     refs = {k: a.concept / f"{k}.png" for k in CONCEPT_YAW}
     sheet, sheet_src = a.sheet, "given" if a.sheet else None
@@ -542,29 +699,28 @@ def main(argv=None) -> int:
     concept_imgs = [Image.open(p) for p in refs.values() if p.exists()]
     use_despill = not M.palette_has_key_hue(concept_imgs)
     palette = M.concept_palette(concept_imgs)
-    details = []
-    if a.detail == "head":
-        h = mesh.v[:, 1].max() - mesh.v[:, 1].min()
-        top = mesh.v[mesh.v[:, 1] > mesh.v[:, 1].max() - HEAD_TOP * h]
-        tgt = (top.max(0) + top.min(0)) / 2
-        tgt[1] -= HEAD_DROP * h  # face sits below the middle of hair + head
-        tgt = tgt.tolist()
-        r = float((top.max(0) - top.min(0)).max() / 2) * HEAD_MARGIN
-        details = [{"yaw": yw, "pitch": 5.0, "radius": r, "target": tgt, "source": "detail"} for yw in (0.0, 40.0, 320.0)]
+    concept_col = clay_reference(refs)
+    details = [p for region in a.detail for p in detail_plans(mesh, region)]
     detail_full = a.detail_ref or refs["front"]
-    # every other detail try: the front view cut to the head as the detail camera frames it (a
+    # every other detail try: the front view cut to the region as the detail camera frames it (a
     # --detail-ref is used as given: it may be a close-up already)
-    detail_head = (head_reference(detail_full, out / "views" / "detail_ref_head.png", size=a.size, fill=a.fill)
-                   if details and not a.detail_ref and Path(detail_full).is_file() else None)
+    detail_cut = {region: band_reference(detail_full, out / "views" / f"detail_ref_{region}.png", region,
+                                         size=a.size, fill=a.fill)
+                  for region in a.detail if not a.detail_ref and Path(detail_full).is_file()}
+    dead = 0   # views in a row with no output from the server: these stop the loop under the floor too
     if log:  # --resume: detail passes already run are not repeated; a trailing run of rejections still counts
-        done = {(v["yaw"], v["pitch"]) for v in log if v.get("source") == "detail"}
-        details = [d for d in details if (d["yaw"], d["pitch"]) not in done]
+        done = {(v["yaw"], v["pitch"], v.get("region", "head")) for v in log if v.get("source") == "detail"}
+        details = [d for d in details if (d["yaw"], d["pitch"], d["region"]) not in done]
         for v in reversed(log):
             if v.get("status") == "rejected" and v.get("source") != "nbv":
                 continue    # a rejected anchor or detail pass neither counts nor ends the run
             if v.get("status") not in ("rejected", "failed: no output"):
                 break
             stale += 1
+        for v in reversed(log):
+            if v.get("status") != "failed: no output":
+                break
+            dead += 1
     t_start = time.time()
     main_done = False
     stop = None
@@ -573,8 +729,15 @@ def main(argv=None) -> int:
     while True:
         plan = None
         if not main_done:
+            # rejections in a row end the loop only once coverage is at its floor: under it, a run of
+            # refused cameras (three steep views from above the model redraws as level ones) says nothing
+            # about the next camera, and the view budget still bounds the run; a server that returns
+            # nothing stops it either way. A part (no floor, coverage only reported) takes its --target
+            # as that threshold, for this stop only
+            floor_met = acc.coverage() >= (a.target if a.min_coverage is None else a.min_coverage)
             stop = ("target" if acc.coverage() >= a.target else "max_views" if acc.views >= a.max_views
-                    else "rejections" if stale >= 3 else "nothing_unpainted" if skips >= 3 else None)
+                    else "rejections" if stale >= 3 and (floor_met or dead >= 3)
+                    else "nothing_unpainted" if skips >= 3 else None)
             main_done = stop is not None
         while not main_done and plan is None and anchors:
             yw, pt = anchors.pop(0)
@@ -600,12 +763,27 @@ def main(argv=None) -> int:
         tex = acc.texture(fill=a.context == "fill", gutter=True, prior=prior if a.context == "fill" else None)
         first = not (acc.wsum > 0).any()
         detail = plan["source"] == "detail"
-        img, rmask, unp, base, tri, dep = M.render_context(mesh, cam, tex, acc.painted_texmask(),
+        zoomed = bool(plan.get("target"))
+        unpaint = None
+        if plan["source"] == "anchor" and not first and back_camera(plan["yaw"], zoomed, plan["pitch"]):
+            # a back anchor repaints what only oblique cameras painted (the three-quarter views paint most
+            # of the back at a low weight, often with the front's colours from the sheet): those texels
+            # show as unpainted, count for the skip test and the painted share, stay out of drift, and
+            # take this view's paint instead of blending with the old
+            vis, cos, _, _ = acc.visibility(cam)
+            unpaint = (vis & (acc.wsum > 0) & (acc.best < BACK_REPAINT_BEST)
+                       & (np.clip(cos, 0, 1) ** 4 > max(a.refine, 1.0) * acc.best))
+            unpaint = unpaint if unpaint.any() else None
+        img, rmask, unp, base, tri, dep = M.render_context(mesh, cam, tex, acc.painted_texmask(unpaint),
                                                            "clay" if first else a.context)
         share_unp = float(unp.sum() / max(1, rmask.sum()))
         name = f"v{len(log):02d}_y{int(plan['yaw']) % 360:03d}_p{int(round(plan['pitch'])):+03d}" + ("z" if plan.get("target") else "")
         rec = {"name": name, **{k: plan[k] for k in ("yaw", "pitch", "source")}, "zoom": bool(plan.get("target")),
                "unpainted_share": round(share_unp, 3)}
+        if detail:
+            rec["region"] = plan["region"]
+        if unpaint is not None:
+            rec["repaint_texels"] = int(unpaint.sum())
         if share_unp < M.SKIP_SHARE and not detail:
             rec["status"] = "skipped: nothing unpainted in view"
             log.append(rec)
@@ -614,7 +792,6 @@ def main(argv=None) -> int:
         skips = 0
         guide = out / "views" / f"{name}_guide.png"
         Image.fromarray(img).save(guide)
-        zoomed = bool(plan.get("target"))
         k = nearest_concept(plan["yaw"])
         options = {"sheet": (sheet, f"a turnaround sheet of that {subject} (front, left, back and right views)"),
                    "nearest": (refs[k], f"the concept art of that {subject} seen from the "
@@ -634,14 +811,17 @@ def main(argv=None) -> int:
         fitted = None
         for t in range(a.detail_tries if detail else a.tries):
             if detail:
-                head = t % 2 == 1 and detail_head is not None
-                ref, refdesc, rname = (detail_head if head else detail_full), f"concept art of that {subject}", \
-                    ("front_head" if head else "front")
+                cut = detail_cut.get(plan["region"]) if t % 2 == 1 else None
+                ref, refdesc, rname = (cut or detail_full), f"concept art of that {subject}", \
+                    (f"front_{plan['region']}" if cut else "front")
             else:
                 rname = next_reference(order, t, rec.get("tries"))
                 ref, refdesc = options[rname]
                 if rname == "nearest" and not zoomed:   # framed like the guide (a zoomed crop has no figure box)
-                    fitted = fitted or fit_reference(ref, rmask, out / "views" / f"{name}_ref_nearest.png")
+                    fit_info = {}
+                    fitted = fitted or fit_reference(ref, rmask, out / "views" / f"{name}_ref_nearest.png", fit_info)
+                    if fit_info:
+                        rec["ref_fit"] = fit_info
                     ref = fitted or ref
             ctx_prompt = P_FILL if a.context == "fill" else P_CONTEXT
             prompt = (P_DETAIL if detail else P_FIRST if first else ctx_prompt).format(refdesc=refdesc, **fmt)
@@ -671,13 +851,26 @@ def main(argv=None) -> int:
             filled = 1.0 if detail else float((unp & wm & changed).sum() / max(1, unp.sum()))
             cand = {"seed": seed, "ref": rname, "paint_s": round(time.time() - t0, 1), **al, "filled": round(filled, 3)}
             light = 0.0 if first else M.lighten_share(warped, img, rmask & wm & ~unp & ~near_miss)
-            offpal, offm = M.off_palette(warped, rmask & wm & ~near_miss, palette)
+            # over the pixels this view projects: clay the model left grey on a clay guide is neither
+            # projected nor a colour it painted (it stays unpainted for the next view)
+            offpal, offm = M.off_palette(warped, pm, palette)
+            # the pixels this view paints for the first time (a detail pass: every pixel it repaints)
+            new = pm if detail else pm & unp
+            blob, _ = M.off_palette_blob(offm, new)
             cand.update({"drift": round(drift, 3), "lighten": round(light, 3), "bg_dev": round(bg_dev, 1),
-                         "off_palette": round(offpal, 4)})
+                         "off_palette": round(offpal, 4), "off_blob": round(blob, 4)})
+            # a clay return: on a grey guide the model hands back grey (re-shaded, so painted_pixels counts
+            # a brightness move as paint) where the concept is mostly coloured
+            grey_guide = not detail and (first or a.context in ("flat", "clay"))
+            clay_ret = False
+            if grey_guide and concept_col:
+                cand["coloured"] = round(coloured_share(warped, rmask & wm), 3)
+                clay_ret = cand["coloured"] < CLAY_RETURN * concept_col.get(k, 0.0)
             fails = [g for g, bad in (("iou", al["iou_after"] < a.min_iou), ("edge", al["edge_p90"] > a.max_edge),
                                       ("filled", filled < a.min_share), ("drift", drift > a.max_drift),
                                       ("lighten", light > a.max_lighten), ("bg_dev", bg_dev > a.max_bg_dev),
-                                      ("off_palette", offpal > a.max_off_palette)) if bad]
+                                      ("off_palette", offpal > a.max_off_palette),
+                                      ("off_blob", blob > a.max_off_blob), ("clay", clay_ret)) if bad]
             cand["fails"] = fails
             cand["ok"] = not fails
             rec.setdefault("tries", []).append({k: cand[k] for k in TRY_KEYS if k in cand})
@@ -703,6 +896,7 @@ def main(argv=None) -> int:
             stop = "fatal"
             (out / "report.json").write_text(json.dumps({"views": log}, indent=1))
             break
+        dead = dead + 1 if best is None else 0
         if best is None:
             acc.views += 1  # a view that produced nothing counts as a rejection
             stale += 1      # whatever the camera: a server that returns nothing fails every camera
@@ -711,7 +905,7 @@ def main(argv=None) -> int:
             # closer cameras put more pixels on each texel: weight them up so they win the refine test
             vw = min(3.0, radius / plan["radius"])
             rec.update(acc.add_view(cam, warped, pm, vw, tri, dep, refine=a.refine if a.refine > 0 else None,
-                                    match=not a.no_match, why=why))
+                                    match=not a.no_match, why=why, replace=unpaint))
             rec["status"] = "used"
             rec["coverage"] = round(acc.coverage(), 4)
             rec["gain"] = round(rec["coverage"] - cov0, 4)
@@ -736,8 +930,11 @@ def main(argv=None) -> int:
               "no view was painted; check --server / COMFYUI_SERVER_URL and --models", file=sys.stderr)
         if not painted_any:
             return 3
-    # surface no camera reached keeps the (brightness-matched) prior, else the nearest painted colour
-    tex = acc.texture(prior=prior)
+    # surface no camera reached keeps the (brightness-matched) prior, else the nearest painted colour; a
+    # seeable crevice no view painted takes its prior colour's painted counterpart where one is clear
+    # (learn_recolour), never in a context render
+    recolour = acc.learn_recolour(prior) if prior is not None else None
+    tex = acc.texture(prior=prior, recolour=recolour)
     Image.fromarray(tex).save(out / "basecolor.png")
     Image.fromarray(acc.painted_mask_image()).save(out / "coverage.png")
     M.write_glb_basecolor(str(a.glb), str(out / f"{a.glb.stem}_painted.glb"), Image.fromarray(tex))
@@ -747,22 +944,31 @@ def main(argv=None) -> int:
         labels.insert(0, "comparison texture")
     turntable(mesh, radius, a.fill, rows, labels, out / "turntable.png")
     rep = {"coverage_seeable": round(acc.coverage(), 4),
+           "coverage_seeable_all": round(acc.coverage_all(), 4),
+           "seeable": seeable_info,
            "coverage_screen": round(acc.screen_coverage(radius, a.fill), 4),
            "seam_delta": round(acc.seam_delta(), 2),
            "views_used": sum(v.get("status") == "used" for v in log),
            "rejected": sum(v.get("status") in ("rejected", "failed: no output") for v in log),
            "unpainted": acc.unpainted_causes(),
+           "recolour": None if recolour is None else
+           {"pairs": len(recolour["pairs"]),
+            "texels": int(M.recolour_hits(prior[acc.seeable & (acc.wsum <= 0)], recolour).sum())},
            "stop": stop, "minutes": round((time.time() - t_start) / 60, 1), "sheet": sheet_src,
            "settings": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(a).items()}, "views": log}
     if a.coverage_plane:   # a part: the texels on the kept side of the plane (a hand past its wrist)
         side = plane_side(acc.pos, a.coverage_plane)
         u = acc.unpainted_causes(side)
+        s_all = acc.seeable_all & side
         rep["coverage_plane"] = {"plane": a.coverage_plane, "coverage_seeable": round(1.0 - u["unpainted"], 4)
-                                 if u["seeable_texels"] else None, "unpainted": u}
+                                 if u["seeable_texels"] else None,
+                                 "coverage_seeable_all": round(float((s_all & (acc.wsum > 0)).sum() / s_all.sum()), 4)
+                                 if s_all.any() else None, "unpainted": u}
     (out / "report.json").write_text(json.dumps(rep, indent=1))
     gdoc = gates_doc(rep, a, out, log, models)
     (out / "gates.json").write_text(json.dumps(gdoc, indent=1))
-    print(json.dumps({**{k: rep[k] for k in ("coverage_seeable", "coverage_screen", "seam_delta", "views_used",
+    print(json.dumps({**{k: rep[k] for k in ("coverage_seeable", "coverage_seeable_all", "coverage_screen",
+                                             "seam_delta", "views_used",
                                              "rejected", "stop", "minutes")}, "gates_pass": gdoc["pass"]}))
     if not gdoc["pass"]:
         print("gates.json: paint.coverage is under its floor (" + gdoc["gates"][0]["limit"] + "); "
@@ -798,8 +1004,31 @@ def selftest() -> int:
         fg = M.key_mask(g.astype(np.uint8))
         o = g.copy()
         col = schedule.pop(0) if schedule else tint[0]
+        patch, clay = None, False
+        if isinstance(col, dict):   # {"tint", "patch": "blob" | "specks"}: navy drawn on part of the figure;
+            col, patch, clay = col["tint"], col.get("patch"), col.get("clay", False)   # "clay": left half as given
         col, cut = col if isinstance(col, tuple) else (col, 0)   # (tint, px): the figure drawn px narrower
         o[fg] = np.clip(col * np.clip(g[fg].mean(1, keepdims=True) / 150.0, 0.7, 1.2), 0, 255)
+        if clay == "shade":   # a clay return: the guide handed back grey, darkened
+            o[fg] = g[fg] * 0.6
+        elif clay:
+            xs_ = np.nonzero(fg.any(0))[0]
+            half = np.zeros_like(fg)
+            half[:, :(xs_.min() + xs_.max()) // 2] = True
+            o[fg & half] = g[fg & half]
+        if patch:
+            ys, xs = np.nonzero(fg)
+            y0, x0, hh, ww = ys.min(), xs.min(), ys.max() - ys.min(), xs.max() - xs.min()
+            pm_ = np.zeros_like(fg)
+            if patch == "blob":    # one navy block, a fifth of the figure's box
+                pm_[y0 + hh // 4:y0 + hh // 4 + hh * 4 // 10, x0 + ww // 4:x0 + ww // 4 + ww // 2] = True
+            elif patch == "band":  # one navy band across, a tenth of the figure's height
+                pm_[y0 + hh // 2:y0 + hh // 2 + hh // 10, x0:x0 + ww + 1] = True
+            else:                  # navy specks 5 px square, 12 px apart
+                for yy_ in range(y0 + 4, y0 + hh - 4, 12):
+                    for xx_ in range(x0 + 4, x0 + ww - 4, 12):
+                        pm_[yy_:yy_ + 5, xx_:xx_ + 5] = True
+            o[pm_ & fg] = (30, 34, 90)
         o[:, :cut] = M.KEY
         Path(out_png).parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(o.astype(np.uint8)).save(out_png)
@@ -933,13 +1162,20 @@ def selftest() -> int:
                                              and len(nv) == 1 and nv[0]["status"] == "rejected"
                                              and nv[0]["off_palette"] > 0.5 and nv[0]["seed"] in (7, 1007)
                                              and any((td / "navy" / "views").glob("*_offpal.png")))
-            # without --max-off-palette it is measured and reported, never a rejection
+            # without --max-off-palette the share is measured and reported, never a rejection (the blob
+            # gate off here); by default a navy figure is one off-palette blob and is refused
             with contextlib.redirect_stderr(io.StringIO()):
-                code_d = main(base + ["--out", str(td / "navy_d"), "--anchors", "0:0", "--no-nbv", "--tries", "1"])
+                code_d = main(base + ["--out", str(td / "navy_d"), "--anchors", "0:0", "--no-nbv", "--tries", "1",
+                                      "--max-off-blob", "1"])
+                code_b = main(base + ["--out", str(td / "navy_b"), "--anchors", "0:0", "--no-nbv", "--tries", "1",
+                                      "--size", "128", "--res", "128"])
             nd = json.loads((td / "navy_d" / "report.json").read_text())["views"]
+            nb_ = json.loads((td / "navy_b" / "report.json").read_text())["views"]
             checks["off_palette_default_reports_only"] = (code_d == 0 and len(nd) == 1 and nd[0]["status"] == "used"
                                                           and nd[0]["off_palette"] > 0.5
                                                           and any((td / "navy_d" / "views").glob("*_offpal.png")))
+            checks["off_blob_default_refuses"] = (code_b == 3 and nb_[0]["status"] == "rejected"
+                                                  and nb_[0]["fails"] == ["off_blob"] and nb_[0]["off_blob"] > 0.5)
             tint[0] = np.array([180.0, 90.0, 40.0])
             # three anchors in a row rejected (navy, gated) no longer end the run: the next-best views
             # still paint; each rejected anchor names its failed gate in its tries
@@ -953,10 +1189,86 @@ def selftest() -> int:
             rej = [v for v in ra["views"] if v.get("status") == "rejected" and v["source"] == "anchor"]
             checks["anchor_rejections_do_not_stop"] = (
                 code_a == 0 and ra["stop"] != "rejections" and len(rej) == 3
-                and all(v["source"] == "anchor" and v["fails"] == ["off_palette"] and len(v["tries"]) == 1
-                        and v["tries"][0]["fails"] == ["off_palette"] for v in rej)
+                and all(v["source"] == "anchor" and v["fails"] == ["off_palette", "off_blob"] and len(v["tries"]) == 1
+                        and v["tries"][0]["fails"] == ["off_palette", "off_blob"] for v in rej)
                 and any(v["source"] == "nbv" and v.get("status") == "used" for v in ra["views"])
                 and all("fails" not in v and v["tries"][-1]["fails"] == [] for v in ra["views"] if v.get("status") == "used"))
+            # under the coverage floor three next-best views refused in a row do not end the run (the view
+            # budget does); with the floor met they do; a part (no floor) under its --target is under it
+            schedule[:] = [orange]
+            tint[0] = navy
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_u = main(base + ["--out", str(td / "under"), "--anchors", "0:0", "--tries", "1", "--no-zoom",
+                                      "--max-views", "5", "--max-off-palette", "0.03"])
+                schedule[:] = [orange]
+                code_m = main(base + ["--out", str(td / "met"), "--anchors", "0:0", "--tries", "1", "--no-zoom",
+                                      "--max-views", "5", "--max-off-palette", "0.03", "--min-coverage", "0.01"])
+                schedule[:] = [orange]
+                code_p = main(base + ["--out", str(td / "part"), "--anchors", "0:0", "--tries", "1", "--no-zoom",
+                                      "--max-views", "5", "--max-off-palette", "0.03", "--coverage-for", "part"])
+            schedule.clear()
+            tint[0] = orange
+            ru = json.loads((td / "under" / "report.json").read_text())
+            rm_ = json.loads((td / "met" / "report.json").read_text())
+            rp = json.loads((td / "part" / "report.json").read_text())
+            nrej = lambda r: sum(v.get("status") == "rejected" and v["source"] == "nbv" for v in r["views"])
+            checks["rejections_stop_only_at_floor"] = (
+                code_u == 0 and ru["stop"] != "rejections" and nrej(ru) > 3
+                and code_m == 0 and rm_["stop"] == "rejections" and nrej(rm_) == 3
+                and code_p == 0 and rp["stop"] != "rejections" and nrej(rp) > 3,
+                {"under": [ru["stop"], nrej(ru)], "met": [rm_["stop"], nrej(rm_)], "part": [rp["stop"], nrej(rp)]})
+            # a clay first view the model paints only in part: the grey it left is neither projected nor
+            # off the palette (the concept has no grey), so the view is used; the painted half lands
+            schedule[:] = [{"tint": orange, "clay": True}]
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_g = main(base + ["--out", str(td / "clay"), "--anchors", "0:0", "--no-nbv", "--tries", "1",
+                                      "--max-off-palette", "0.03", "--size", "128", "--res", "128"])
+            schedule.clear()
+            vg = json.loads((td / "clay" / "report.json").read_text())["views"][0]
+            # the guide handed back as darker grey (counted as painted by its brightness) is a clay return
+            schedule[:] = [{"tint": orange, "clay": "shade"}]
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_cr = main(base + ["--out", str(td / "clayret"), "--anchors", "0:0", "--no-nbv", "--tries", "1",
+                                       "--max-off-blob", "1", "--size", "128", "--res", "128"])
+            schedule.clear()
+            vr = json.loads((td / "clayret" / "report.json").read_text())["views"][0]
+            checks["clay_left_grey_not_off_palette"] = (code_g == 0 and vg["status"] == "used"
+                                                        and vg["off_palette"] <= 0.03 and vg["off_blob"] <= 0.03
+                                                        and 0.3 <= vg["filled"] < 0.9 and vg["coloured"] >= 0.25
+                                                        and code_cr == 3 and vr["status"] == "rejected"
+                                                        and vr["fails"] == ["clay"] and vr["coloured"] < 0.05,
+                                                        {**{k: vg.get(k) for k in ("off_palette", "off_blob", "filled",
+                                                                                  "coloured")},
+                                                         "returned": [vr.get("coloured"), vr.get("fails")]})
+            # a character with a dark back under --context flat: every view is a grey guide, and the back
+            # view painted as its dark drawing (one navy band) has little colour; it is no clay return, held
+            # to the back drawing's own share; the same view handed back grey still is one (the grey is off the
+            # palette too, so off_blob refuses it beside clay)
+            dark = td / "dark"
+            dark.mkdir()
+            for k in CONCEPT_YAW:
+                im = np.asarray(Image.open(concept / f"{k}.png")).copy()
+                if k == "back":
+                    im[24:104, 32:96] = (np.array([46, 44, 50]) * np.linspace(0.8, 1.2, 80)[:, None, None]).clip(0, 255)
+                    im[64:72, 32:96] = (30, 34, 90)
+                Image.fromarray(im).save(dark / f"{k}.png")
+            dk = np.array([46.0, 44.0, 50.0])
+            vds = {}
+            for tag, back in (("darkback", {"tint": dk, "patch": "band"}), ("darkgrey", {"tint": dk, "clay": "shade"})):
+                schedule[:] = [orange, back]
+                with contextlib.redirect_stderr(io.StringIO()):
+                    code_d = main([str(glb), "--concept", str(dark), "--kind", "object", "--subject", "parcel bag",
+                                   "--size", "256", "--res", "256", "--out", str(td / tag), "--anchors",
+                                   "0:0,180:0", "--no-nbv", "--tries", "1", "--context", "flat"])
+                schedule.clear()
+                vds[tag] = (code_d, {v["yaw"]: v for v in json.loads((td / tag / "report.json").read_text())["views"]})
+            bk = {t: (c, v.get(180, {})) for t, (c, v) in vds.items()}
+            checks["clay_dark_back_used"] = (
+                bk["darkback"][0] == 0 and bk["darkback"][1].get("status") == "used"
+                and 0.05 < bk["darkback"][1]["tries"][0]["coloured"] < CLAY_RETURN * 0.7
+                and bk["darkgrey"][1].get("status") == "rejected" and "clay" in bk["darkgrey"][1]["tries"][0]["fails"],
+                {t: [c, v.get("status"), v.get("tries", [{}])[0].get("coloured"), v.get("tries", [{}])[0].get("fails")]
+                 for t, (c, v) in bk.items()})
             # a sheet try that failed another gate retries with the sheet; one that failed the outline (the
             # figure drawn 60 px narrower) retries with the nearest view framed like the guide; a failed head
             # detail try retries with the front drawing cut to the head
@@ -974,7 +1286,7 @@ def selftest() -> int:
                                         ("v01_y090_p+00_ref_nearest.png", False), ("front.png", True),
                                         ("detail_ref_head.png", True)]
                 and [t["ref"] for t in v1["tries"]] == ["sheet", "sheet", "nearest"]
-                and v1["tries"][0]["fails"] == ["off_palette"] and "iou" in v1["tries"][1]["fails"]
+                and v1["tries"][0]["fails"] == ["off_palette", "off_blob"] and "iou" in v1["tries"][1]["fails"]
                 and v1["ref"] == "nearest" and v1["status"] == "used"
                 and [t["ref"] for t in rf["v02_y000_p+05z"]["tries"]] == ["front", "front_head"]
                 and rf["v02_y000_p+05z"]["status"] == "used" and rf["v02_y000_p+05z"]["ref"] == "front_head"
@@ -1005,6 +1317,55 @@ def selftest() -> int:
             checks["back_view_first"] = (code_b == 0 and rb["views"][0]["ref"] == "nearest"
                                          and calls[n0]["ref"] == "v00_y180_p+00_ref_nearest.png"
                                          and "seen from the back" in calls[n0]["prompt"])
+            # one navy block on an orange parcel is refused by the blob gate (the share gate off); the same
+            # colour in specks scattered over the figure is reported and used
+            schedule[:] = [{"tint": orange, "patch": "blob"}, {"tint": orange, "patch": "blob"}]
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_k = main(base + ["--out", str(td / "blob"), "--anchors", "0:0", "--no-nbv", "--tries", "2",
+                                      "--size", "128", "--res", "128"])
+            schedule[:] = [{"tint": orange, "patch": "specks"}]
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_s = main(base + ["--out", str(td / "specks"), "--anchors", "0:0", "--no-nbv", "--tries", "1",
+                                      "--size", "128", "--res", "128"])
+            schedule.clear()
+            vk = json.loads((td / "blob" / "report.json").read_text())["views"][0]
+            vs = json.loads((td / "specks" / "report.json").read_text())["views"][0]
+            checks["off_blob_gate"] = (code_k == 3 and vk["status"] == "rejected"
+                                       and all(t["fails"] == ["off_blob"] and t["off_blob"] > 0.1 for t in vk["tries"])
+                                       and code_s == 0 and vs["status"] == "used" and vs["off_palette"] > 0.03
+                                       and vs["off_blob"] < 0.01, {"blob": vk["tries"][0]["off_blob"],
+                                                                   "specks": [vs["off_palette"], vs["off_blob"]]})
+            # a back anchor after the back three-quarters: what they painted obliquely shows as unpainted,
+            # so the back is painted (not skipped) and replaces that paint
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_r = main(base + ["--out", str(td / "rb"), "--anchors", "0:0,135:0,225:0,180:0", "--no-nbv",
+                                      "--tries", "1", "--size", "128", "--res", "128"])
+            rr = json.loads((td / "rb" / "report.json").read_text())
+            vb = [v for v in rr["views"] if v["yaw"] == 180.0][0]
+            checks["back_anchor_repaints"] = (code_r == 0 and vb["status"] == "used" and vb["repaint_texels"] > 0
+                                              and vb["unpainted_share"] >= M.SKIP_SHARE and vb["replaced"] > 0
+                                              and all("repaint_texels" not in v for v in rr["views"] if v["yaw"] != 180.0),
+                                              {k: vb.get(k) for k in ("unpainted_share", "repaint_texels", "replaced")})
+            # head and feet detail passes: three each, the feet with the front cut to its bottom band;
+            # the report carries both coverage counts and the seeable rule's numbers
+            n0 = len(calls)
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_h = main(base + ["--out", str(td / "feet"), "--anchors", "0:0,90:0,270:0,180:0", "--no-nbv",
+                                      "--tries", "1", "--detail", "head,feet", "--detail-tries", "2",
+                                      "--size", "128", "--res", "128"])
+            rh = json.loads((td / "feet" / "report.json").read_text())
+            det = [v for v in rh["views"] if v["source"] == "detail"]
+            feet_refs = {c["ref"] for c in calls[n0:] if "close-up" in c["prompt"]}
+            checks["detail_feet"] = (code_h == 0 and [v["region"] for v in det] == ["head"] * 3 + ["feet"] * 3
+                                     and [v["pitch"] for v in det] == [5.0] * 3 + [15.0] * 3
+                                     and (td / "feet" / "views" / "detail_ref_feet.png").is_file()
+                                     and "front.png" in feet_refs
+                                     and detail_arg("head, feet") == ["head", "feet"] and detail_arg("") == [])
+            sx = rh.get("seeable") or {}
+            checks["report_seeable"] = (isinstance(rh.get("coverage_seeable_all"), float)
+                                        and set(sx.get("left_out", {})) == {"inner_shell", "few_dirs"}
+                                        and sx["seeable_texels"] <= sx["seeable_texels_all"]
+                                        and set(rh.get("recolour") or {}) == {"pairs", "texels"})
             # a GLB without a base-colour texture paints and gets one; a GLB that cannot be written is exit 1
             bare = td / "bare.glb"
             M.edit_glb_json(glb, lambda js: js["materials"][0]["pbrMetallicRoughness"].pop("baseColorTexture"), bare)
@@ -1056,6 +1417,18 @@ def selftest() -> int:
             fy, fx = np.nonzero(np.asarray(Image.open(fr).convert("L")) > 40)
             checks["fit_reference"] = (fr is not None and abs(int(fy.min()) - 53) <= 2 and abs(int(fy.max()) - 202) <= 2
                                        and abs(int(fx.min()) - 103) <= 2 and abs(int(fx.max()) - 152) <= 2)
+            # a figure drawn 20 % wider than the mesh: the box fit (one scale, from the height) leaves it
+            # too wide; the search narrows x alone and lifts the IoU
+            gt = np.zeros((256, 256), bool)
+            gt[40:220, 103:153] = True          # 50 x 180
+            dr = np.zeros((256, 256, 3), np.uint8)
+            dr[40:220, 98:158] = (200, 120, 60)  # 60 x 180
+            Image.fromarray(dr).save(td / "wide.png")
+            fi = {}
+            fit_reference(td / "wide.png", gt, td / "wide_fit.png", fi)
+            box = M.iou(_place(figure_on_black(td / "wide.png")[1], (1.0, 1.0), (128, 130), (128, 130), gt.shape), gt)
+            checks["fit_reference_search"] = (fi["iou"] > box + 0.1 and fi["scale"][0] < 0.9
+                                              and abs(fi["scale"][1] - 1) <= 0.03, {"box": round(box, 3), **fi})
             # head_reference: the crop is the head (red) over little of the body (blue)
             fig = np.zeros((400, 200, 3), np.uint8)
             yy2, xx2 = np.mgrid[0:400, 0:200]
@@ -1089,7 +1462,8 @@ def selftest() -> int:
                         ["x.glb", "--concept", "c", "--out", "o", "--min-coverage", "most"],
                         ["x.glb", "--concept", "c", "--out", "o", "--min-coverage", "0"],
                         ["x.glb", "--concept", "c", "--out", "o", "--min-coverage", "1.5"],
-                        ["x.glb", "--concept", "c", "--out", "o", "--min-coverage", "nan"]):
+                        ["x.glb", "--concept", "c", "--out", "o", "--min-coverage", "nan"],
+                        ["x.glb", "--concept", "c", "--out", "o", "--detail", "head,hands"]):
                 try:
                     with contextlib.redirect_stderr(io.StringIO()):
                         build_parser().parse_args(bad)
@@ -1099,7 +1473,8 @@ def selftest() -> int:
             summary = {k: rep[k] for k in ("coverage_seeable", "views_used")}
     finally:
         Q.paint = real_paint
-    ok = all(checks.values())
+    checks = {k: ({"pass": bool(v[0]), **v[1]} if isinstance(v, tuple) else bool(v)) for k, v in checks.items()}
+    ok = all(v["pass"] if isinstance(v, dict) else v for v in checks.values())
     print(json.dumps({"checks": checks, **summary, "paint_calls": len(calls),
                       "seconds": round(time.time() - t0, 1), "pass": ok}))
     return 0 if ok else 2

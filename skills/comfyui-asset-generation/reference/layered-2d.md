@@ -39,7 +39,8 @@ python3 $S/cubism_psd.py front/layers --fills front/fills/fills.json --out front
 ```
 
 `split` can take the keyed concept from step 1 or the `source_keyed.png` that `fills` writes.
-Both are on the same canvas.
+Both are on the same canvas. After `--head-base` only `source_keyed.png` carries the head the
+head fills were edited from; `split` refuses another picture there.
 
 ### The fills (Qwen-Image-Edit-2511)
 
@@ -50,14 +51,21 @@ Both are on the same canvas.
 - **Always edit the source:** never edit an edit. A second-generation edit drifts: the nose goes
   and the key field degrades. The blank face is one edit (hair, eyes, brows and mouth removed
   together), not the bald head edited again.
+- **A head the model redraws** (`--head-base`): some concepts (one the edit model drew itself,
+  scaled into a full-body frame) come back from every head edit redrawn in the model's own
+  line, so `fill.aligned` fails on every seed though the edit did what it was asked. `--head-base`
+  first asks for the head crop redrawn as it is (`head_base`); the source's head box takes that
+  redraw, faded in over a border of 6 % of the box, and `source_keyed.png` carries it. Every
+  head fill is then an edit of that picture, and `split` cuts from it.
 
 The fills:
 
 | Fill | Input | Used for |
 |---|---|---|
 | `noarms` | the whole canvas | the torso under the arms (and without the held props) |
-| `noprop_<name>` (`--props`) | the whole canvas | the body with that prop removed: the hand empty (a board: the feet in the air, soles drawn), what it covered drawn whole. One per prop: an edit asked to remove two removes one |
+| `noprop_<name>` (`--props`) | the whole canvas | the body with that prop removed: the hand empty (a board: the feet in the air, soles drawn; a worn bag: the body under it), what it covered drawn whole. One per prop: an edit asked to remove two removes one |
 | `prop_<name>` (`--props`) | the whole canvas | that prop alone and complete, the character removed: its hidden parts. `fill.alone` fails a fill that kept the character (≤ 0.6 of it still covered); a failed one is left out of the other fills' keep zones by what its removal fill changed |
+| `head_base` | the head crop (`--head-base`) | the source's head, redrawn as it is; gated by `fill.iou` and `fill.inside`, its `fill.aligned` reported only |
 | `bald` | the head crop | the head layer; brows complete under the fringe |
 | `eyes_closed` | the head crop | the blink swap |
 | `mouth_open` | the head crop | the talk swap; Cubism's mouth inside |
@@ -107,7 +115,9 @@ a sleeve is coloured as the jacket.
     A band of the sleeve's own (an armband or a badge: it spans the arm and stops at the arm's
     edge instead of running on across the body) is kept.
     The side view's far arm is left alone, since it only keeps what shows.
-  - **Wrist:** the narrowest cross-section at 50–80 % of the arm. The elbow is halfway.
+  - **Wrist:** the middle of the narrowest cross-section at 50–80 % of the arm. The elbow is
+    halfway. On a bent arm the shoulder-to-hand line passes the wrist at its edge; a joint there
+    turns the hand about a point half outside it.
 - **Torso:**
   - The armless fill, clipped to the source.
   - Where an arm hides the torso's side, a straight segment bridges the visible edge above to
@@ -119,6 +129,8 @@ a sleeve is coloured as the jacket.
   - The far arm keeps only what shows. Under the torso it is swept on to the shoulder, so a
     swing never opens a gap.
   - The layer order puts the far arm and leg last, under everything.
+  - The near leg is drawn over the pelvis from its hip joint down (its half of the trunk), so a
+    thigh swing carries its shorts leg with it and the pelvis under it shows the rest.
 - **Head:**
   - The bald fill is the head, and the hair is what differs from it.
   - The eyes and mouth are the patches their fills changed. Each patch is written twice, once
@@ -149,7 +161,16 @@ a sleeve is coloured as the jacket.
     shield opens as a gap in the attack.
   - **A board** (`--props "board@feet=the skateboard under his feet"`): the layer `prop_board`
     on a bone of its own, `board`, a child of hips, with both feet as its contacts. It goes
-    under the near foot and over the far one. `RigDriver2D` plants the feet on it.
+    under the near foot and over the far one. `RigDriver2D` plants the feet on it. The deck top
+    each sole hides is completed from the clear deck beside it, so a lifted foot leaves no
+    notch: under the near foot it joins `prop_board`; under the far foot, which the board is
+    drawn over, it is `prop_board_under`, just below that foot on the same bone. The
+    `split.prop_whole` report lists `deck_notch_px` (before, after).
+  - **A worn prop** (`--props "bag@body=the messenger bag at his hip and its shoulder strap"`):
+    the layer `prop_<name>`, rigid on `hips`, never on the hand beside it; its removal fill uses
+    a wearing prompt. Name the strap with the bag: asked to keep the strap, the edit tends to
+    draw the bag again. Look at `noprop_<name>.png`: when the prop's own fill fails,
+    `fill.removed` cannot be measured, and a removal fill that redrew the prop passes its gates.
   - **A far arm behind a shield** (`split --far-arm hidden`, chosen by a person): the far arm
     gets its bones but no layers, so a shield bound to it moves with it and no remnant of the
     shield is cut as an arm.
@@ -163,7 +184,7 @@ Layer names are the contract, top to bottom:
 | View | Layers |
 |---|---|
 | front | `hand_R arm_R hand_L arm_L torso hair_front eyes_open eyes_closed mouth_closed mouth_open head pelvis foot_R leg_R foot_L leg_L` |
-| side | `hand_near arm_near torso hair_front eyes_open eyes_closed mouth_closed mouth_open head pelvis foot_near leg_near foot_far leg_far hand_far arm_far` |
+| side | `hand_near arm_near torso hair_front eyes_open eyes_closed mouth_closed mouth_open head foot_near leg_near pelvis foot_far leg_far hand_far arm_far` |
 
 - `_R` and `_L` are the character's own right and left, so `_R` is on screen left.
 - `_near` is the limb drawn over the body. A side view's near arm is the one whose sleeve runs
@@ -171,7 +192,7 @@ Layer names are the contract, top to bottom:
   when neither does, the one toward the facing direction. Legs: the one toward the facing
   direction.
 - `eyes_closed` and `mouth_open` are written hidden.
-- With `--props`, a `prop_<name>_<side>` layer per prop (`prop_<name>` for a board) joins the stack where it recomposites best.
+- With `--props`, a `prop_<name>_<side>` layer per prop (`prop_<name>` for a board or a worn prop) joins the stack where it recomposites best.
 - **A renamed layer loses its rig in Unity.** Never rename one; if you must, run the auto-rig
   again.
 

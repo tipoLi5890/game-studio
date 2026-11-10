@@ -38,8 +38,8 @@ The facing check catches two side views that face the same way. It cannot tell w
 opposite-facing views is the left one: that shows only after conversion, as a hue shift
 (`reference/image-to-3d-input.md` §6).
 
-Exit 0 = pass, 1 = a gate failed, 2 = a file could not be read. An alpha PNG is read by its
-alpha; an opaque one by distance from its corner colour (--bg-tol).
+Exit 0 = pass, 1 = a gate failed, 2 = could not run: a bad flag or an unreadable file. An
+alpha PNG is read by its alpha; an opaque one by distance from its corner colour (--bg-tol).
 
 --json-out PATH also writes a gate/1 report (the repo's schemas/gate-1.json): {"schema":
 "gate/1", "pass", "gates": [{name, value, limit, pass}, ...], "verdict"} (green, failed, or

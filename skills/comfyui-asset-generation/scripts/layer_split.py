@@ -4,9 +4,10 @@
 and the gates. Writes the layer PNGs, a psd_write.py manifest and rig2d.json (rig2d/1).
 
   layer_split.py fills CONCEPT.png --view front|side [--facing right|left] --out FILLS_DIR
-                       [--seeds 1,2,3] [--hint TEXT] [--cubism] [--server URL]
+                       [--seeds 1,2,3] [--hint TEXT] [--cubism] [--head-base] [--server URL]
                        [--props "pole=the long wooden pole;shield@far=the round shield"] [--only a,b]
-                       (name@near|far|L|R: the arm that holds it; name@feet: stood on, a board)
+                       (name@near|far|L|R: the arm that holds it; name@feet: stood on, a board;
+                       name@body: worn, a bag on a strap)
   layer_split.py split KEYED.png --fills FILLS_DIR/fills.json --out OUT_DIR [--overlap 22]
                        [--psb NAME.psb]
   layer_split.py --selftest          offline: synthetic front and side figures, gates, template
@@ -19,6 +20,10 @@ same picture keyed (codex-visual key_unmix.py).
 4 Lightning steps, picture 1 is also the latent so the layout is kept. Every edit starts from the
 SOURCE (never an edit of an edit: a second-generation edit drifts). Inputs are padded to a square
 with the painted key colour and scaled to 1024 (a non-square input drifts the geometry):
+  head_base     (--head-base, before the other head fills) the head crop redrawn as it is: the
+                source's head box takes it (blended over a feathered border), so every head fill
+                is an edit of a picture the model has already drawn at that size; gates fill.iou and
+                fill.inside, its fill.aligned reported only (the restyle is the point)
   noarms        the whole canvas, both arms removed, the body drawn closed under them
   bald          the head crop: hair removed, the scalp drawn
   eyes_closed   the head crop: eyes shut
@@ -26,7 +31,7 @@ with the painted key colour and scaled to 1024 (a non-square input drifts the ge
   face_blank    (--cubism) the head crop: hair, eyes, brows and mouth removed in ONE edit
   prop_<name>   (--props, first) the whole canvas: only that held prop, complete, in place
   noprop_<name> (--props) the whole canvas: that prop removed, the hand empty (a board: the feet
-                in the air, soles drawn), what it covered drawn whole (one per prop: an edit
+                in the air, soles drawn; a worn prop: the body under it), what it covered drawn whole (one per prop: an edit
                 asked to remove two removes one); noarms also
                 removes them
 Each result is keyed (key_unmix.py --edge tint) and placed back on the canvas. Gates per fill,
@@ -59,8 +64,8 @@ files (raw/<fill>_s<seed>.png with its sha256) and verdict (the fill's: green on
              over beside it joins the arm. Over the body the capsule also takes what is drawn
              there (a strap, a buckle, a chest stripe): pixels unlike the free forearm's colours,
              or dark and wider than two outlines, are repainted from the sleeve around them, so
-             they stay on the torso when the arm swings. The wrist is the narrowest
-             cross-section at 50-80 %, the elbow halfway. Front: _R is the character's right
+             they stay on the torso when the arm swings. The wrist is the middle of the
+             narrowest cross-section at 50-80 %, the elbow halfway. Front: _R is the character's right
              (screen left), _L its left. Side: _near is the arm whose sleeve is drawn over the
              body (>= 400 px where the picture differs from the armless fill, joined to its island;
              the other has at most half that), its shoulder at the top of that sleeve, the far one
@@ -85,7 +90,15 @@ files (raw/<fill>_s<seed>.png with its sha256) and verdict (the fill's: green on
              an ellipse within 3 % over 2 rad) becomes the whole ellipse, each hidden pixel copied
              from a mirror image that shows at rest; any other prop gets the bands other layers
              cut through it inpainted. A prop stood on (name@feet) is the layer prop_<name> on a
-             bone of its own, `board`, a child of hips, with both feet as its contacts.
+             bone of its own, `board`, a child of hips, with both feet as its contacts. A prop worn
+             (name@body: a bag on a strap) is the layer prop_<name> rigid on hips (name the strap
+             with the bag: its removal fill then draws the body under both), at the depth where
+             the stack recomposites the source best. The deck
+             top a sole hides is completed (raised to the line between the clear deck beside it,
+             copied from there): under a foot drawn over the board it joins prop_<name>; under a
+             foot the board is drawn over it is prop_<name>_under, just below that foot, on `board`.
+  legs       (side) the near leg is drawn over the pelvis from its hip joint down, its half of the
+             trunk with it, so a thigh swing carries its shorts leg.
   overlap    each lower layer runs --overlap px under the one above at its joint.
   rig        bones in image pixels (y down), a Delaunay mesh per part that draws every pixel of
              its layer (a triangle the edge test drops is given back when it holds one),
@@ -150,6 +163,9 @@ PROMPTS = {
     "noprops": "Picture 1 shows a 2D character holding {what}. Redraw the same image with {what} completely "
                "removed: the hands stay where they are as empty gripping hands, and the arms, body, clothing, "
                "legs and feet are drawn complete and closed where they were covered. Everything else stays. ",
+    "noprops_body": "Picture 1 shows a 2D character wearing {what}. Redraw the same image with {what} "
+                    "completely removed: the body, clothing, arms and legs are drawn complete and closed where "
+                    "it covered them. Everything else stays. ",
     "noprops_feet": "Picture 1 shows a 2D character standing on {what}. Redraw the same image with {what} "
                     "completely removed: the feet stay exactly where they are, in the air, with the whole shoes "
                     "and their soles drawn; the legs, body, arms, clothing and everything else stay. ",
@@ -167,6 +183,9 @@ PROMPTS = {
                    "draw the body and its clothing complete where the near arm covered it, with a rounded "
                    "shoulder and the outline of the chest and back. The head, hair, body, clothing, bag, legs "
                    "and feet stay. ",
+    "head_base": "Picture 1 is a close-up of a 2D character's head. Redraw it exactly as it is: the same face, "
+                 "eyes open, mouth closed, the same hair, headwear, ears, neck and collar, the same colours and "
+                 "outlines. ",
     "bald": "Picture 1 is a close-up of a 2D character's head. Redraw it with all the hair removed: a smooth "
             "bald head, the bare skin of the forehead and scalp shown where the hair was, in the same skin "
             "tone, with the same outline. The face, eyes, eyebrows, nose, mouth, ears, neck and collar stay. ",
@@ -436,15 +455,8 @@ def find_arms(A, S, T, L, view, facing, ov, Tf=None):
         capsule = (np.abs(ss) <= 0.5 * w + 3) & (tt >= -0.62 * w) & (tt <= t1 + 2) & ~cap
         mask = ((A & capsule & (yy > L["y_neck"])) | core)
         mask = largest(ndi.binary_closing(mask, structure=disk(2)) & A)
-        tm, sm = tt[mask], ss[mask]
-        best, tW = 1e9, 0.65 * t1
-        for a_ in np.linspace(0.5 * t1, 0.8 * t1, 16):     # the wrist: the narrowest cross-section
-            sel = np.abs(tm - a_) < max(2.0, 0.02 * t1)
-            if sel.sum() > 5:
-                wv = float(np.percentile(sm[sel], 97) - np.percentile(sm[sel], 3))
-                if wv < best:
-                    best, tW = wv, float(a_)
-        Wr = J + tW * u
+        tW, sW = wrist_at(tt[mask], ss[mask], t1)
+        Wr = J + tW * u + sW * nrm
         arms.append({"J": J, "E": (J + Wr) / 2, "W": Wr, "Tip": Tip, "u": u, "w": w, "tW": tW, "level": level,
                      "tt": tt, "ss": ss, "full": mask, "core": core})
     sides = {}
@@ -510,6 +522,22 @@ def arm_over(arms, A, S, T, Tf):
     return out
 
 
+def wrist_at(tm, sm, t1):
+    """The wrist: the narrowest cross-section at 50-80 % of the shoulder-to-tip axis (tm along it, sm
+    across it, for the arm's pixels). Returns (its distance along the axis, the middle of that
+    cross-section across it): a bent arm's axis can pass the wrist at its edge, and a joint on the
+    outline turns the hand about a point half outside it."""
+    np = _np()
+    best, tW, sW = 1e9, 0.65 * t1, 0.0
+    for a_ in np.linspace(0.5 * t1, 0.8 * t1, 16):
+        sel = np.abs(tm - a_) < max(2.0, 0.02 * t1)
+        if sel.sum() > 5:
+            lo, hi = float(np.percentile(sm[sel], 3)), float(np.percentile(sm[sel], 97))
+            if hi - lo < best:
+                best, tW, sW = hi - lo, float(a_), (lo + hi) / 2
+    return tW, sW
+
+
 def reshape_arm(g, J, A, L, xx, yy, PP):
     """The arm's capsule, wrist and tip again from a new shoulder joint J (as find_arms does)."""
     np, ndi = _np(), _ndi()
@@ -525,15 +553,8 @@ def reshape_arm(g, J, A, L, xx, yy, PP):
     capsule = (np.abs(ss) <= 0.5 * w + 3) & (tt >= -0.62 * w) & (tt <= t1 + 2) & ~cap
     mask = ((A & capsule & (yy > L["y_neck"])) | core)
     mask = largest(ndi.binary_closing(mask, structure=disk(2)) & A)
-    tm, sm = tt[mask], ss[mask]
-    best, tW = 1e9, 0.65 * t1
-    for a_ in np.linspace(0.5 * t1, 0.8 * t1, 16):
-        sel = np.abs(tm - a_) < max(2.0, 0.02 * t1)
-        if sel.sum() > 5:
-            wv = float(np.percentile(sm[sel], 97) - np.percentile(sm[sel], 3))
-            if wv < best:
-                best, tW = wv, float(a_)
-    Wr = J + tW * u
+    tW, sW = wrist_at(tt[mask], ss[mask], t1)
+    Wr = J + tW * u + sW * nrm
     g.update(J=np.asarray(J, float), E=(J + Wr) / 2, W=Wr, Tip=Tip, u=u, tW=tW, tt=tt, ss=ss, full=mask)
 
 
@@ -707,6 +728,14 @@ def split(src_path: Path, fills_path: Path, out: Path, overlap=22, far_arm="show
     H, W = S.shape[:2]
     if [W, H] != fills["canvas"]:
         raise Refused(f"KEYED.png is {W}x{H}; the fills were made for {fills['canvas']}")
+    base = fills["fills"].get("head_base") or {}
+    if base.get("pass") and (fd / "source_keyed.png").is_file():
+        x0, y0, x1, y1 = (int(v) for v in base["box"])   # the head fills are edits of the base head
+        pm = lambda X: np.concatenate([X[..., :3] * X[..., 3:4] / 255, X[..., 3:4]], -1)
+        kept, here = pm(load(fd / "source_keyed.png")[y0:y1, x0:x1]), pm(S[y0:y1, x0:x1])
+        if kept.shape != here.shape or np.abs(kept - here).max() > 2:
+            raise Refused("fills.json has a head_base: split the fills' source_keyed.png, which carries "
+                          "the base head the head fills were edited from, not the keyed concept")
     props = list(fills.get("props") or [])
     need = ["noarms", "bald", "eyes_closed", "mouth_open"] + [f"{k}_{p}" for p in props for k in ("prop", "noprop")]
     for k in need:
@@ -833,7 +862,12 @@ def split(src_path: Path, fills_path: Path, out: Path, overlap=22, far_arm="show
     legmask = np.zeros_like(A)
     for k in legs:
         legmask |= parts[f"leg_{k}"]["mask"] & (yy > y_crotch + 6)
-    parts["pelvis"] = {"mask": T & (yy > y_hem - ov) & (yy <= y_crotch + 6) & ~legmask, "img": B, "bones": ["hips"]}
+    pelvis = T & (yy > y_hem - ov) & (yy <= y_crotch + 6) & ~legmask
+    if view == "side" and "near" in legs:  # the near thigh is drawn over the pelvis from its hip joint
+        hx, hy = joints["hip_near"]       # down: a swing carries the whole shorts leg, and the pelvis
+        side = (xx < x_split) if hx < x_split else (xx >= x_split)        # under it shows the rest
+        parts["leg_near"]["mask"] |= T & side & (yy > hy) & (yy <= y_crotch + 6)
+    parts["pelvis"] = {"mask": pelvis, "img": B, "bones": ["hips"]}
     # head, hair, face
     HB = F["bald"]
     hbA = HB[..., 3] > 127
@@ -893,7 +927,7 @@ def split(src_path: Path, fills_path: Path, out: Path, overlap=22, far_arm="show
     if view == "front":
         order = ["hand_R", "arm_R", "hand_L", "arm_L", "torso"] + face + ["pelvis", "foot_R", "leg_R", "foot_L", "leg_L"]
     else:
-        order = ["hand_near", "arm_near", "torso"] + face + ["pelvis", "foot_near", "leg_near", "foot_far", "leg_far",
+        order = ["hand_near", "arm_near", "torso"] + face + ["foot_near", "leg_near", "pelvis", "foot_far", "leg_far",
                                                             "hand_far", "arm_far"]
     out.mkdir(parents=True, exist_ok=True)
     if P:
@@ -1308,6 +1342,70 @@ def inpaint_track(S, todo):
 
 
 STOOD_BONE = "board"       # the bone of a prop stood on (--props name@feet=...): skateboard, snowboard
+DECK_FILL_MAX = 0.03      # of the height: the deepest notch under a sole the deck completion fills
+
+
+def deck_notches(m, feet):
+    """The deck top under each sole, where the shoe hides it: {foot: (columns, the top raised to
+    the line between the clear deck beside the sole, the reference column per column)}, and the
+    deepest notch in px. A column is under a sole when the foot's pixels sit right above its top."""
+    np = _np()
+    has = m.any(0)
+    top = np.where(has, m.argmax(0), -1)
+    cols = np.nonzero(has)[0]
+    under = {f: np.array([x for x in cols if fm[max(top[x] - 3, 0):top[x], x].any()], int) for f, fm in feet.items()}
+    hidden = np.zeros(m.shape[1], bool)
+    for c in under.values():
+        hidden[c] = True
+    clear = np.array([x for x in cols if not hidden[x]], int)
+    out, deep = {}, 0
+    for f, c in under.items():
+        if not len(c) or not len(clear):
+            continue
+        runs = np.split(c, np.nonzero(np.diff(c) > 1)[0] + 1)
+        xs, ts, refs = [], [], []
+        for r in runs:
+            n = len(r)
+            lft = clear[(clear < r[0]) & (clear >= r[0] - n)]
+            rgt = clear[(clear > r[-1]) & (clear <= r[-1] + n)]
+            if not len(lft) and not len(rgt):
+                continue
+            xl = int(lft.max()) if len(lft) else int(rgt.min())
+            xr = int(rgt.min()) if len(rgt) else xl
+            for x in r:
+                k = 0.0 if xr == xl else (x - xl) / (xr - xl)
+                xs.append(int(x))
+                ts.append(int(round((1 - k) * top[xl] + k * top[xr])))
+                refs.append(xl if abs(x - xl) <= abs(x - xr) else xr)
+        xs, ts = np.array(xs, int), np.array(ts, int)
+        if len(xs):
+            deep = max(deep, int((top[xs] - ts).max()))
+        out[f] = (xs, ts, np.array(refs, int))
+    return out, max(deep, 0), top
+
+
+def complete_deck(mask, img, S0, feet, cap):
+    """A board's deck top under each sole, which the shoe hides at rest and shows when the foot
+    lifts: each column raised to the line between the clear deck beside the sole (at most cap px),
+    the pixels copied from the nearest clear column at the same depth below its top. Only pixels
+    the foot itself covers at rest. -> {foot: added mask}, img updated in place."""
+    np = _np()
+    notch, _, top = deck_notches(mask, feet)
+    added = {}
+    for f, (xs, ts, refs) in notch.items():
+        add = np.zeros_like(mask)
+        for x, t, xr in zip(xs, ts, refs):
+            d = top[x] - t
+            if d <= 0 or d > cap:
+                continue
+            for y in range(t, top[x]):
+                if feet[f][y, x]:
+                    add[y, x] = True
+                    img[y, x] = S0[min(y - t + top[xr], S0.shape[0] - 1), xr]
+                    img[y, x, 3] = 255
+        if add.any():
+            added[f] = add
+    return added
 
 
 def _prop_depth(lay, mask, parts, order, S0, A0, near_i):
@@ -1357,6 +1455,33 @@ def place_props(P, parts, order, geo, S0, A0, view, hidden_arms=None, sides=None
             lay = v["layer"] = f"prop_{name}"
             parts[lay] = {"mask": mask, "img": img, "bones": [STOOD_BONE], "side": "feet"}
             order = _prop_depth(lay, mask, parts, order, S0, A0, order.index("foot_far") if "foot_far" in order else len(order))
+            # the deck under each sole: a foot drawn over the board hides it, so it joins the
+            # board; under a foot the board is drawn over it would show at rest, so it is the
+            # layer prop_<name>_under, just below that foot, on the same bone
+            feet = {f: parts[f]["mask"] for f in order if f.startswith("foot_") and f in parts}
+            _, before, _ = deck_notches(mask, feet)
+            added = complete_deck(mask, img, S0, feet, DECK_FILL_MAX * mask.shape[0])
+            under = np.zeros_like(mask)
+            for f, add in added.items():
+                if order.index(f) < order.index(lay):
+                    mask |= add
+                else:
+                    under |= add
+            img[..., 3] = np.where(mask, 255, 0)
+            if under.any():
+                u_img = img.copy()
+                u_img[..., 3] = np.where(under, 255, 0)
+                below = max(order.index(f) for f in added if order.index(f) > order.index(lay))
+                parts[f"{lay}_under"] = {"mask": under, "img": u_img, "bones": [STOOD_BONE], "side": "feet"}
+                order.insert(below + 1, f"{lay}_under")
+            _, after, _ = deck_notches(mask | under, feet)
+            v.setdefault("completion", {}).update(deck_notch_px=[before, after], deck_added_px=int(sum(
+                a.sum() for a in added.values())))
+            continue
+        if want == "body":                # worn (a bag on a strap): rigid on the hips, never on an arm
+            lay = v["layer"] = f"prop_{name}"
+            parts[lay] = {"mask": mask, "img": img, "bones": ["hips"], "side": "body"}
+            order = _prop_depth(lay, mask, parts, order, S0, A0, order.index("torso") if "torso" in order else 0)
             continue
         for k, g in geo.items():
             if want and k != want:
@@ -2090,8 +2215,8 @@ def parse_props(text):
         k = k.strip().lower()
         k, at, side = k.partition("@")
         if at:                            # name@side: the person says which arm holds it, or
-            if side not in ("near", "far", "l", "r", "feet"):          # feet: it is stood on
-                raise ValueError(f"--props side must be near, far, L, R or feet, got {side!r}")
+            if side not in ("near", "far", "l", "r", "feet", "body"):  # feet: stood on; body: worn
+                raise ValueError(f"--props side must be near, far, L, R, feet or body, got {side!r}")
             SIDES[k] = side.upper() if side in ("l", "r") else side
         if not eq or not k.isidentifier() or not v.strip():
             raise ValueError(f"--props wants name=description;..., got {kv!r}")
@@ -2136,6 +2261,28 @@ def fill_verdict(job: dict, passed: bool) -> dict:
     return dict(job, verdict="green" if passed else "failed")
 
 
+HEAD_BASE_FEATHER = 0.06  # the base head fades into the source over this share of the head box's side
+
+
+def blend_base(S, placed, box):
+    """The source with its head box taken from the head_base fill: full inside, fading linearly to the
+    source over a border of HEAD_BASE_FEATHER x the box side (at least 8 px), so no seam is left
+    where the redraw's outlines sit a pixel off the source's."""
+    np = _np()
+    H, W = S.shape[:2]
+    x0, y0, x1, y1 = box
+    f = max(8.0, HEAD_BASE_FEATHER * max(x1 - x0, y1 - y0))
+    yy, xx = np.mgrid[:H, :W]
+    d = np.minimum.reduce([xx - x0 + 0.5, x1 - 0.5 - xx, yy - y0 + 0.5, y1 - 0.5 - yy])
+    w = np.clip(d / f, 0, 1)[..., None]
+    out = S.copy()
+    both = (S[..., 3] > 127) & (placed[..., 3] > 127)
+    out[..., :3] = np.where(both[..., None], S[..., :3] * (1 - w) + placed[..., :3] * w, S[..., :3])
+    take = (w[..., 0] >= 0.5) & ((placed[..., 3] > 127) != (S[..., 3] > 127))   # the redraw's outline
+    out[take] = placed[take]
+    return out
+
+
 def cmd_fills(a) -> int:
     np = _np()
     from PIL import Image
@@ -2162,9 +2309,10 @@ def cmd_fills(a) -> int:
     for k, v in props.items():            # first: each prop's own fill gates its removal fill
         jobs += [(f"prop_{k}", [0, 0, W, H], PROMPTS["prop"].format(what=v)),
                  (f"noprop_{k}", [0, 0, W, H],
-                  PROMPTS["noprops_feet" if SIDES.get(k) == "feet" else "noprops"].format(what=v) + hint)]
+                  PROMPTS[{"feet": "noprops_feet", "body": "noprops_body"}.get(SIDES.get(k), "noprops")].format(what=v)
+                  + hint)]
     jobs.append(("noarms", [0, 0, W, H], PROMPTS["noarms_" + a.view] + gone + hint))
-    jobs += [(k, "HEAD", PROMPTS[k]) for k in ("bald", "eyes_closed", "mouth_open")]
+    jobs += [(k, "HEAD", PROMPTS[k]) for k in (("head_base",) if a.head_base else ()) + ("bald", "eyes_closed", "mouth_open")]
     if a.cubism:
         jobs.append(("face_blank", "HEAD", PROMPTS["face_blank"]))
     seeds = [int(s) for s in a.seeds.split(",")]
@@ -2176,6 +2324,16 @@ def cmd_fills(a) -> int:
         old = json.loads((out / "fills.json").read_text(encoding="utf-8")) if (out / "fills.json").is_file() else {}
         doc["fills"] = {k: v for k, v in old.get("fills", {}).items() if k not in only}
         jobs = [j for j in jobs if j[0] in only]
+    kept = doc["fills"].get("head_base")
+    # the kept base head goes on before the first head fill, as in a full run: the whole-canvas
+    # fills are edits of the concept as drawn, gated against it
+    pending = (load(out / "head_base.png"), kept["box"]) if kept and kept.get("pass") and \
+        (out / "head_base.png").is_file() else None
+
+    def rebase(S, placed, box):
+        S = blend_base(S, placed, box)
+        save(S, src_keyed)
+        return S, S[..., 3] > 127, S[..., :3] * (S[..., 3:4] / 255) + key * (1 - S[..., 3:4] / 255)
 
     def head_now():
         """The head box, found once the props' own fills exist: a pole above the head would
@@ -2193,6 +2351,9 @@ def cmd_fills(a) -> int:
     hb = None
     failed = []
     for name, box, prompt in jobs:
+        if box == "HEAD" and pending:
+            S, A, rgb = rebase(S, *pending)
+            pending = None
         if box == "HEAD":
             hb = hb or head_now()
             box = hb
@@ -2236,6 +2397,11 @@ def cmd_fills(a) -> int:
                         ign |= A & ((np.abs(nfa[..., :3] - S[..., :3]).max(-1) > 40) | (nfa[..., 3] <= 127))
                 pm, ign = ign, ndi_.binary_dilation(ign, iterations=8)
             gs = fill_gates(name, placed, S, A, box, ign)
+            if name == "head_base":       # a restyle, not an edit: its alignment is reported only
+                gs = [g for g in gs if g["name"] != "fill.changed"]
+                for g in gs:
+                    if g["name"] == "fill.aligned":
+                        g["pass"], g["note"] = True, "report only: the base is the restyle the head fills edit"
             if name.startswith("noprop_"):
                 gs.append(removed_gate(placed, S, A, pm))
             passed = all(g["pass"] for g in gs)
@@ -2251,6 +2417,12 @@ def cmd_fills(a) -> int:
         doc["fills"][name] = rec
         if not rec["pass"]:
             failed.append(name)
+        elif name == "head_base":         # the source takes the base head: every later fill and the split
+            S, A, rgb = rebase(S, placed, box)
+            sq_src, _ = pad_square(rgb, box, key)
+            sq_src.save(out / "head_crop" / "source.png")
+    if pending:                           # no head fill redone: the split still cuts the base head
+        S, A, rgb = rebase(S, *pending)
     failed = [n for n, r in doc["fills"].items() if not r.get("pass")]
     (out / "fills.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
     rep = {"schema": "gate/1", "tool": "layer_split", "pass": not failed,
@@ -2393,6 +2565,25 @@ def selftest() -> int:
                 req = ("schema", "width", "height", "bones", "parts", "layers", "swaps", "view")
                 checks["rig2d_keys"] = all(k in rig for k in req) and rig["schema"] == "rig2d/1"
                 contract_out("selftest.rig2d.json", rig)
+        # a kept head_base: split takes the fills' source_keyed.png (the base head), never the concept
+        d = t / "front_front"
+        doc = json.loads((d / "fills.json").read_text(encoding="utf-8"))
+        hsrc = load(d / "src.png")
+        ys, xs = np.nonzero(hsrc[..., 3] > 127)
+        box = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.min()) + 20]
+        doc["fills"]["head_base"] = {"png": "src.png", "box": box, "pass": True}
+        (d / "fills.json").write_text(json.dumps(doc), encoding="utf-8")
+        save(hsrc, d / "source_keyed.png")
+        same = split(d / "src.png", d / "fills.json", d / "out_base", overlap=10)["pass"]
+        based = hsrc.copy()
+        based[box[1]:box[3], box[0]:box[2], :3] = 255 - based[box[1]:box[3], box[0]:box[2], :3]
+        save(based, d / "source_keyed.png")
+        try:
+            split(d / "src.png", d / "fills.json", d / "out_base2", overlap=10)
+            refused = False
+        except Refused as exc:
+            refused = "source_keyed" in str(exc)
+        checks["head_base_split_takes_its_source"] = bool(same and refused)
         src, fills = synth("front", notch=True)                 # the straight shoulder cut is caught
         d = t / "notch"
         d.mkdir()
@@ -2492,7 +2683,7 @@ def selftest() -> int:
         except ValueError:
             pass
         checks["props_side"] &= parse_props("board@feet=a skateboard") == {"board": "a skateboard"} and \
-            SIDES.get("board") == "feet"
+            SIDES.get("board") == "feet" and parse_props("bag@body=a bag") == {"bag": "a bag"} and SIDES.get("bag") == "body"
     finally:
         SIDES.clear()
         SIDES.update(keep)
@@ -2571,6 +2762,60 @@ def selftest() -> int:
     good = prop_contact_gate(lays, {"prop_board": {"bones": [STOOD_BONE]}}, Pb)
     bad = prop_contact_gate(lays, {"prop_board": {"bones": ["hand_near"]}}, {"board": {"layer": "prop_board"}})
     checks["stood_prop_contact"] = good["pass"] and not bad["pass"]
+    # the deck under each sole: the near foot is drawn over the board, the board over the far
+    # foot; both shoes hide the deck's top 5 px. The near notch joins the board, the far one is
+    # prop_board_under just below the far foot, and the rest pose recomposites unchanged
+    S = np.zeros((240, 240, 4), np.float32)
+    deck = (yy >= 200) & (yy < 212) & (xx >= 30) & (xx < 210)
+    S[deck] = (200, 150, 90, 255)
+    S[deck & (yy < 203)] = (20, 20, 25, 255)                                   # the grip top
+    shoe = {"foot_near": (yy >= 170) & (yy < 205) & (xx >= 150) & (xx < 190),
+            "foot_far": (yy >= 170) & (yy < 205) & (xx >= 50) & (xx < 90)}
+    S[shoe["foot_far"]] = (240, 120, 30, 255)
+    S[shoe["foot_near"]] = (250, 130, 40, 255)
+    vis = deck & ~shoe["foot_near"] & ~shoe["foot_far"]
+    pt = {f: {"mask": m, "img": S.copy()} for f, m in shoe.items()}
+    Pd = {"board": {"vis": vis, "full": vis, "iso": np.zeros_like(S)}}
+    _, d0, _ = deck_notches(vis, shoe)
+    od = place_props(Pd, pt, ["foot_near", "foot_far"], {}, S, S[..., 3] > 127, "side", None, {"board": "feet"})
+    bm, um = pt["prop_board"]["mask"], pt.get("prop_board_under", {}).get("mask")
+    stack = over([np.where(pt[n]["mask"][..., None], pt[n]["img"], 0) for n in reversed(od)])
+    checks["deck_completed"] = bool(d0 == 5 and um is not None and od.index("prop_board_under") == od.index("foot_far") + 1
+                                    and od.index("foot_near") < od.index("prop_board") < od.index("foot_far")
+                                    and Pd["board"]["completion"]["deck_notch_px"] == [5, 0]
+                                    and bm[200, 150:190].all() and um[200, 50:90].all() and not um[:, 90:].any()
+                                    and float(np.abs(pt["prop_board"]["img"][200, 160, :3] - (20, 20, 25)).max()) < 1
+                                    and float(np.abs(stack - S).max()) < 1)
+    # the head base: the box takes the redraw inside, the source at its edge, a ramp between
+    S = np.zeros((240, 240, 4), np.float32)
+    S[20:220, 20:220] = (200, 150, 120, 255)
+    Pb_ = S.copy()
+    Pb_[..., :3] = (100, 50, 20)
+    Pb_[20:24, 20:220, 3] = 0                                   # the redraw's outline a few px lower
+    Bb = blend_base(S, Pb_, [40, 40, 200, 200])
+    checks["head_base_blend"] = bool(np.allclose(Bb[120, 120, :3], (100, 50, 20))
+                                     and np.allclose(Bb[30, 120], S[30, 120]) and np.allclose(Bb[40, 120], S[40, 120], atol=8)
+                                     and 100 < Bb[45, 120, 0] < 200 and (Bb[20:24, 20:220, 3] == 255).all())
+    # a bag worn at the hip beside the hand: on hips (not the hand it touches), in front of the torso
+    S = np.zeros((240, 240, 4), np.float32)
+    torso_m = (xx >= 80) & (xx < 160) & (yy >= 40) & (yy < 200)
+    bag_m = (xx >= 60) & (xx < 100) & (yy >= 140) & (yy < 180)
+    hand_m = (xx >= 40) & (xx < 62) & (yy >= 150) & (yy < 175)
+    S[torso_m] = (30, 170, 180, 255)
+    S[hand_m] = (235, 190, 160, 255)
+    S[bag_m] = (25, 25, 30, 255)
+    pt = {"torso": {"mask": torso_m, "img": S.copy()}, "hand_R": {"mask": hand_m & ~bag_m, "img": S.copy()}}
+    geo = {"R": {"hand": hand_m, "arm": np.zeros_like(hand_m), "W": (50, 150)}}
+    Pg = {"bag": {"vis": bag_m, "full": bag_m, "iso": np.zeros_like(S)}}
+    ob = place_props(Pg, pt, ["hand_R", "torso"], geo, S, S[..., 3] > 127, "front", None, {"bag": "body"})
+    checks["worn_prop_on_hips"] = bool(Pg["bag"]["layer"] == "prop_bag" and pt["prop_bag"]["bones"] == ["hips"]
+                                       and ob.index("prop_bag") < ob.index("torso"))
+    # the wrist sits mid cross-section, not on the axis: an arm 20 wide across s in [0, 20), its
+    # narrowest at t 70 (8 wide, s in [12, 20)); the joint lands at t 70, s 16, never on the outline
+    tg, sg = np.meshgrid(np.arange(100.0), np.arange(20.0), indexing="ij")
+    keep = ~((np.abs(tg - 70) < 3) & (sg < 12))
+    tW, sW = wrist_at(tg[keep], sg[keep], 100.0)
+    checks["wrist_mid_cross_section"] = bool(abs(tW - 70) < 2.5 and abs(sW - 16) < 1.0)
     ok = all(checks.values())
     print(json.dumps({"checks": checks, "pass": ok}))
     return 0 if ok else 2
@@ -2609,6 +2854,9 @@ def main(argv=None) -> int:
     f.add_argument("--seeds", default="1,2,3")
     f.add_argument("--hint", help="one sentence on the clothing under the arms, added to the noarms prompt")
     f.add_argument("--cubism", action="store_true", help="also the blank face cubism_psd.py needs")
+    f.add_argument("--head-base", action="store_true",
+                   help="redraw the head crop as it is first and edit the head fills from that (a concept "
+                        "whose head the model redraws in its own style: fill.aligned fails on every seed)")
     f.add_argument("--props", help="held props, name=description;...: each becomes the layer prop_<name>, "
                                    "bound to the hand that holds it, the body drawn whole behind it")
     f.add_argument("--server", default=os.environ.get("COMFYUI_SERVER_URL"))

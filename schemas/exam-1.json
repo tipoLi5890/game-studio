@@ -19,7 +19,7 @@
          "frame": {"enum": ["glb", "prepared"], "description": "glb: the built GLB's own frame, moved as the prep moves the mesh; prepared: already in the run's frame"},
          "landmarks": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/xyz"}},
          "fingers": {"type": "object", "properties": {"separate": {"type": "integer", "minimum": 0}}},
-         "expect_fail": {"type": "array", "items": {"type": "string"}}
+         "expect_fail": {"type": "array", "items": {"type": "string"}, "description": "the gates the case is built to fail; a refusal as its pseudo gates refused@<step> and refused.<reason> (all of them must be read)"}
        }
      }},
     {"if": {"required": ["kind"], "properties": {"kind": {"const": "fault"}}},

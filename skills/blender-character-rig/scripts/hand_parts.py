@@ -9,6 +9,7 @@ holds the numpy geometry (no scipy, no PIL: it also runs inside Blender) and the
 
 usage:
     hand_parts.py gate PLAN.parts.json --part hand_r [--glb GEN.glb] [--json-out PATH]
+    hand_parts.py mirror SRC.glb --out DST.glb
     hand_parts.py --selftest
     (part_math.py plan --tier fine calls plan_hands; assemble_parts.py hands calls assemble_hands)
 
@@ -32,12 +33,24 @@ Measured per hand on the anchor (plan_hands, written to the part's `wrist`):
             box mirrored about the frame centre.
 
 gate (numpy; part_views.py generate runs it after each hand job and retries the next seed on exit 2):
+  generation.collapsed  first, on the GLB as generated (the job normalises a whole object to its unit
+                   cube): the largest bounding-box side >= 0.80 and the share of the surface area in
+                   slivers (longest edge squared over area above 50; an equilateral triangle reads 2.3)
+                   <= 0.003. A collapsed job is a heap of shards: registration and finger counts on it
+                   read nothing, so they are not run and the report carries only this gate (value: the
+                   extent; sliver_area_share, components and largest_share beside it).
   part.register.*  the head's limits: the part starts at scale L/1024 at the boxes' centre, unrotated;
                    trimmed point-to-plane ICP onto the anchor's hand region; |s/s0 - 1| <= 0.05 (a
                    similarity fit), RMS <= 0.03 of the region height and rotation <= 6 degrees (a rigid
                    fit at the crop's scale, the one applied).
   hand.fingers     >= 4 separate sections in >= 30 % of 40 slices across the hand, 0.55-0.95 of its
                    length from the wrist plane along the hand's own long axis.
+
+mirror (numpy; hand_views.py's mirror route): the GLB with x negated in POSITION, NORMAL and TANGENT
+(tangent w negated: the bitangent follows the mirror), each triangle's winding reversed and the
+POSITION bounds rewritten; UVs, materials and textures unchanged. A node carrying a transform is
+refused (the job writes none). The opposite hand's passing job mirrored becomes this hand's
+candidate, and gate runs on it as on any job.
 
 assemble_hands (inside Blender, on the `three` assembly's <c>_parts.blend): per hand, the painted part
 (generated.painted, else paint/<part>/<stem>_painted.glb, else generated.glb) registered as above, cut
@@ -87,6 +100,7 @@ RECESS = 0.2            # the cap's centre, this many r_fore inside the sleeve
 SLEEVE_GROW = 0.5       # keep masks: the sleeve near the cuff grown this many r_fore toward the hand
 FINGER_ZONE, FINGER_SLICES, FINGER_MIN, FINGER_SHARE = (0.55, 0.95), 40, 4, 0.30
 REG = {"scale_ratio": 0.05, "rms": 0.03, "rotation_deg": 6.0}      # the head's limits (assemble_parts.GATES)
+COLLAPSE = {"extent_min": 0.80, "sliver_aspect": 50.0, "sliver_area_max": 0.003}   # generation.collapsed
 CLEARANCE, HIDDEN_MIN, HAND_RATIO = 0.8, 0.95, 0.2
 HIDDEN_DEPTH = 0.5      # seam.hidden counts the part from this many r_fore inside the wrist plane
 
@@ -562,6 +576,98 @@ def plan_hands(V, F, masks, frame, anchor, parts, keep):
 
 
 # ------------------------------------------------------------------------------------------ the gate
+def collapse_check(V, F):
+    """generation.collapsed on a welded mesh in the job's own (unit cube) frame: the largest bounding-box
+    side, the share of the surface area in slivers, the face components and the largest one's area share."""
+    np = _np()
+    pm = _pm()
+    V, F = np.asarray(V, float), np.asarray(F)
+    if not len(F):
+        return {"extent": 0.0, "sliver_area_share": 1.0, "components": 0, "largest_share": 0.0, "collapsed": True}
+    extent = float((V.max(0) - V.min(0)).max())
+    T = V[F]
+    A = 0.5 * np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
+    e2 = (np.linalg.norm(T[:, [1, 2, 0]] - T, axis=2) ** 2).max(1)
+    sliver = e2 > COLLAPSE["sliver_aspect"] * np.maximum(A, 1e-30)
+    share = float(A[sliver].sum() / max(float(A.sum()), 1e-30))
+    lab = pm.face_components(F)
+    ca = np.bincount(lab[lab >= 0], weights=A[lab >= 0])
+    collapsed = extent < COLLAPSE["extent_min"] or share > COLLAPSE["sliver_area_max"]
+    return {"extent": round(extent, 4), "sliver_area_share": round(share, 5), "components": int(len(ca)),
+            "largest_share": round(float(ca.max() / max(float(A.sum()), 1e-30)), 4) if len(ca) else 0.0,
+            "collapsed": bool(collapsed)}
+
+
+def collapse_gate(c):
+    return _gate("generation.collapsed", c["extent"],
+                 f"largest side >= {COLLAPSE['extent_min']} of the unit cube and sliver area share "
+                 f"<= {COLLAPSE['sliver_area_max']} (longest edge^2 / area > {COLLAPSE['sliver_aspect']:g})",
+                 not c["collapsed"], **{k: c[k] for k in ("sliver_area_share", "components", "largest_share")})
+
+
+def mirror_glb(src, dst):
+    """The GLB mirrored across x = 0 (see mirror in the module doc); returns the triangle count."""
+    import struct
+    np = _np()
+    pm = _pm()
+    gltf, binary = pm._parse_glb(src)
+    for node in gltf.get("nodes", []):
+        if "mesh" in node and any(k in node for k in ("matrix", "translation", "rotation", "scale")):
+            raise Refused(f"{src}: a mesh node carries a transform; mirror takes the job's plain GLB")
+    buf = bytearray(binary)
+    done, tris = set(), 0
+
+    def view(index, dtype, ncomp):
+        acc = gltf["accessors"][index]
+        if "sparse" in acc or "bufferView" not in acc:
+            raise Refused(f"{src}: accessor {index} is sparse or has no buffer view")
+        bv = gltf["bufferViews"][acc["bufferView"]]
+        size = np.dtype(dtype).itemsize * ncomp
+        if bv.get("byteStride", size) != size:
+            raise Refused(f"{src}: interleaved buffer views are not mirrored")
+        start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        return acc, np.frombuffer(buf, dtype=dtype, count=acc["count"] * ncomp, offset=start).reshape(acc["count"], ncomp)
+
+    idx_types = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32}
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            if prim.get("mode", 4) != 4:
+                continue
+            at = prim["attributes"]
+            for key, n in (("POSITION", 3), ("NORMAL", 3), ("TANGENT", 4)):
+                if key not in at or at[key] in done:
+                    continue
+                acc, arr = view(at[key], np.float32, n)
+                if acc["componentType"] != 5126:
+                    raise Refused(f"{src}: {key} is not float")
+                arr[:, 0] *= -1
+                if key == "TANGENT":
+                    arr[:, 3] *= -1
+                if key == "POSITION":
+                    acc["min"] = [float(x) for x in arr.min(0)]
+                    acc["max"] = [float(x) for x in arr.max(0)]
+                done.add(at[key])
+            if "indices" in prim:
+                if prim["indices"] in done:
+                    continue
+                acc = gltf["accessors"][prim["indices"]]
+                _, ix = view(prim["indices"], idx_types[acc["componentType"]], 1)
+                tri = ix.reshape(-1, 3)
+                tri[:, [1, 2]] = tri[:, [2, 1]].copy()
+                tris += len(tri)
+                done.add(prim["indices"])
+            else:
+                raise Refused(f"{src}: an unindexed primitive is not mirrored")
+    js = json.dumps(gltf, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    body = bytes(buf) + b"\0" * (-len(buf) % 4)
+    out = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(body))
+    out += struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(body), 0x004E4942) + body
+    with open(dst, "wb") as handle:
+        handle.write(out)
+    return tris
+
+
 def register(part, frame, Va, Fa, wr, Vp, Fp, rng_seed=0, nn=None):
     """The hand part onto the anchor's hand region: (gates, detail, (s, R, t) applied, region mask)."""
     np = _np()
@@ -626,14 +732,20 @@ def gate_part(plan, base, part, glb=None):
         raise Refused(f"part {part['name']}: no generated GLB ({path}): run part_views.py generate")
     gp = pm.read_glb(path)
     Vp, Fp, _ = pm.weld(gp["V"], gp["F"])
+    col = collapse_check(Vp, Fp)
+    if col["collapsed"]:        # shards: ICP and slices would read junk
+        return {"schema": "gate/1", "tool": "hand_parts", "pass": False, "verdict": "failed",
+                "part": part["name"], "glb": os.path.abspath(path), "generation": col, "register": None,
+                "fingers": {"triangles": int(len(Fp))}, "gates": [collapse_gate(col)]}
     gates, detail, (s, R, t), reg_a = register(part, anchor["frame"], Va, Fa, wr, Vp, Fp)
+    gates.insert(0, collapse_gate(col))
     ga_, rows_a, fr = finger_gate(Va, Fa, wr, reg_a)
     Vr = s * Vp @ R.T + t
     g, rows, _ = finger_gate(Vr, Fp, wr, placed_region(Vr, Fp, wr), frame_axes=fr)
     gates.append(g)
     ok = all(x["pass"] for x in gates)
     return {"schema": "gate/1", "tool": "hand_parts", "pass": ok, "verdict": "green" if ok else "failed",
-            "part": part["name"], "glb": os.path.abspath(path), "register": detail,
+            "part": part["name"], "glb": os.path.abspath(path), "generation": col, "register": detail,
             "fingers": {"part_rows": rows, "anchor_share": ga_["value"], "anchor_rows": rows_a,
                         "triangles": int(len(Fp))}, "gates": gates}
 
@@ -655,6 +767,16 @@ def cmd_gate(args):
         with open(args.json_out, "w", encoding="utf-8") as handle:
             json.dump(rep, handle, indent=1)
     return (0 if rep["pass"] else 2), rep
+
+
+def cmd_mirror(args):
+    if os.path.abspath(args.src) == os.path.abspath(args.out):
+        return 1, {"refused": "--out must differ from the source GLB"}
+    try:
+        n = mirror_glb(args.src, args.out)
+    except (Refused, OSError, ValueError, KeyError) as exc:
+        return 1, {"refused": str(exc)}
+    return 0, {"mirrored": os.path.abspath(args.out), "from": os.path.abspath(args.src), "triangles": n}
 
 
 # ------------------------------------------------------------------------------------------ Blender
@@ -1238,6 +1360,7 @@ def selftest():
                 gates_ok = gates
             rot = next(g for g in gates if g["name"] == "part.register.rotation_deg")
             ok(f"register: {deg} degrees off {'passes' if want else 'fails'}", rot["pass"] is want, det)
+        selftest_mirror_and_collapse(ok, p, parts[1], frame, Vw, Fw, wrs)
         sample = {"schema": "parts/1", "character": "courier", "tier": "fine",
                   "anchor": {"glb": "../../sources/courier_anchor.glb", "glb_sha256": "0" * 64,
                              "frame": {**frame, "iou": {v: 0.95 for v in VIEWS}}, "head_height": 0.17,
@@ -1258,6 +1381,97 @@ def selftest():
     full = np.array([[[0, 0], [1, 0], [0, 1]], [[1, 0], [1, 1], [0, 1]]], float)
     ok("lining: no block on a full texture", free_block(full, 32) is None)
     return (0 if not failed else 1), {"selftest": "pass" if not failed else "fail", "failed": failed, "checks": checks}
+
+
+def _glb_with_frames(path, V, F, UV):
+    """A GLB with POSITION, NORMAL (per-vertex, from the faces), TANGENT and TEXCOORD_0: mirror's fixture."""
+    import struct
+    np = _np()
+    V = np.asarray(V, np.float32)
+    N = np.zeros_like(V)
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    for k in range(3):
+        np.add.at(N, F[:, k], fn)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    Tg = np.c_[np.cross(N, [0.0, 1.0, 0.0]) + [1e-3, 0, 0], np.ones(len(V))].astype(np.float32)
+    blobs = [V.tobytes(), np.asarray(F, np.uint32).tobytes(), np.asarray(UV, np.float32).tobytes(),
+             N.astype(np.float32).tobytes(), Tg.tobytes()]
+    kinds = [("VEC3", len(V)), ("SCALAR", F.size), ("VEC2", len(V)), ("VEC3", len(V)), ("VEC4", len(V))]
+    views, acc, off, body = [], [], 0, b""
+    for i, (blob, (typ, cnt)) in enumerate(zip(blobs, kinds)):
+        views.append({"buffer": 0, "byteOffset": off, "byteLength": len(blob)})
+        acc.append({"bufferView": i, "componentType": 5125 if typ == "SCALAR" else 5126, "count": cnt, "type": typ})
+        body += blob + b"\0" * (-len(blob) % 4)
+        off = len(body)
+    acc[0]["min"], acc[0]["max"] = V.min(0).tolist(), V.max(0).tolist()
+    gltf = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 2, "NORMAL": 3, "TANGENT": 4},
+                                        "indices": 1, "mode": 4}]}],
+            "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(body)}]}
+    js = json.dumps(gltf).encode()
+    js += b" " * (-len(js) % 4)
+    out = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(body))
+    out += struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(body), 0x004E4942) + body
+    with open(path, "wb") as handle:
+        handle.write(out)
+
+
+def selftest_mirror_and_collapse(ok, p_r, p_l, frame, Vw, Fw, wrs):
+    """The left hand's region in the job's frame (its own box) as a generated left hand: written to a GLB,
+    mirrored by mirror_glb, it passes the right hand's registration and finger gates; the same hand
+    broken into shards is refused as generation.collapsed."""
+    np = _np()
+    pm = _pm()
+    wr_l, wr_r = wrs["hand.L"], wrs["hand.R"]
+    reg = hand_region(Vw, Fw, wr_l)
+    idx = np.unique(Fw[reg].reshape(-1))
+    remap = -np.ones(len(Vw), int)
+    remap[idx] = np.arange(len(idx))
+    Vh, Fh = Vw[idx], remap[Fw[reg]]
+    s0 = p_l["views"]["box_side_px"] / 1024.0
+    Vn = (Vh - pm.box_centre(frame, p_l["views"]["boxes"])) / s0
+    Vn = Vn - (Vn.max(0) + Vn.min(0)) / 2
+    Vn = Vn / float((Vn.max(0) - Vn.min(0)).max()) * 0.97         # the job's unit cube
+    c = collapse_check(Vn, Fh)
+    ok("collapse: a whole hand is not collapsed", not c["collapsed"], c)
+    with tempfile.TemporaryDirectory() as td:
+        src, dst = os.path.join(td, "hand_l.glb"), os.path.join(td, "hand_r_mirrored.glb")
+        _glb_with_frames(src, Vn, Fh, np.c_[Vn[:, 0], Vn[:, 1]] * 0.5 + 0.5)
+        n = mirror_glb(src, dst)
+        g0, g1 = pm._parse_glb(src), pm._parse_glb(dst)
+        a0 = lambda g, i: pm._accessor(g[0], g[1], i)
+        P0, P1 = a0(g0, 0), a0(g1, 0)
+        F0, F1 = a0(g0, 1).reshape(-1, 3), a0(g1, 1).reshape(-1, 3)
+        n0 = np.cross(P0[F0[:, 1]] - P0[F0[:, 0]], P0[F0[:, 2]] - P0[F0[:, 0]])
+        n1 = np.cross(P1[F1[:, 1]] - P1[F1[:, 0]], P1[F1[:, 2]] - P1[F1[:, 0]])
+        ok("mirror: x negated, the rest unchanged", n == len(Fh) and np.allclose(P1, P0 * [-1, 1, 1])
+           and np.allclose(a0(g1, 2), a0(g0, 2)) and np.allclose(g1[0]["accessors"][0]["min"][0], -P0[:, 0].max()))
+        ok("mirror: winding reversed, face normals mirrored", np.allclose(n1, n0 * [-1, 1, 1], atol=1e-6))
+        ok("mirror: normals and tangents follow", np.allclose(a0(g1, 3), a0(g0, 3) * [-1, 1, 1])
+           and np.allclose(a0(g1, 4), a0(g0, 4) * [-1, 1, 1, -1]))
+        gm = pm.read_glb(dst)
+        Vm, Fm, _ = pm.weld(gm["V"], gm["F"])
+        Vm = Vm * (float((Vh.max(0) - Vh.min(0)).max()) / 0.97 / s0)        # back to the crop's scale
+        gates, det, (s, R, t), reg_a = register(p_r, frame, Vw, Fw, wr_r, Vm, Fm)
+        _, _, fr = finger_gate(Vw, Fw, wr_r, reg_a)
+        Vr = s * Vm @ R.T + t
+        gf, rows, _ = finger_gate(Vr, Fm, wr_r, placed_region(Vr, Fm, wr_r), frame_axes=fr)
+        ok("mirror: the mirrored left hand passes the right hand's gates", all(g["pass"] for g in gates + [gf]),
+           [(g["name"], g["value"]) for g in gates + [gf]])
+        gates_u, _, _, _ = register(p_r, frame, Vw, Fw, wr_r, Vn * (float((Vh.max(0) - Vh.min(0)).max()) / 0.97 / s0), Fh)
+        ok("mirror: the unmirrored left hand fails there", not all(g["pass"] for g in gates_u),
+           [(g["name"], g["value"]) for g in gates_u])
+    # shards: the hand's triangles stretched into long splinters toward a few points inside half the cube
+    rng = np.random.default_rng(3)
+    T = Vn[Fh] * 0.55
+    pull = rng.integers(0, 3, len(T))
+    T[np.arange(len(T)), pull] = T[np.arange(len(T)), pull] * 0.2 + rng.normal(0, 0.15, (len(T), 3))
+    Vs, Fs = T.reshape(-1, 3), np.arange(3 * len(T)).reshape(-1, 3)
+    c = collapse_check(Vs, Fs)
+    ok("collapse: shards are refused", c["collapsed"] and not collapse_gate(c)["pass"], c)
+    c2 = collapse_check(Vn * 0.6, Fh)
+    ok("collapse: a whole hand at 0.6 of the cube is refused by its extent", c2["collapsed"]
+       and c2["sliver_area_share"] <= COLLAPSE["sliver_area_max"], c2)
 
 
 def contract_sample(script, case, doc, suffix=".gate.json"):
@@ -1288,6 +1502,9 @@ def parser():
     g.add_argument("--part", required=True)
     g.add_argument("--glb", help="the generated hand (default: the part's generated.glb)")
     g.add_argument("--json-out")
+    m = sub.add_parser("mirror", help="the GLB mirrored across x = 0, winding reversed (the mirror route)")
+    m.add_argument("src")
+    m.add_argument("--out", required=True)
     return p
 
 
@@ -1301,7 +1518,12 @@ def main():
     except ImportError:
         print(json.dumps({"tool": "hand_parts", "error": "numpy is required"}))
         sys.exit(1)
-    code, res = selftest() if args.selftest else cmd_gate(args)
+    if args.selftest:
+        code, res = selftest()
+    elif args.cmd == "mirror":
+        code, res = cmd_mirror(args)
+    else:
+        code, res = cmd_gate(args)
     print(json.dumps({"tool": "hand_parts", **res}, indent=1, default=str))
     sys.exit(code)
 

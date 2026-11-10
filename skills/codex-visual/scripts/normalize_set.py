@@ -13,7 +13,8 @@ connected alpha > --alpha-thr pixel; isolated specks a keyer left behind never
 join and are cleared) → uniformly scale so the subject's CORE (alpha >
 --core-thr) hits a fixed target on its chosen side → paste the core centred on a
 fresh transparent canvas, without a mask (a masked paste onto transparency
-squares the alpha of every soft pixel).
+squares the alpha of every soft pixel). The alpha 1-3 ring LANCZOS leaves past a
+keyed edge is cleared unless the source has such pixels of its own.
 
 Why not a plain alpha bounding box: one stray pixel at alpha ~20 in a canvas
 corner — a soft matte's usual leftover — drags that box to the canvas edge, so
@@ -109,11 +110,20 @@ def measure(path, raw=False):
                 off=(cx, cy), strays=strays)
 
 
+def clear_ring(src, out):
+    """LANCZOS rings past a keyed edge: alpha 1-3 pixels in noise colours. Cleared to transparent
+    when the source had no alpha 1-3 pixel of its own (a glow fading out keeps them)."""
+    if any(src.getchannel("A").histogram()[1:4]):
+        return out
+    keep = out.getchannel("A").point(lambda p: 255 if p >= 4 else 0)
+    return Image.composite(out, Image.new("RGBA", out.size, (0, 0, 0, 0)), keep)
+
+
 def place(content, core, canvas_w, canvas_h, scale):
     cw, ch = content.size
     nw, nh = max(1, round(cw * scale)), max(1, round(ch * scale))
     resample = Image.NEAREST if RESAMPLE == "nearest" else Image.LANCZOS
-    content = content.resize((nw, nh), resample) if scale != 1.0 else content
+    content = clear_ring(content, content.resize((nw, nh), resample)) if scale != 1.0 else content
     cx0, cy0, cx1, cy1 = (v * scale for v in core)
     out = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
     out.paste(content, (round(canvas_w / 2 - (cx0 + cx1) / 2), round(canvas_h / 2 - (cy0 + cy1) / 2)))  # no mask

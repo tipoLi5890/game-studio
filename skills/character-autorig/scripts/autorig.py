@@ -21,14 +21,17 @@ Every stage takes --blender PATH (env BLENDER, default blender on PATH, else the
 prep: blender-character-rig bcr_import_prep (height, backface culling, no weld) -> NAME.blend. check:
 mesh_check.py on NAME.glb. smart: arp_smart.py --probe (headless) asks whether Auto-Rig Pro, its operators and
 its AI files are there; only then arp_smart.py runs the add-on's AI on NAME.blend in a Blender WITH a window
-(--fingers, --facial or --no-facial; it quits by itself). markers: arp_markers.py --mesh NAME (--adjust FILE
+(--fingers, --facial or --no-facial, --timeout 900 and --lock-wait 900: one AI run at a time per AI folder; it quits
+by itself and is killed past the wait, the timeout and their margins). markers: arp_markers.py --mesh NAME (--adjust FILE
 when given; --preview-dir
 rig/markers/ unless --no-render; --smart rig/NAME.smart.json whenever smart wrote it, passed or not: the
 markers read its gates one by one and take only what passed; never with --no-smart). A failed smart adds exit 2
 to `all`, except smart.fingers alone on a hand the markers read as fingers.mode fixed (both say mitten).
-arp: blender-retarget brt_arp op pipeline (--resolution N: the bind's resolution), then hand_reach (each hand's
-weight kept within HAND_REACH x wrist -> hand_tip of its bones over the skin; exported again when it changed
-anything), the rig saved as rig/NAME_arp.blend, the Unity FBX in export/.
+arp: blender-retarget brt_arp op pipeline (--resolution N: the bind's resolution), then smooth_outliers (a vertex
+whose weights lie more than OUTLIER from its one-ring's mean, half the L1 distance, takes that mean: the bind's
+torso/arm sawtooth in an armpit; the report's weight_smooth) and hand_reach (each hand's weight kept within
+HAND_REACH x wrist -> hand_tip of its bones over the skin); exported again when either changed anything, the rig
+saved as rig/NAME_arp.blend, the Unity FBX in export/.
 contract: unity-rigged-character contract_map.py map --map arp --require contract, --min-fingers 30 unless the
 markers say fingers.mode fixed (a mitten; `ai` counts as found).
 
@@ -40,7 +43,13 @@ hip + 0.06 H, off the legs) is reweighted to both thighs and the bind's own shar
 hung from the shoulders keeps them; Hips where the bind gave only limbs), the thighs' share rising smoothly from 0 at
 the band's top to SKIRT_LEG_MAX at the hem and split left/right by a smoothstep across twice the hip width (no
 seam between the thighs), feathered into the bind over the band's top SKIRT_FEATHER x H; then the FBX is exported
-again. A bind that fails a gate stops the run. deform and secondary get --skirt rig/NAME.markers.json: the
+again. A cape or cloak hanging only behind the legs (cape_reading: the check's skirt_hint behind: true, else
+mesh_check.cape_behind on NAME.glb at the hem) keeps the thighs off its own rows (behind the legs' centres, by
+cape_rows over CAPE_BLEND x H, and hung by the bind from above the hips), which keep the bind's body share, so a
+thigh raised forward does not wrap it round the leg, and leaves the rows in front of the legs' centres (no cape
+there: the trousers) on the bind as it was; the skirt_bind report's cape says what it read and how many rows lost
+the thighs' share. The hem's lowest rows under the region (within HEM_DROP x H under hem_z, off the legs, joined to
+it over the edges: a hem dipping lower at the back) join it (hem_ring). A bind that fails a gate stops the run. deform and secondary get --skirt rig/NAME.markers.json: the
 deform gate reads the skirt's tear, the chains find its hem. deform: deform_gate.py on the FBX with the
 contract's retarget_map (--render rig/poses/ unless --no-render; mitten instead of fist when fingers.mode is
 fixed; --body chibi when the markers say chibi; with
@@ -72,8 +81,9 @@ smart never stops `all`: without the add-on or its AI files it is skipped (no ex
 that failed leaves the AI's fingers) or go on from slices alone when it wrote none. Run on its own, `smart`
 refuses (exit 1) when the probe finds no add-on or AI files.
 
-Repair ladder (deform, on unless --no-repair): when the only failing gate is deform.volume_loss_max and every
-joint over the limit is an elbow (LowerArm.*) or a knee (LowerLeg.*), each attempt opens rig/NAME_arp.blend,
+Repair ladder (deform, on unless --no-repair): when deform.volume_loss_max fails (with nothing but the cross-side
+and spike gates below) and every joint over the limit is an elbow (LowerArm.*) or a knee (LowerLeg.*), each
+attempt opens rig/NAME_arp.blend,
 snapshots the weights (brt_weights) and moves weight across that hinge (hinge_transfer, per side: below the
 joint the upper bones' weight to the lower bone, above it the lower bones' weight to the upper bone, amount 1.0, a
 narrow band at the crease left blended; the elbow masked off the torso), runs brt_arp op export and saves a copy
@@ -83,11 +93,19 @@ arm on a slant), scaled with the height. Next attempt: a hinge that only now fai
 self-intersection failed -> the next of AMOUNTS (0.8, then 0.6: a softer hand-over); anything else stops. deform.cross_side_weight failing (alone or with that hinge loss) adds a
 cross-side move to the attempt: the bones the report's skin.cross_side names give their weight past its band_m
 on the other side to their mirrored twins (brt_weights, share reach; --cross-side, --cross-band); still failing
-after it stops the ladder (rebind). The limits are never changed. A finer bind and a moved marker are not
+after it stops the ladder (rebind). deform.spike failing (alone or with those) adds smooth_patch round the
+vertices the report names in each sample over its limit (--spike-at; SPIKE_RADIUS x H over the edges,
+SPIKE_ROUNDS rounds of the one-ring mean faded out by the distance), after any hand-over; a spike moved elsewhere
+adds those vertices, the same ones again stop the ladder. An attempt that passes with an elbow or knee inside
+--repair-near that it did not repair goes on as the near ladder from it (near_tail: its smoothing and moves kept,
+MAX_ATTEMPTS in all), the pass with the larger worst margin taken on (result kept_repair). The limits are never
+changed. A finer bind and a moved marker are not
 automated: the failure message names them (reference/arp-pipeline.md).
 Near the limit (--repair-near M, default 0.05; 0 turns it off): when deform PASSED and an elbow's or knee's
 volume margin is under M (a loss past limit x (1 - M)), the ladder runs too (trigger near_limit; those hinges at
-amount 1.0, then the same rungs). The bind with the larger worst margin over the deform gates is kept: an attempt
+amount 1.0, then the same rungs; after an attempt that passes, the next of AMOUNTS on the same hinges while the
+worst margin improves on every earlier pass, up to MAX_ATTEMPTS; one failing a gate after a pass ends it). The
+bind with the larger worst margin over the deform gates is kept: an attempt
 that passed every gate (kept_repair, its files taken on as after a failed gate) or the original (kept_original);
 one that fails any gate never is, and the stage's exit stays 0 (an attempt's error too). A failed gate's ladder
 writes trigger failed. 0.05: the AI's noisy wrist moved one elbow's volume by about +-0.01 (margin +-0.03).
@@ -98,11 +116,13 @@ contract and deform (with the repair ladder) run N times, each in OUT/repeat/rN/
 each with its own rN/autorig.all.json. OUT/autorig.stability.json (gate/1) holds per gate read in those stages
 the value's min, median and max over the runs, pass when it passed in every run that read it, and margin the
 worst run's (a gate's own margin, else one read from a "<= L" / ">= L" or [lo, hi] limit; none when a run failed
-the gate without one); then the gate
+the gate without one); gate_margins {gate: [margin of r1, r2, ...]} (null where a run read none; stable's per run
+too, null for a run that did not exit 0); then the gate
 `stable`: every run exited 0 and every numeric margin of every run is at least --min-margin (default 0). The run
 whose worst margin is the median (the lower of the two middle ones for an even N; a run that stopped on an error
-counts as the worst) is kept: its rig/, export/, repair/ and logs/ are copied into OUT, the summary names those
-copies (repeat.chosen says which run), and secondary runs once, in OUT, on its rig. The exit code is the chosen
+counts as the worst) is kept: its rig/, export/, repair/ and logs/ are copied into OUT, the summary and the JSON
+reports in those copies name the copies (repeat.chosen says which run, repeat.moved from where), so nothing in OUT
+points into repeat/, and secondary runs once, in OUT, on its rig. The exit code is the chosen
 run's as one run gives it, and 2 when `stable` fails. No limit is changed.
 
 Blender runs headless except smart (the AI reads pictures of the 3D view; --python-exit-code 1 closes its window
@@ -113,10 +133,13 @@ Blender-side work of prep, arp and repair runs this file inside Blender (`-P aut
 Children run with PYTHONIOENCODING=utf-8. Prints one JSON summary (each step's exit code, seconds, log, report,
 failed gates; the repair attempts; the files to take on) and writes it to OUT/autorig.<stage>.json.
 When a deform gate rendered its poses (not --no-render), OUT/prereview.spec.json is written for codex-visual
-`prereview.py new --spec OUT/prereview.spec.json --out review/NAME` (stage S6; the summary's prereview_spec): the
-markers' pictures (markers_front, markers_side), then each pose of the result's deform report front (labelled
-with the pose) and side (<pose>_side), subject the result's FBX, require that deform report; paths relative to
-OUT. A run that rebuilt the rig without writing one removes an older one.
+`prereview.py new --spec OUT/prereview.spec.json --out review/NAME` (stage S6; the summary's prereview_spec), three
+sheets: markers (markers_front, markers_side; 2 columns, cell 640 x 768), poses (each pose of the result's
+deform report front, labelled with the pose, and side, <pose>_side; the cell the largest front or side picture,
+so each pose keeps the gate's figure scale) and hands (the fist's or mitten's close-up, <pose>_hand, at its own
+size); subject the result's FBX
+(secondary alone too: the kept repair's when nothing loose was chained), require that deform report; paths
+relative to OUT. A run that rewrote or removed a file an older spec lists, without writing a new one, removes it.
 Exit codes: 0 every gate passed (after a repair that passed, too), 2 a gate failed, 1 refused input or an error.
 """
 from __future__ import annotations
@@ -148,7 +171,9 @@ STOP_ON_GATE = {"check", "markers", "arp", "deform"}   # a later stage cannot us
 STOP_STEPS = {"parts_bind", "eyes_bind", "skirt_bind", "mitten_bind"}   # a failed bind leaves the FBX without the part: deform would gate the wrong file
 NO_FIST = "arms_up,deep_squat,torso_twist,leg_raise,elbow_120"
 DEFORM_POSES = ("arms_up", "deep_squat", "torso_twist", "fist", "leg_raise", "elbow_120")   # deform_gate.POSES
-SMART_KILL = 600 + 60 + 120       # arp_smart's --timeout, its watchdog's margin, then the window is killed
+SMART_TIMEOUT = 900       # arp_smart --timeout: the AI chain's seconds, from its lock on (nine finger runs under load)
+SMART_LOCK_WAIT = 900     # arp_smart --lock-wait: seconds it waits for another AI run on the same AI folder
+SMART_KILL = SMART_LOCK_WAIT + SMART_TIMEOUT + 60 + 120   # the wait, the chain, the watchdog's margin, then the window
 GATED = ("LowerArm", "LowerLeg", "Spine", "Chest", "UpperChest", "Hand", "Foot")   # deform_gate.GATED
 HINGE_OF = {"LowerArm": "elbow", "LowerLeg": "knee"}
 HINGE_BONES = {"elbow": ("UpperArm", "LowerArm"), "knee": ("UpperLeg", "LowerLeg")}
@@ -167,6 +192,12 @@ SKIRT_LEG_MAX = 0.85      # skirt_bind: the thighs' share at the hem (the rest s
 SKIRT_FEATHER = 0.03      # skirt_bind: x H under the band's top over which the new weights blend into the bind
 HAND_REACH = 1.0          # arp: x wrist -> hand_tip, how far over the skin a hand's bones may hold weight
 HAND_CORE = 0.2           # arp: x wrist -> hand_tip, skin this close to a hand bone is the hand's own
+OUTLIER = 0.3             # arp: a vertex whose weights lie farther than this (half the L1 distance) from its one-ring's mean ...
+OUTLIER_ROUNDS = 3        # ... takes that mean, over this many rounds (smooth_outliers)
+HEM_DROP = 0.02           # skirt_bind: x H under the hem, the hem's lowest rows joined to the skirt's skin over its edges
+SPIKE = "deform.spike"
+SPIKE_RADIUS = 0.04       # the spike rung: x H over the skin round each spike vertex, the patch smoothed
+SPIKE_ROUNDS = 10         # ... this many rounds of its one-ring mean
 MANUAL_RUNGS = ("by hand, one at a time, each gated again (autorig.py deform): a finer bind (autorig.py arp OUT "
                 "--resolution, brt_arp pipeline 'resolution' one step up), then the joint marker moved to the "
                 "crease (autorig.py markers OUT --adjust FILE, arp_markers.py --adjust); never a looser limit "
@@ -301,6 +332,8 @@ class Ctx:
         self.smart_rc = 0
         self.stopped = False      # a stage stopped the run (an error, a gate later stages need, a failed bind)
         self.error = None         # a refusal or a missing executable part-way: the run's exit is 1
+        self.moved = []           # (old, new) folders this run copied into OUT (all --repeat: the chosen run's)
+        self.spec_seen = spec_files(self.out) if not self.dry else {}   # the older spec's files as the run began
 
 
 def safe_name(stem: str) -> str:
@@ -448,9 +481,10 @@ def has_jaw(c: Ctx) -> bool:
     return bool(m.get("facial")) and "Jaw" in (k.get("retarget_map") or {})
 
 
-def take_on(c: Ctx) -> tuple:
-    """(blend, deform report) of the rig to take on: a passing (or kept) repair's copy, else rig/NAME_arp.blend. When the
-    deform stage ran in this run its repair decides; else the newest autorig.deform.json / autorig.all.json."""
+def kept_repair_block(c: Ctx) -> dict | None:
+    """The repair block whose bind is taken on (result passed or kept_repair, its files named), else None. When the
+    deform stage ran in this run its repair decides; else the newest autorig.deform.json / autorig.all.json (a
+    stage run alone, secondary after a repair)."""
     blocks = [c.repair] if c.deform_ran else [
         (read_json(p) or {}).get("repair") for p in sorted((c.out / f"autorig.{s}.json" for s in ("deform", "all")),
                                                           key=lambda p: p.stat().st_mtime if p.exists() else 0,
@@ -458,7 +492,16 @@ def take_on(c: Ctx) -> tuple:
     for r in blocks:
         files = (r or {}).get("files") or {}
         if (r or {}).get("result") in KEPT_REPAIR and files.get("blend"):
-            return Path(files["blend"]), Path(files.get("deform") or c.f["deform"])
+            return r
+    return None
+
+
+def take_on(c: Ctx) -> tuple:
+    """(blend, deform report) of the rig to take on: a passing (or kept) repair's copy (kept_repair_block), else
+    rig/NAME_arp.blend."""
+    files = (kept_repair_block(c) or {}).get("files") or {}
+    if files:
+        return Path(files["blend"]), Path(files.get("deform") or c.f["deform"])
     return c.f["arp_blend"], c.f["deform"]
 
 
@@ -492,6 +535,7 @@ def plan(c: Ctx, stage: str, a) -> list:
             f["eyes"].exists() or (c.dry and getattr(a, "eyes", None))) else []
         run = step("smart", blender_cmd(c, HERE / "arp_smart.py", "--mesh", c.name, "--out", f["smart"],
                                         "--save-blend", f["smart_blend"], "--fingers", a.fingers,
+                                        "--timeout", SMART_TIMEOUT, "--lock-wait", SMART_LOCK_WAIT,
                                         "--facial" if a.facial else "--no-facial", *eyes, blend=f["blend"], factory=False,
                                         background=False), f["smart"], logs / "smart.log", kind="inner",
                    after_probe=True, timeout=SMART_KILL)
@@ -531,6 +575,7 @@ def plan(c: Ctx, stage: str, a) -> list:
         if is_skirt(c, a):   # a long coat or skirt: its skin off the thighs' seam, before any deform gate
             steps.append(step("skirt_bind", blender_cmd(c, SELF, "_inside", "skirt", "--markers", f["markers"],
                                                         "--contract", f["contract"], "--fbx", f["fbx"],
+                                                        "--glb", f["glb"], "--check", f["mesh"],
                                                         "--save", f["arp_blend"], "--report", f["skirt_bind"],
                                                         blend=f["arp_blend"], factory=False),
                               f["skirt_bind"], logs / "skirt_bind.log", kind="inner"))
@@ -589,6 +634,7 @@ def repair_steps(c: Ctx, n: int, rung: dict, render: bool) -> tuple[list, dict]:
     fix = step(f"repair_a{n}", blender_cmd(c, SELF, "_inside", "repair", "--markers", c.f["markers"], "--contract",
                                            c.f["contract"], "--hinges", ",".join(rung["hinges"]), "--amount",
                                            rung["amount"], *cross_arg(rung.get("cross_side"), rung.get("cross_band")),
+                                           *(["--spike-at", ",".join(str(v) for v in rung["spike"])] if rung.get("spike") else []),
                                            "--fbx", files["fbx"], "--save", files["blend"],
                                            "--backup-dir", d, "--report", files["repair"],
                                            blend=c.f["arp_blend"], factory=False),
@@ -621,19 +667,38 @@ def classify(rep: dict, near: float = 0.0) -> dict:
         over[worst["joint"]] = worst.get("value")
     hinges = sorted({HINGE_OF[j.split(".")[0]] for j in over if j.split(".")[0] in HINGE_OF})
     volume_ok = "deform.volume_loss_max" not in failed or (bool(over) and all(j.split(".")[0] in HINGE_OF for j in over))
-    repairable = bool(failed) and set(failed) <= {"deform.volume_loss_max", CROSS} and volume_ok
+    repairable = bool(failed) and set(failed) <= {"deform.volume_loss_max", CROSS, SPIKE} and volume_ok
     cross = (rep.get("skin") or {}).get("cross_side") or {}
     cross_bones = {s: sorted((cross.get(s) or {}).get("bones") or {}) for s in ("L", "R")} if CROSS in failed else {}
     if CROSS in failed and not any(cross_bones.values()):
         repairable, cross_bones = False, {}       # a report that does not name the bones: nothing to move
+    spike = spike_vertices(rep) if SPIKE in failed else []
+    if SPIKE in failed and not spike:
+        repairable = False                        # a report that does not name the vertices: nothing to smooth
     return {"passed": bool(gates) and not failed, "failed_gates": failed, "over": over, "hinges": hinges,
             "cross_side": cross_bones, "cross_band": cross.get("band_m") if cross_bones else None,
-            "repairable": repairable}
+            "spike": spike, "repairable": repairable}
+
+
+def spike_vertices(rep: dict) -> list:
+    """The vertices a deform report names in every sample whose spike reading is over deform.spike's limit (each
+    sample's sharpest few, the ones under the limit beside them included): the spike rung smooths round them."""
+    lim = next((g.get("limit") for g in rep.get("gates") or [] if g.get("name") == SPIKE), None)
+    if not isinstance(lim, (int, float)) or isinstance(lim, bool):
+        return []
+    out = set()
+    for pose in (rep.get("poses") or {}).values():
+        for smp in pose.get("samples") or []:
+            sp = smp.get("spike") or {}
+            if isinstance(sp.get("value"), (int, float)) and sp["value"] > lim:
+                out.update(int(t[0]) for t in sp.get("top") or [] if t and isinstance(t[0], int))
+    return sorted(out)
 
 
 def _why(k: dict) -> str:
     return "; ".join((["weight across the midline on " + ", ".join(b for s in "LR" for b in k["cross_side"][s])]
-                      if k["cross_side"] else []) + (["volume loss at " + ", ".join(sorted(k["over"]))] if k["over"] else []))
+                      if k["cross_side"] else []) + (["volume loss at " + ", ".join(sorted(k["over"]))] if k["over"] else [])
+                     + ([f"a spike at {len(k['spike'])} vertices"] if k.get("spike") else []))
 
 
 def near_rung(base: dict, near: float) -> dict | None:
@@ -662,7 +727,8 @@ def next_rung(base: dict, attempts: list, near: float = 0.0) -> dict | None:
     """The next attempt ({hinges, amount, cross_side, why}) or None: passed, not a hinge-only volume loss or a
     cross-side weight, or exhausted. cross_side {L, R}: the other side's bones holding each side's skin (the
     deform report names them); their weight there moves to their mirrored twins, always in full. near > 0 and a
-    base that passed: the first rung is near_rung's; the attempts after it are read as on a failed gate."""
+    base that passed: the first rung is near_rung's; the attempts after it are read as on a failed gate, except
+    that a pass goes on to lighter_rung and an attempt failing after a pass ends the ladder."""
     if len(attempts) >= MAX_ATTEMPTS:
         return None
     if not attempts:
@@ -670,26 +736,52 @@ def next_rung(base: dict, attempts: list, near: float = 0.0) -> dict | None:
             return near_rung(base, near)
         k = classify(base)
         return {"hinges": k["hinges"], "amount": AMOUNTS[0], "cross_side": k["cross_side"],
-                "cross_band": k["cross_band"], "why": _why(k)} if k["repairable"] else None
+                "cross_band": k["cross_band"], "spike": k["spike"], "why": _why(k)} if k["repairable"] else None
     last = attempts[-1]
     k = classify(last.get("report") or {})
     if k["passed"]:
-        return None
+        return lighter_rung(attempts) if near else None
+    if near and any(classify(x.get("report") or {})["passed"] for x in attempts[:-1]):
+        return None   # a lighter hand-over after a pass failed a gate: the best pass stands
     if k["repairable"]:
         if k["cross_side"] and last.get("cross_side"):
             return None   # the move across the midline did not hold: rebind
         hinges = sorted(set(last["hinges"]) | set(k["hinges"]))
-        if hinges != sorted(last["hinges"]) or k["cross_side"]:
+        spike = sorted(set(last.get("spike") or []) | set(k["spike"]))
+        if hinges != sorted(last["hinges"]) or k["cross_side"] or spike != sorted(last.get("spike") or []):
             keep = bool(last.get("cross_side"))
             return {"hinges": hinges, "amount": last["amount"], "cross_side": last["cross_side"] if keep else k["cross_side"],
-                    "cross_band": last.get("cross_band") if keep else k["cross_band"], "why": "now also " + _why(k)}
-        return None   # the transfer did not hold this hinge: the manual rungs
+                    "cross_band": last.get("cross_band") if keep else k["cross_band"], "spike": spike,
+                    "why": "now also " + _why(k)}
+        return None   # the transfer or the smoothing did not hold: the manual rungs
     if k["failed_gates"] == ["deform.self_intersection_p95"] and last["hinges"] and last["amount"] in AMOUNTS:
         i = AMOUNTS.index(last["amount"])
         if i + 1 < len(AMOUNTS):
             return {"hinges": last["hinges"], "amount": AMOUNTS[i + 1], "cross_side": last.get("cross_side") or {},
-                    "cross_band": last.get("cross_band"), "why": "volume held, self-intersection rose: a softer hand-over"}
+                    "cross_band": last.get("cross_band"), "spike": last.get("spike") or [],
+                    "why": "volume held, self-intersection rose: a softer hand-over"}
     return None
+
+
+def lighter_rung(attempts: list) -> dict | None:
+    """The near ladder after a passing attempt: the next of AMOUNTS on the same hinges (and cross-side move) while
+    the worst margin improves, i.e. the last attempt passed and its worst margin is above every earlier pass's;
+    None when it did not, at the lightest amount, or at MAX_ATTEMPTS."""
+    if len(attempts) >= MAX_ATTEMPTS:
+        return None
+    last = attempts[-1]
+    w = worst_margin(last.get("report"))
+    before = [worst_margin(x.get("report")) for x in attempts[:-1] if classify(x.get("report") or {})["passed"]]
+    if w is None or any(b is not None and w <= b for b in before):
+        return None
+    if not last.get("hinges") or last.get("amount") not in AMOUNTS:
+        return None
+    i = AMOUNTS.index(last["amount"])
+    if i + 1 >= len(AMOUNTS):
+        return None
+    return {"hinges": last["hinges"], "amount": AMOUNTS[i + 1], "cross_side": last.get("cross_side") or {},
+            "cross_band": last.get("cross_band"), "spike": last.get("spike") or [],
+            "why": f"passed at {last['amount']} with worst margin {w}: a lighter hand-over while it improves"}
 
 
 HINGE_ENDS = {"elbow": ("shoulder", "wrist"), "knee": ("hip", "ankle")}
@@ -763,10 +855,11 @@ def hinge_bones(retarget_map: dict, hinge: str, side: str, deform: set) -> tuple
 def attempt_summary(n, rung, regions, steps_done, files, rep) -> dict:
     k = classify(rep or {})
     return {"attempt": n, "hinges": rung["hinges"], "amount": rung["amount"], "cross_side": rung.get("cross_side") or {},
-            "why": rung.get("why"), "regions": regions, "exit_code": max((s["exit_code"] for s in steps_done), default=1),
+            "spike": rung.get("spike") or [], "why": rung.get("why"), "regions": regions, "exit_code": max((s["exit_code"] for s in steps_done), default=1),
             "seconds": round(sum(s["seconds"] for s in steps_done), 1),
             "volume_loss_max": (rep or {}).get("volume_loss_max"),
             "self_intersection_p95": ((rep or {}).get("self_intersection") or {}).get("p95"),
+            "spike_value": ((rep or {}).get("spike") or {}).get("value"),
             "failed_gates": k["failed_gates"], "over_limit": k["over"], "passed": k["passed"],
             "fbx": str(files["fbx"]), "blend": str(files["blend"]), "deform": str(files["deform"])}
 
@@ -846,9 +939,11 @@ def done_entry(st, code, rep, sec) -> dict:
             **({"reason": reason} if isinstance(reason, str) else {})}
 
 
-def ladder(c: Ctx, a, base: dict, done: list, near: float = 0.0) -> dict:
+def ladder(c: Ctx, a, base: dict, done: list, near: float = 0.0, then_near: float = 0.0) -> dict:
     """The repair attempts after a failed deform gate, or (near > 0, a base that passed) after an elbow or knee
-    reading within the near band; returns the summary's `repair` block (`trigger` failed or near_limit)."""
+    reading within the near band; returns the summary's `repair` block (`trigger` failed or near_limit).
+    then_near > 0: an attempt that passed with an elbow or knee within that band goes on as the near ladder from
+    it (near_tail), within MAX_ATTEMPTS in all."""
     if near and classify(base)["passed"]:
         return near_ladder(c, a, base, done, near)
     out = {"trigger": "failed", "attempts": [], "result": "not_applicable"}
@@ -868,6 +963,9 @@ def ladder(c: Ctx, a, base: dict, done: list, near: float = 0.0) -> dict:
         if s["passed"]:
             out.update(result="passed", message=f"attempt {n} passed the deformation gates",
                        files={"fbx": s["fbx"], "blend": s["blend"], "deform": s["deform"]})
+            tail = near_rung(rep, then_near) if then_near else None
+            if tail and not set(tail["hinges"]) <= set(rung["hinges"]):   # a hinge this attempt did not repair
+                near_tail(c, a, out, attempts, markers, done, then_near)
             return out
     if attempts:
         out.update(result="exhausted", message="the weight transfer did not pass the deformation gates; go on " +
@@ -884,6 +982,9 @@ def run_attempt(c: Ctx, a, n: int, rung: dict, markers: dict, done: list) -> tup
     regions = {h: repair_regions(markers, h) for h in rung["hinges"]}
     if rung.get("cross_side"):
         regions["cross_side"] = {"band_m": rung.get("cross_band")}
+    if rung.get("spike"):
+        regions["spike"] = {"vertices": len(rung["spike"]),
+                            "radius_m": round(SPIKE_RADIUS * float(markers.get("height") or REF_H), 4)}
     steps, files = repair_steps(c, n, rung, not a.no_render)
     sdone, rep = [], None
     for st in steps:
@@ -896,9 +997,48 @@ def run_attempt(c: Ctx, a, n: int, rung: dict, markers: dict, done: list) -> tup
     return s, (rep if s["exit_code"] != 1 else {}) or {}
 
 
+def near_tail(c: Ctx, a, out: dict, attempts: list, markers: dict, done: list, near: float) -> None:
+    """After a failed gate's attempt that passed with an elbow or knee within the near band that it did not repair
+    (a spike rung's, a cross-side move's): the near ladder's rungs from it (its own hinges, spike smoothing and
+    cross-side move kept), up to MAX_ATTEMPTS in all; the pass with the larger worst margin, that attempt or a later
+    one, is taken on (result kept_repair, `kept`, its files), one failing a gate never. out["near_tail"] says what ran."""
+    first = attempts[-1]
+    w0 = worst_margin(first["report"])
+    tail = {"near": near, "from_attempt": len(attempts), "attempts": [], "worst_margin": {"pass": w0, "repair": None}}
+    best, seq = None, [first]
+    while len(attempts) < MAX_ATTEMPTS:
+        rung = (near_rung(first["report"], near) if len(seq) == 1 else lighter_rung(seq))
+        if rung is None:
+            break
+        rung = {**rung, "hinges": sorted(set(rung["hinges"]) | set(first.get("hinges") or [])),
+                "cross_side": first.get("cross_side") or {}, "cross_band": first.get("cross_band"),
+                "spike": first.get("spike") or []}
+        n = len(attempts) + 1
+        s, rep = run_attempt(c, a, n, rung, markers, done)
+        out["attempts"].append(s)
+        attempts.append({**rung, "report": rep})
+        seq.append(attempts[-1])
+        tail["attempts"].append(n)
+        if s["exit_code"] == 1 or not s["passed"]:
+            break
+        w = worst_margin(rep)
+        if w is not None and (best is None or w > best[0]):
+            best = (w, s)
+    if best is not None:
+        tail["worst_margin"]["repair"] = best[0]
+    s = best[1] if best is not None and (w0 is None or best[0] > w0) else next(
+        x for x in out["attempts"] if x["attempt"] == tail["from_attempt"])
+    out.update(result="kept_repair", kept=s["attempt"], files={"fbx": s["fbx"], "blend": s["blend"], "deform": s["deform"]},
+               message=f"attempt {tail['from_attempt']} passed the deformation gates; attempt {s['attempt']} has the "
+                       f"larger worst margin ({max(w0 if w0 is not None else -1e9, (best or (-1e9,))[0])}): its bind is "
+                       "taken on")
+    out["near_tail"] = tail
+
+
 def near_ladder(c: Ctx, a, base: dict, done: list, near: float) -> dict:
     """The ladder on a deform report that passed with an elbow or knee within the near band: the rungs as after a
-    failed gate (near_rung first), then the bind with the larger worst margin over the deform gates is kept, the
+    failed gate (near_rung first; after a pass the next lighter amount while the worst margin improves,
+    lighter_rung), then the bind with the larger worst margin over the deform gates is kept, the
     original or an attempt that passed every gate (one that fails any gate never is). The original passed, so
     whatever happens (an attempt's error too) the stage passes."""
     w0 = worst_margin(base)
@@ -1090,8 +1230,8 @@ def run_stages(c: Ctx, a, stages: list) -> None:
                     c.chains = len((rep or {}).get("chains") or []) if code != 1 else None
                 repair = None
                 if s == "deform" and code == 2 and not a.no_repair and rep:
-                    repair = ladder(c, a, rep, c.done)
-                    code = 0 if repair["result"] == "passed" else 1 if repair["result"] == "error" else 2
+                    repair = ladder(c, a, rep, c.done, then_near=a.repair_near)
+                    code = 0 if repair["result"] in KEPT_REPAIR else 1 if repair["result"] == "error" else 2
                 elif s == "deform" and code == 0 and not a.no_repair and rep and near_rung(rep, a.repair_near):
                     repair = ladder(c, a, rep, c.done, a.repair_near)     # it passed: the stage's exit stays 0
                 if s == "deform":
@@ -1140,7 +1280,8 @@ def finish(c: Ctx, a, stages: list, out: dict) -> int:
     if c.repair is not None:
         out["repair"] = c.repair
     files = {"blend": c.f["arp_blend"], "fbx": c.f["fbx"], "contract": c.f["contract"], "deform": c.f["deform"]}
-    files.update((c.repair or {}).get("files") or {})
+    if c.deform_ran or not set(stages) & REBIND:      # secondary alone, too: the bind it took on
+        files.update((kept_repair_block(c) or {}).get("files") or {})
     if c.chains is not None:
         out["secondary"] = secondary_summary(c)
         files["secondary"] = c.f["sec_json"]
@@ -1151,11 +1292,11 @@ def finish(c: Ctx, a, stages: list, out: dict) -> int:
     spec = None
     if not a.no_render and (c.deform_ran or c.chains is not None):     # a deform gate read (and rendered) this run
         spec = prereview_spec(c.out, out["result"].get("deform"), c.f["markers"],
-                              out["result"].get("fbx") or out["result"].get("blend"), c.name)
+                              out["result"].get("fbx") or out["result"].get("blend"), c.name, c.moved)
     if spec:
         out["prereview_spec"] = str(spec)
-    elif set(stages) & RIG_STAGES and (c.out / PREREVIEW_SPEC).exists():
-        (c.out / PREREVIEW_SPEC).unlink()      # it shows a rig this run replaced, or poses it did not render
+    elif (c.out / PREREVIEW_SPEC).exists() and spec_files(c.out) != c.spec_seen:
+        (c.out / PREREVIEW_SPEC).unlink()      # this run rewrote (or removed) a file it lists: it shows an older rig
     hint = (read_json(c.f["mesh"]) or {}).get("skirt_hint") if "check" in stages else None
     if hint:
         out["skirt_hint"] = hint
@@ -1164,7 +1305,10 @@ def finish(c: Ctx, a, stages: list, out: dict) -> int:
 
 
 PREREVIEW_SPEC = "prereview.spec.json"
-RIG_STAGES = {"prep", "markers", "arp", "contract", "deform", "secondary"}   # an older spec no longer shows their rig
+REBIND = {"prep", "smart", "markers", "arp", "contract"}   # a run of these replaced the bind an older repair started from
+MARKER_SHEET = {"name": "markers", "cols": 2, "cell": [640, 768]}
+POSE_COLS = 4
+POSE_CELL = [512, 512]    # the poses sheet's cell when no picture's size reads; else the largest picture's
 
 
 def _rel(path, base: Path) -> str:
@@ -1175,29 +1319,85 @@ def _rel(path, base: Path) -> str:
         return Path(os.path.abspath(path)).as_posix()
 
 
-def prereview_spec(out: Path, deform, markers, subject, name: str):
-    """OUT/prereview.spec.json for codex-visual prereview.py S6 (a contact_sheet items spec plus stage, subject,
-    require; paths relative to OUT): markers_front and markers_side from the markers report's previews, then each
-    pose of the deform report's renders, front (labelled with the pose) and side (<pose>_side). Only files that
-    are there; None and nothing written without the deform report or any pose render."""
+def spec_files(out: Path) -> dict:
+    """{path: (mtime_ns, size) or None} for every file OUT/prereview.spec.json lists (each sheet's images, the
+    subject, require): compared at the end of a run, a change says the run rewrote (or removed) one."""
+    sp = read_json(out / PREREVIEW_SPEC)
+    if not isinstance(sp, dict):
+        return {}
+    sheets = sp.get("sheets") if isinstance(sp.get("sheets"), list) else [sp]
+    names = [i.get("image") for sh in sheets if isinstance(sh, dict) for i in sh.get("items") or []
+             if isinstance(i, dict)] + list(sp.get("require") or []) + [sp.get("subject")]
+    seen = {}
+    for n in names:
+        if isinstance(n, str) and n:
+            p = out / n
+            try:
+                st = p.stat()
+                seen[n] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                seen[n] = None
+    return seen
+
+
+def moved_path(p: str, moved) -> str:
+    """p under a folder this run copied into OUT (moved: [(old, new)]) read from its copy, when the copy is there."""
+    for old, new in moved or ():
+        q = _repath(p, old, new)
+        if q != p and Path(q).exists():
+            return q
+    return p
+
+
+def png_size(path) -> tuple | None:
+    """(width, height) of a PNG from its header, None for anything else."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(24)
+    except OSError:
+        return None
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def prereview_spec(out: Path, deform, markers, subject, name: str, moved=()):
+    """OUT/prereview.spec.json for codex-visual prereview.py S6, up to three sheets (stage, subject, require,
+    title; every path relative to OUT): `markers` (MARKER_SHEET: markers_front, markers_side from the markers
+    report's previews, large enough to read a stray marker), `poses`: each pose of the deform report's renders,
+    front (labelled with the pose) and side (<pose>_side), and `hands`: each hand close-up (renders[pose].hand,
+    the fist or mitten pose: <pose>_hand) at its own size, so the fingers stay readable. The poses cell is the
+    largest front or side picture (POSE_CELL when none reads): contact_sheet only shrinks a picture larger than
+    its cell, so every pose keeps the deform gate's one figure scale. A picture under a folder this run copied
+    into OUT (all --repeat) is read from its copy. Only files that are there; None and nothing written without
+    the deform report or any pose render."""
     rep = read_json(deform) if deform else None
     if not rep or not subject or not Path(subject).exists():
         return None
-    items = []
+    there = lambda p: moved_path(p, moved) if isinstance(p, str) else None
+    marks = []
     for view, pic in ((read_json(markers) or {}).get("previews") or {}).items():
-        if view in ("front", "side") and isinstance(pic, str) and Path(pic).is_file():
-            items.append({"image": _rel(pic, out), "label": f"markers_{view}"})
-    poses = 0
+        pic = there(pic)
+        if view in ("front", "side") and pic and Path(pic).is_file():
+            marks.append({"image": _rel(pic, out), "label": f"markers_{view}"})
+    poses, hands, sizes, hand_sizes = [], [], [], []
     for pose, pics in (rep.get("renders") or {}).items():
-        for view in ("front", "side"):
-            pic = (pics or {}).get(view) if isinstance(pics, dict) else None
-            if isinstance(pic, str) and Path(pic).is_file():
-                items.append({"image": _rel(pic, out), "label": pose if view == "front" else f"{pose}_side"})
-                poses += 1
+        if not isinstance(pics, dict):
+            continue
+        for view, into, label in (("front", poses, pose), ("side", poses, f"{pose}_side"), ("hand", hands, f"{pose}_hand")):
+            pic = there(pics.get(view))
+            if pic and Path(pic).is_file():
+                into.append({"image": _rel(pic, out), "label": label})
+                (hand_sizes if view == "hand" else sizes).append(png_size(pic))
     if not poses:
         return None
-    spec = {"title": f"{name} S6: markers, then each pose front and side", "cols": 4, "cell": [288, 448],
-            "items": items, "stage": "S6", "subject": _rel(subject, out), "require": [_rel(deform, out)]}
+    big = lambda xs: [max(w for w, _ in xs), max(h for _, h in xs)] if xs else list(POSE_CELL)
+    cell, hand_cell = big([x for x in sizes if x]), big([x for x in hand_sizes if x])
+    sheets = ([dict(MARKER_SHEET, items=marks)] if marks else []) + \
+        [{"name": "poses", "cols": POSE_COLS, "cell": cell, "items": poses}] + \
+        ([{"name": "hands", "cols": min(2, len(hands)), "cell": hand_cell, "items": hands}] if hands else [])
+    spec = {"title": f"{name} S6: the markers, each pose front and side, the hands", "stage": "S6",
+            "subject": _rel(there(str(subject)), out), "require": [_rel(there(str(deform)), out)], "sheets": sheets}
     path = out / PREREVIEW_SPEC
     path.write_text(json.dumps(spec, indent=1), encoding="utf-8")
     return path
@@ -1250,6 +1450,8 @@ def run_gates(done: list, repair: dict | None = None) -> dict:
     out = {}
     res = (repair or {}).get("result")
     kept = {"kept_original": None, "kept_repair": f"deform_a{(repair or {}).get('kept')}"}
+    if res == "passed" and (repair or {}).get("kept"):
+        kept["passed"] = f"deform_a{repair['kept']}"
     for st in done:
         name = str(st.get("name"))
         if name.startswith("repair_") or (res in kept and name.startswith("deform_a") and name != kept[res]):
@@ -1264,10 +1466,12 @@ def run_gates(done: list, repair: dict | None = None) -> dict:
 def stability(runs: list, min_margin: float) -> dict:
     """gate/1 over N runs ({run, dir, exit_code, gates}): per gate the value's min, median and max, pass when it
     passed in every run that read it, margin the worst; `stable` when every run exited 0 and every numeric margin
-    of every run is at least min_margin. Also each run's worst margin and which run is kept (chosen_run)."""
+    of every run is at least min_margin. Also each run's worst margin, which run is kept (chosen_run) and
+    gate_margins: per gate (stable too) the margin of each run in run order, null where a run read none (a gate it
+    did not read, or failed without a margin; stable's null: a run that did not exit 0), for a median and a spread."""
     import statistics
     names = list(dict.fromkeys(n for r in runs for n in r["gates"]))
-    gates = []
+    gates, per_run = [], {}
     for n in names:
         got = [r["gates"][n] for r in runs if n in r["gates"]]
         vals = [g.get("value") for g in got if isinstance(g.get("value"), (int, float))
@@ -1280,9 +1484,12 @@ def stability(runs: list, min_margin: float) -> dict:
         if margins and (not blind or min(margins) <= 0):   # a run failed it with no margin: its worst is not known
             gate["margin"] = min(margins)
         gates.append(gate)
+        per_run[n] = [gate_margin_of(r["gates"][n]) if n in r["gates"] else None for r in runs]
     for r in runs:
         ms = [m for m in (gate_margin_of(g) for g in r["gates"].values()) if m is not None]
         r["worst_margin"] = min(ms) if ms else None
+    per_run["stable"] = [gate_margin(r["worst_margin"], min_margin, ">=") if r["exit_code"] == 0 else None
+                         for r in runs]
     worst = [r["worst_margin"] for r in runs if r["worst_margin"] is not None]
     w = min(worst) if worst else None
     ok_runs = sum(1 for r in runs if r["exit_code"] == 0)
@@ -1300,7 +1507,8 @@ def stability(runs: list, min_margin: float) -> dict:
             "chosen_run": chosen["run"],
             "runs": [{k: r[k] for k in ("run", "dir", "exit_code", "worst_margin")} |
                      {"failed_gates": [n for n, g in r["gates"].items() if g.get("pass") is not True]} for r in runs],
-            "gates": gates, "pass": all(g["pass"] for g in gates)}
+            "gates": gates, "gate_margins": {n: m for n, m in per_run.items() if any(x is not None for x in m)},
+            "pass": all(g["pass"] for g in gates)}
 
 
 def _repath(obj, old: str, new: str):
@@ -1314,13 +1522,29 @@ def _repath(obj, old: str, new: str):
     return obj
 
 
+COPIED = ("rig", "export", "repair", "logs")    # all --repeat: the chosen run's folders copied into OUT
+
+
+def repath_copies(folder: Path, old: str, new: str) -> None:
+    """Every JSON report under a folder copied from a repeat run names its pictures and files where the copy is
+    (the paths under `old` moved under `new`), so OUT reads on after repeat/ is removed."""
+    for p in folder.rglob("*.json"):
+        doc = read_json(p)
+        if doc is None:
+            continue
+        moved = _repath(doc, old, new)
+        if moved != doc:
+            p.write_text(json.dumps(moved, indent=1), encoding="utf-8")
+
+
 def run_repeat(c: Ctx, a, out: dict, osname=None, env=None) -> int:
     """all --repeat N: prep and check once in OUT; smart, markers, arp, contract and deform (the repair ladder
     with it) N times, each in its own OUT/repeat/rN/ holding a copy of the prepped mesh (its own summary
     rN/autorig.all.json); OUT/autorig.stability.json over the N runs. The run whose worst margin is the median
     (the lower of the two middle ones for an even N; a run that errored counts as the worst) is copied into OUT
-    (rig/, export/, repair/, logs/) and the summary names those copies; secondary then runs once, in OUT, on its
-    rig. Exit: as one run would give for the chosen run, and 2 when the stable gate fails."""
+    (rig/, export/, repair/, logs/), the JSON reports in the copies and the summary name those copies (repeat.moved
+    says from where), so the prereview spec and every report read on once repeat/ is removed; secondary then runs
+    once, in OUT, on its rig. Exit: as one run would give for the chosen run, and 2 when the stable gate fails."""
     pre = ["prep", "check"]
     run_stages(c, a, pre)
     if c.stopped:
@@ -1344,9 +1568,11 @@ def run_repeat(c: Ctx, a, out: dict, osname=None, env=None) -> int:
     old, new = str(ch.out), str(c.out)
     if (c.out / "repair").exists():
         shutil.rmtree(c.out / "repair")      # an older run's attempts must not stand beside the chosen run's
-    for sub in ("rig", "export", "repair", "logs"):
+    for sub in COPIED:
         if (ch.out / sub).is_dir():
             shutil.copytree(ch.out / sub, c.out / sub, dirs_exist_ok=True)
+            repath_copies(c.out / sub, old, new)
+    c.moved = [(old, new)]
     c.done += _repath(ch.done, old, new)
     c.rc = c.rc if c.rc == 1 else max(c.rc, ch.rc)
     c.smart_rc, c.smart, c.smart_why = ch.smart_rc, ch.smart, ch.smart_why
@@ -1361,7 +1587,9 @@ def run_repeat(c: Ctx, a, out: dict, osname=None, env=None) -> int:
     if rc == 0 and not stable["pass"]:
         rc = 2
     out["repeat"] = {"n": a.repeat, "min_margin": a.min_margin, "chosen": stab["chosen_run"],
-                     "chosen_dir": old, "stability": str(stab_path), "stable": stable["pass"],
+                     "chosen_dir": old, "moved": {"from": old, "to": new, "folders": [s_ for s_ in COPIED
+                                                                                    if (ch.out / s_).is_dir()]},
+                     "stability": str(stab_path), "stable": stable["pass"],
                      "runs": stab["runs"]}
     out.update({"exit_code": rc, "ok": rc == 0})
     return _emit(c, a, out, rc)
@@ -1411,7 +1639,7 @@ def inside(argv: list) -> None:
     p = argparse.ArgumentParser(prog="autorig.py _inside")
     p.add_argument("what", choices=("prep", "arp", "repair", "skirt", "mitten"))
     for k in ("glb", "name", "save", "report", "mesh", "markers", "fbx", "contract", "hinges", "backup_dir",
-              "cross_side"):
+              "cross_side", "check", "spike_at"):
         p.add_argument("--" + k.replace("_", "-"))
     p.add_argument("--height", type=float); p.add_argument("--amount", type=float)
     p.add_argument("--cross-band", type=float); p.add_argument("--resolution", type=int)
@@ -1452,8 +1680,11 @@ def _in_arp(a):
     r = brt_arp.run({"op": "pipeline", "mesh": a.mesh, "markers": a.markers, "fbx": a.fbx, "report_path": a.report,
                      **({"resolution": a.resolution} if a.resolution else {})})
     if report_passed(r):
-        r["hand_reach"] = _in_hand_reach(bpy, bpy.data.objects.get(a.mesh), a.markers)
-        if r["hand_reach"].get("vertices"):        # the bind changed: the FBX again, with the pipeline's settings
+        mesh = bpy.data.objects.get(a.mesh)
+        rig = next((m.object for m in (mesh.modifiers if mesh else []) if m.type == 'ARMATURE' and m.object), None)
+        r["weight_smooth"] = _in_smooth(mesh, rig) if rig is not None else {"error": "the mesh is not bound"}
+        r["hand_reach"] = _in_hand_reach(bpy, mesh, a.markers)
+        if r["hand_reach"].get("vertices") or r["weight_smooth"].get("vertices"):   # the bind changed: the FBX again
             x = brt_arp.run({"op": "export", "armature": r["hand_reach"]["armature"], "fbx": a.fbx})
             r["gates"].append({"name": "arp.hand_reach_export", "value": bool(report_passed(x)), "limit": True,
                                "pass": bool(report_passed(x)), "reexport": True})
@@ -1532,6 +1763,24 @@ def _in_repair(a):
                 g.remove([int(i) for i in idx])
                 for i in idx[W[idx, k] > 1e-6]:
                     g.add([int(i)], float(W[i, k]), 'REPLACE')
+    if a.spike_at:        # the spike rung: the skin round the spike vertices smoothed, after any hand-over
+        import numpy as np
+        groups = [g for g in mesh.vertex_groups if g.name in deform]
+        gi = {g.index: k for k, g in enumerate(groups)}
+        V = np.array([tuple(mesh.matrix_world @ v.co) for v in mesh.data.vertices], dtype=float)
+        W = np.zeros((len(V), len(groups)))
+        for v in mesh.data.vertices:
+            for ge in v.groups:
+                if ge.group in gi:
+                    W[v.index, gi[ge.group]] = ge.weight
+        E = np.array([tuple(e.vertices) for e in mesh.data.edges], dtype=np.int64).reshape(-1, 2)
+        np.savez_compressed(Path(a.backup_dir) / "spike.npz", W=W, names=np.array([g.name for g in groups]))
+        W2, info = smooth_patch(V, E, W, [int(v) for v in a.spike_at.split(",") if v.strip()],
+                                SPIKE_RADIUS * float(markers.get("height") or REF_H))
+        write_rows(groups, W, W2)
+        log["spike"] = info
+        if not info["vertices"]:
+            return {"ok": False, "error": "spike: no named vertex lies on the bound mesh", **log}, 1
     Path(a.fbx).parent.mkdir(parents=True, exist_ok=True)
     x = brt_arp.run({"op": "export", "armature": rig.name, "fbx": a.fbx})
     passed = bool(report_passed(x))
@@ -1615,6 +1864,218 @@ def hand_reach(V, edges, W, cols, segments, reach: float, core: float, tol: floa
     return W, info
 
 
+def skin_graph(V, edges, tol: float = 1e-6) -> tuple:
+    """(ids, n, e) for a mesh (numpy): per vertex a welded id (split copies at one position, within tol x the
+    mesh's size, share it), the number of ids and the unique edges between two ids."""
+    import numpy as np
+    V = np.asarray(V, dtype=float)
+    scale = float(np.ptp(V, axis=0).max()) if len(V) else 1.0
+    _, ids = np.unique(np.round(V / (tol * (scale or 1.0))), axis=0, return_inverse=True)
+    ids = ids.reshape(-1)
+    n = int(ids.max()) + 1 if len(ids) else 0
+    e = ids[np.asarray(edges, dtype=np.int64).reshape(-1, 2)]
+    e = np.unique(np.sort(e[e[:, 0] != e[:, 1]], axis=1), axis=0) if len(e) else e
+    return ids, n, e
+
+
+def welded_rows(W, ids, n):
+    """W per welded id: the mean of its copies' rows (numpy)."""
+    import numpy as np
+    G = np.zeros((n, W.shape[1]))
+    np.add.at(G, ids, W)
+    cnt = np.bincount(ids, minlength=n).astype(float)
+    return G / np.maximum(cnt, 1.0)[:, None]
+
+
+def cap_rows(R, most: int = 4):
+    """Rows kept to their `most` largest weights, each summing to 1 (a row of zeros stays zero)."""
+    import numpy as np
+    R = np.array(R, dtype=float)
+    if R.shape[1] > most:
+        np.put_along_axis(R, np.argsort(-R, axis=1)[:, most:], 0.0, axis=1)
+    s = R.sum(axis=1, keepdims=True)
+    return np.divide(R, s, out=np.zeros_like(R), where=s > 1e-12)
+
+
+def smooth_outliers(V, edges, W, limit: float = OUTLIER, rounds: int = OUTLIER_ROUNDS, tol: float = 1e-6):
+    """The bind's sawtooth smoothed (numpy, no Blender): over the mesh edges (V welded at seams) a vertex whose weights
+    differ from its one-ring's mean by more than `limit` (half their L1 distance: the share of the vertex's weight
+    that would have to move to other bones, a torso-to-arm step split over three arm bones counted whole) takes that
+    mean, every such vertex at once,
+    for up to `rounds` rounds; each row it changed keeps its 4 largest weights, summing to 1. A bind that
+    interleaves the torso's and the arm's weights from one vertex to the next (an armpit) tears the skin into
+    shards in a pose: one ring pulled one way, its neighbours the other. A smooth bind, a joint's own gradient
+    included, is left as it is. Returns (W, {vertices, welded, rounds, limit, deviation_before, deviation_after})."""
+    import numpy as np
+    W = np.array(W, dtype=float)
+    info = {"vertices": 0, "welded": 0, "rounds": 0, "limit": limit, "deviation_before": 0.0, "deviation_after": 0.0}
+    if not len(W) or not len(edges):
+        return W, info
+    ids, n, e = skin_graph(V, edges, tol)
+    G = welded_rows(W, ids, n)
+    cnt = np.zeros(n)
+    np.add.at(cnt, e[:, 0], 1.0)
+    np.add.at(cnt, e[:, 1], 1.0)
+
+    def deviation(G):     # half the L1 distance: the share of the row's weight that sits on other bones than the mean's
+        acc = np.zeros_like(G)
+        np.add.at(acc, e[:, 0], G[e[:, 1]])
+        np.add.at(acc, e[:, 1], G[e[:, 0]])
+        M = acc / np.maximum(cnt, 1.0)[:, None]
+        return np.where(cnt > 0, 0.5 * np.abs(G - M).sum(axis=1), 0.0), M
+    moved = np.zeros(n, bool)
+    dev, M = deviation(G)
+    info["deviation_before"] = round(float(dev.max()), 4)
+    for r in range(rounds):
+        out = dev > limit
+        if not out.any():
+            break
+        G[out] = M[out]
+        moved |= out
+        info["rounds"] = r + 1
+        dev, M = deviation(G)
+    info["deviation_after"] = round(float(dev.max()), 4)
+    if moved.any():
+        G[moved] = cap_rows(G[moved])
+        rows = moved[ids]
+        W[rows] = G[ids[rows]]
+        info.update(vertices=int(rows.sum()), welded=int(moved.sum()))
+    return W, info
+
+
+def geodesic(n, e, pos, seeds, reach: float, allowed=None):
+    """Over the welded edges e (positions pos), each id's distance from the nearest seed id and that seed (-1 none),
+    walking only through `allowed` ids (all without), up to `reach`."""
+    import heapq
+    import numpy as np
+    both = np.concatenate([e, e[:, ::-1]]) if len(e) else np.zeros((0, 2), np.int64)
+    both = both[np.argsort(both[:, 0], kind="stable")]
+    length = np.linalg.norm(pos[both[:, 0]] - pos[both[:, 1]], axis=1).tolist()
+    start = np.searchsorted(both[:, 0], np.arange(n + 1)).tolist()
+    nbr = both[:, 1].tolist()
+    ok = [True] * n if allowed is None else np.asarray(allowed, bool).tolist()
+    dist, owner = [float("inf")] * n, [-1] * n
+    heap = []
+    for k in np.asarray(seeds, np.int64).tolist():
+        dist[k], owner[k] = 0.0, k
+        heap.append((0.0, k))
+    heapq.heapify(heap)
+    while heap:
+        d0, k = heapq.heappop(heap)
+        if d0 > dist[k]:
+            continue
+        for j in range(start[k], start[k + 1]):
+            m = nbr[j]
+            nd = d0 + length[j]
+            if ok[m] and nd < dist[m] and nd < reach:
+                dist[m], owner[m] = nd, owner[k]
+                heapq.heappush(heap, (nd, m))
+    return np.array(dist), np.array(owner)
+
+
+def smooth_patch(V, edges, W, centres, radius: float, rounds: int = SPIKE_ROUNDS, tol: float = 1e-6):
+    """The spike rung's weights (numpy, no Blender): round each centre vertex (the deform report's spike vertices) the
+    skin within `radius` over the mesh edges takes its one-ring's mean `rounds` times, the step faded out by a
+    smoothstep of the distance (full at the centre, none at the radius); rows keep their 4 largest weights, summing to
+    1. Skin past the radius is never changed. Returns (W, {vertices, centres, radius_m})."""
+    import numpy as np
+    W = np.array(W, dtype=float)
+    info = {"vertices": 0, "centres": 0, "radius_m": round(float(radius), 4)}
+    ids, n, e = skin_graph(V, edges, tol)
+    seeds = np.unique(ids[[int(c) for c in centres if 0 <= int(c) < len(V)]])
+    if not len(seeds) or not len(e) or radius <= 0:
+        return W, info
+    pos = np.zeros((n, 3))
+    pos[ids] = np.asarray(V, dtype=float)
+    dist, _ = geodesic(n, e, pos, seeds, radius)
+    patch = np.isfinite(dist)
+    t = np.clip(dist[patch] / radius, 0.0, 1.0)
+    f = 1.0 - t * t * (3 - 2 * t)
+    G = welded_rows(W, ids, n)
+    cnt = np.zeros(n)
+    np.add.at(cnt, e[:, 0], 1.0)
+    np.add.at(cnt, e[:, 1], 1.0)
+    for _ in range(rounds):
+        acc = np.zeros_like(G)
+        np.add.at(acc, e[:, 0], G[e[:, 1]])
+        np.add.at(acc, e[:, 1], G[e[:, 0]])
+        M = acc / np.maximum(cnt, 1.0)[:, None]
+        G[patch] = (1 - f)[:, None] * G[patch] + f[:, None] * M[patch]
+    G[patch] = cap_rows(G[patch])
+    rows = patch[ids]
+    W[rows] = G[ids[rows]]
+    info.update(vertices=int(rows.sum()), centres=int(len(seeds)))
+    return W, info
+
+
+def hem_ring(V, edges, region, sk: dict, drop: float = HEM_DROP, tol: float = 1e-6):
+    """skirt_bind (numpy): the hem's lowest rows the skirt's region leaves out, joined to it. arp_markers.skirt_region
+    keeps the body's box under the hem, the legs' there, so a hem that dips lower at the back (a coat's, a cape's
+    centre back) keeps a ring on the bind beside rows the skirt_bind moved: in a squat that ring and the region pull
+    apart in a long spike. Taken: skin within `drop` x H under hem_z, off the legs (skirt_region's own test without
+    the box), joined to the region over the mesh edges through such skin. Returns the rows to add (bool)."""
+    import numpy as np
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import arp_markers
+    V = np.asarray(V, dtype=float)
+    region = np.asarray(region, bool)
+    hem, H = float(sk["hem_z"]), float(sk["height"])
+    cand = arp_markers.skirt_region(V, {**sk, "torso": []}) & ~region & (V[:, 2] < hem) & (V[:, 2] >= hem - drop * H)
+    if not cand.any() or not len(edges):
+        return np.zeros(len(V), bool)
+    ids, n, e = skin_graph(V, edges, tol)
+    inr, can = np.zeros(n, bool), np.zeros(n, bool)
+    inr[ids[region]] = True
+    can[ids[cand]] = True
+    can &= ~inr
+    got = np.zeros(n, bool)
+    reach = inr.copy()
+    while True:
+        a, b = e[:, 0], e[:, 1]
+        new = np.zeros(n, bool)
+        new[b[reach[a] & can[b] & ~got[b]]] = True
+        new[a[reach[b] & can[a] & ~got[a]]] = True
+        if not new.any():
+            break
+        got |= new
+        reach = new
+    return got[ids] & cand
+
+
+def write_rows(groups, W0, W, rows=None) -> int:
+    """Vertex groups (in W's column order) rewritten where W differs from W0 (or on `rows`); returns how many rows."""
+    import numpy as np
+    if rows is None:
+        rows = np.nonzero(np.abs(W - W0).max(axis=1) > 1e-9)[0] if len(W) else np.zeros(0, int)
+    for k, g in enumerate(groups):
+        idx = rows[(W0[rows, k] > 0) | (W[rows, k] > 0)]
+        if not len(idx):
+            continue
+        g.remove([int(i) for i in idx])
+        for i in idx[W[idx, k] > 1e-6]:
+            g.add([int(i)], float(W[i, k]), 'REPLACE')
+    return int(len(rows))
+
+
+def _in_smooth(mesh, rig) -> dict:
+    """smooth_outliers on the bound mesh's deform groups, in place."""
+    import numpy as np
+    deform = {b.name for b in rig.data.bones if b.use_deform}
+    groups = [g for g in mesh.vertex_groups if g.name in deform]
+    gi = {g.index: k for k, g in enumerate(groups)}
+    V = np.array([tuple(mesh.matrix_world @ v.co) for v in mesh.data.vertices], dtype=float)
+    W = np.zeros((len(V), len(groups)))
+    for v in mesh.data.vertices:
+        for ge in v.groups:
+            if ge.group in gi:
+                W[v.index, gi[ge.group]] = ge.weight
+    E = np.array([tuple(e.vertices) for e in mesh.data.edges], dtype=np.int64).reshape(-1, 2)
+    W2, info = smooth_outliers(V, E, W)
+    write_rows(groups, W, W2)
+    return info
+
+
 def _in_hand_reach(bpy, mesh, markers_path) -> dict:
     """hand_reach on the bound mesh, per side: Auto-Rig Pro's hand.l / hand.r and every deform bone under it,
     the reach HAND_REACH x the markers' wrist -> hand_tip. Changes the vertex groups in place."""
@@ -1662,14 +2123,23 @@ def _in_hand_reach(bpy, mesh, markers_path) -> dict:
     return out
 
 
-def skirt_weights(V, W, cols: dict, sk: dict, region, limbs=()) -> np.ndarray:
+def skirt_weights(V, W, cols: dict, sk: dict, region, limbs=(), cape: bool = False, info=None) -> np.ndarray:
     """skirt_bind's weights (numpy, no Blender): rows of W (vertices x groups) inside `region` become both thighs
     (cols {"Hips", "UpperLeg.L", "UpperLeg.R"}: column indices) and the row's own body share, the thighs' share
     alpha rising by a smoothstep from 0 at the band's top to SKIRT_LEG_MAX at the hem, split left/right by a
     smoothstep over twice the hip half-width around the midline. The body share keeps the bind's mix of the
     bones off the limbs (`limbs`: every leg and arm column, the thighs included), Hips where the bind gave the
     row only limb bones: a drape the bind hung from the shoulders keeps them, so turning the chest does not shear it
-    against skin re-pinned to Hips. Blended into the old row over SKIRT_FEATHER x H under the top. At most 4
+    against skin re-pinned to Hips. `cape` (cape_reading: hanging only behind the legs): alpha is scaled by
+    1 - cape_rows x (the row's body share off Hips), so the cape's own rows (behind the legs' centres, hung by the
+    bind from the spine or the shoulders) keep the body share alone and a thigh raised forward does not wrap the
+    cape round the leg (a share on Hips instead would shear it against the skin beside it); its swing is the
+    chains'. Rows in front of the legs' centres (cape_rows 0) are no cape: they keep the bind's own row, blended in
+    by cape_rows, as the trousers and the leg skin beside them do (the skirt's thigh share there would leave a seam
+    against them that a squat pulls into a spike at the front of the hips). The seat's skin the bind hung on Hips
+    keeps the thighs' share as on a skirt. `info` (a dict) gets
+    cape_rows / cape_rows_full: the rows that lost over half / all of the thighs' share.
+    Blended into the old row over SKIRT_FEATHER x H under the top. At most 4
     weights per row (the smallest dropped), each row summing to 1."""
     import numpy as np
     W = np.array(W, dtype=float)
@@ -1689,9 +2159,19 @@ def skirt_weights(V, W, cols: dict, sk: dict, region, limbs=()) -> np.ndarray:
     b = body.sum(axis=1, keepdims=True)
     body = np.divide(body, b, out=np.zeros_like(body), where=b > 1e-6)
     body[b[:, 0] <= 1e-6, cols["Hips"]] = 1.0      # a row the bind gave only to limbs: Hips
+    keep = None
+    if cape:      # the cape's own rows: behind the legs and hung by the bind from above the hips
+        behind = cape_rows(V[idx], sk)
+        cut = behind * (1.0 - body[:, cols["Hips"]])
+        keep = 1.0 - behind          # in front of the legs' centres: no cape there, the bind's own skin (trousers)
+        alpha = alpha * (1.0 - cut)
+        if isinstance(info, dict):
+            info.update(cape_rows=int((cut > 0.5).sum()), cape_rows_full=int((cut > 0.99).sum()))
     new = (1 - alpha)[:, None] * body
     new[:, cols["UpperLeg.L"]] += alpha * lam
     new[:, cols["UpperLeg.R"]] += alpha * (1 - lam)
+    if keep is not None:
+        beta = beta * (1.0 - keep)
     rows = (1 - beta)[:, None] * old + beta[:, None] * new
     if rows.shape[1] > 4:
         cut = np.argsort(-rows, axis=1)[:, 4:]
@@ -1699,6 +2179,47 @@ def skirt_weights(V, W, cols: dict, sk: dict, region, limbs=()) -> np.ndarray:
     rows /= np.maximum(rows.sum(axis=1, keepdims=True), 1e-12)
     W[idx] = rows
     return W
+
+
+CAPE_BLEND = 0.06          # skirt_bind on a cape: x H behind the legs' centres over which the thighs' share fades out
+
+
+def cape_rows(P, sk: dict):
+    """skirt_bind on a cape (numpy): per point 0 (in front of the legs' centres) to 1 (the cape behind them), a
+    smoothstep over CAPE_BLEND x H behind the legs' centre line: per height the larger of the two legs' cy from the
+    markers' followed loops (held at the ends of the loops; 1 everywhere without them)."""
+    import numpy as np
+    P = np.asarray(P, float)
+    backs = []
+    for side in ("L", "R"):
+        T = np.array((sk.get("legs") or {}).get(side) or [], float)
+        if len(T) >= 2:
+            backs.append(np.interp(P[:, 2], T[:, 0], T[:, 2]))
+    if not backs:
+        return np.ones(len(P))
+    y = (P[:, 1] - np.max(backs, axis=0)) / max(CAPE_BLEND * float(sk["height"]), 1e-6)
+    t = np.clip(y, 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def cape_reading(check: dict | None, sk: dict, glb=None) -> dict:
+    """skirt_bind: whether the skirt is a cape or cloak hanging only behind the legs. The check's skirt_hint says so
+    (behind: true) on the default body; the skirt route writes no hint, and a cape wider than HINT_WIDTH x the legs
+    reads there as a plain hem, so otherwise mesh_check.cape_behind reads the GLB at the skirt's hem (hem_h): the
+    surface crosses the midline only behind the legs from the hem up CAPE_RISE x H (a skirt or a coat crosses in
+    front too). {behind, from}."""
+    hint = (check or {}).get("skirt_hint") or {}
+    if hint.get("behind") is True:
+        return {"behind": True, "from": "the check's skirt_hint (behind: true)"}
+    hem = sk.get("hem_h")
+    if glb is None or not Path(glb).is_file() or not isinstance(hem, (int, float)) or isinstance(hem, bool):
+        return {"behind": False, "from": "no GLB or no hem height to read: a skirt"}
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import mesh_check
+    v, f = mesh_check.load_mesh(Path(glb))
+    behind = bool(mesh_check.cape_behind(v, f, mesh_check.profile(v, f), float(hem)))
+    return {"behind": behind, "from": f"mesh_check.cape_behind on the GLB at the hem ({hem} H)"}
 
 
 LIMB_ROLES = ("UpperLeg", "LowerLeg", "Foot", "Toes", "UpperArm", "LowerArm", "Hand",
@@ -1779,9 +2300,14 @@ def _in_skirt(a):
         for ge in v.groups:
             if ge.group in gi:
                 W[v.index, gi[ge.group]] = ge.weight
+    E = np.array([tuple(e.vertices) for e in mesh.data.edges], dtype=np.int64).reshape(-1, 2)
     region = arp_markers.skirt_region(V, sk)
+    ring = hem_ring(V, E, region, sk)
+    region = region | ring
     cols = {r: next(k for k, g in enumerate(groups) if g.name == b) for r, b in roles.items()}
-    W2 = skirt_weights(V, W, cols, sk, region, limb_columns(rig, rmap, [g.name for g in groups]))
+    cape = cape_reading(read_json(a.check) if a.check else None, sk, a.glb)
+    cut = {}
+    W2 = skirt_weights(V, W, cols, sk, region, limb_columns(rig, rmap, [g.name for g in groups]), cape["behind"], cut)
     idx = np.nonzero(region)[0]
     for k, g in enumerate(groups):
         g.remove([int(i) for i in idx])
@@ -1790,6 +2316,8 @@ def _in_skirt(a):
             g.add([int(i)], float(W2[i, k]), 'REPLACE')
     log = {"mesh": mesh.name, "armature": rig.name, "bones": roles, "vertices": int(len(idx)),
            "region_share": round(float(len(idx)) / max(n, 1), 4), "leg_max": SKIRT_LEG_MAX,
+           "hem_ring": {"vertices": int(ring.sum()), "drop_h": HEM_DROP},
+           "cape": {**cape, **cut},
            "band_z": [round(float(sk["hem_z"]), 4), round(float(sk["top_z"]), 4)]}
     gates = [{"name": "skirt.region", "value": int(len(idx)), "limit": ">= 50", "pass": bool(len(idx) >= 50)}]
     Path(a.fbx).parent.mkdir(parents=True, exist_ok=True)
@@ -1943,6 +2471,9 @@ def opt(k):
 def touch(p, text="x"):
     os.makedirs(os.path.dirname(p), exist_ok=True)
     open(p, "w", encoding="utf-8").write(text)
+def png(p, w, h):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "wb").write(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big") + b"\x08\x06\x00\x00\x00")
 with open(os.environ["FAKE_TRACE"], "a", encoding="utf-8") as f:
     f.write(json.dumps({"script": script, "argv": argv}) + "\n")
 print("progress \u00e9\u4e2d", file=sys.stderr)
@@ -1998,26 +2529,34 @@ elif script == "deform_gate.py":
     att = os.path.basename(os.path.dirname(fbx)) if "repair" in fbx else "sec" if "secondary" in fbx else "a0"
     plan = json.loads(os.environ.get("FAKE_DEFORM", "{}"))
     run = re.search(r"repeat[\\/](r[0-9]+)[\\/]", fbx)
-    joint, v, si, *cross = plan.get(f"{run.group(1)}:{att}" if run else att) or \
+    joint, v, si, *more = plan.get(f"{run.group(1)}:{att}" if run else att) or \
         plan.get(att, ["LowerArm.R", 0.2 if att == "sec" else 0.53, 0.04])
+    cross = [more[0]] if more and more[0] else []
+    spk = more[1] if len(more) > 1 else None
     vol = {"name": "deform.volume_loss_max", "value": v, "limit": 0.35, "pass": v <= 0.35,
            "margin": round((0.35 - v) / 0.35, 4)}
     sig = {"name": "deform.self_intersection_p95", "value": si, "limit": 0.08, "pass": si <= 0.08,
            "margin": round((0.08 - si) / 0.08, 4)}
     gates = [vol, sig] + ([{"name": "deform.cross_side_weight", "value": {"share": 0.01, "held": 9}, "pass": False}]
                           if cross else [])
+    if spk is not None:
+        gates.append({"name": "deform.spike", "value": spk, "limit": 5.0, "pass": spk <= 5.0,
+                      "margin": round((5.0 - spk) / 5.0, 4)})
     ok = all(g["pass"] for g in gates)
-    rep = {"schema": "gate/1", "poses": {"p": {"samples": [{"volume_loss": {joint: v}}]}},
+    rep = {"schema": "gate/1", "poses": {"p": {"samples": [{"volume_loss": {joint: v}, **(
+               {"spike": {"value": spk, "top": [[101, spk, 0.05, "spine_01.x", 0.3], [7, 3.0, 0.04, "arm_twist.r", 0.4]]}}
+               if spk is not None else {})}]}},
            "volume_loss_max": {"value": v, "joint": joint}, "self_intersection": {"p95": si}, "gates": gates,
            "skin": {"cross_side": {"band_m": 0.06, "R": {"bones": {b: 1.0 for b in (cross[0] if cross else [])}}}},
            "pass": ok}
     if opt("--render"):
         names = (opt("--poses") or "deep_squat,elbow_120,fist").split(",")
-        rep["renders"] = {p: {v: os.path.join(opt("--render"), f"pose_{p}_{v}.png") for v in ("front", "side")}
+        rep["renders"] = {p: {v: os.path.join(opt("--render"), f"pose_{p}_{v}.png")
+                              for v in ("front", "side") + (("hand",) if p in ("fist", "mitten") else ())}
                           for p in names}
         for pics in rep["renders"].values():
-            for pic in pics.values():
-                touch(pic)
+            for v, pic in pics.items():
+                png(pic, *((400, 400) if v == "hand" else (300, 512)))
     code = 0 if rep["pass"] else 2
 if script in ("mesh_check.py", "contract_map.py", "arp_markers.py", "deform_gate.py"):
     if not os.environ.get("FAKE_NO_OUT") == script:
@@ -2044,6 +2583,13 @@ def contract_sample(case: str, doc: dict) -> None:
     print(f"selftest-output: {path}")
 
 
+def spec_paths(sp) -> list:
+    """Every path a prereview spec lists: each sheet's images (or the one items list), require, the subject."""
+    sp = sp or {}
+    sheets = sp.get("sheets") if isinstance(sp.get("sheets"), list) else [sp]
+    return [i["image"] for sh in sheets for i in sh.get("items", [])] + sp.get("require", []) + [sp.get("subject") or "/"]
+
+
 def selftest_near(check, real, argv_of, run_dir: Path, glb: Path, chain: list, SEC: list) -> None:
     """The near band through the stand-ins: deform passes with the elbow at 0.345 (margins 0.0143 volume, 0.5
     self-intersection); the bind with the larger worst margin is kept, never one that fails a gate, exit 0."""
@@ -2052,9 +2598,10 @@ def selftest_near(check, real, argv_of, run_dir: Path, glb: Path, chain: list, S
     code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner"],
                              FAKE_DEFORM={"a0": near0, "a1": ["LowerArm.R", 0.0775, 0.0725]})
     rp = r.get("repair") or {}
-    check("near: deform passed at 0.345, attempt 1 passes with worst margin 0.0938 > 0.0143: kept_repair, its bind "
-          "goes to the chains and the result, exit 0",
-          code == 0 and ran == chain + ["inside_repair", "deform_gate.py"] + SEC and rp.get("trigger") == "near_limit"
+    check("near: deform passed at 0.345, attempt 1 passes with worst margin 0.0938 > 0.0143, the lighter 0.8 "
+          "(attempt 2) fails a gate and ends the ladder: kept_repair 1, its bind goes to the chains and the result, exit 0",
+          code == 0 and ran == chain + ["inside_repair", "deform_gate.py"] * 2 + SEC and rp.get("trigger") == "near_limit"
+          and [x["amount"] for x in rp.get("attempts", [])] == [1.0, 0.8]
           and rp.get("result") == "kept_repair" and rp.get("kept") == 1
           and rp.get("worst_margin") == {"original": 0.0143, "repair": 0.0938}
           and blend_of().endswith(os.path.join("repair", "a1", "Runner_arp.blend"))
@@ -2079,9 +2626,27 @@ def selftest_near(check, real, argv_of, run_dir: Path, glb: Path, chain: list, S
     code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-secondary"],
                              FAKE_DEFORM={"a0": near0, "a1": ["LowerArm.R", 0.0775, 0.09], "a2": ["LowerArm.R", 0.1, 0.07]})
     rp = r.get("repair") or {}
-    check("near: attempt 1 fails self-intersection, 0.8 passes on attempt 2 (worst margin 0.125): attempt 2 kept",
-          code == 0 and [x["amount"] for x in rp.get("attempts", [])] == [1.0, 0.8] and rp.get("kept") == 2
+    check("near: attempt 1 fails self-intersection, 0.8 passes on attempt 2 (worst margin 0.125), 0.6 (attempt 3) "
+          "fails: attempt 2 kept",
+          code == 0 and [x["amount"] for x in rp.get("attempts", [])] == [1.0, 0.8, 0.6] and rp.get("kept") == 2
           and r["result"]["fbx"].endswith(os.path.join("repair", "a2", "Runner.fbx")), code=code, rp=rp)
+    code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-secondary"],
+                             FAKE_DEFORM={"a0": near0, "a1": ["LowerArm.R", 0.0775, 0.0725],
+                                          "a2": ["LowerArm.R", 0.0775, 0.06], "a3": ["LowerArm.R", 0.0775, 0.07]})
+    rp = r.get("repair") or {}
+    check("near: attempts 1 (0.0938) and 2 (0.25, lighter, better) pass, 3 (0.6) passes lower (0.125): three "
+          "attempts, the best, attempt 2, kept",
+          code == 0 and [x["amount"] for x in rp.get("attempts", [])] == [1.0, 0.8, 0.6] and rp.get("kept") == 2
+          and rp.get("worst_margin") == {"original": 0.0143, "repair": 0.25}
+          and r["result"]["fbx"].endswith(os.path.join("repair", "a2", "Runner.fbx")), code=code, rp=rp)
+    code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-secondary"],
+                             FAKE_DEFORM={"a0": near0, "a1": ["LowerArm.R", 0.0775, 0.0725],
+                                          "a2": ["LowerArm.R", 0.0775, 0.075]})
+    rp = r.get("repair") or {}
+    check("near: the lighter attempt 2 passes but under attempt 1's margin (0.0625 < 0.0938): the ladder stops, "
+          "attempt 1 kept",
+          code == 0 and [x["amount"] for x in rp.get("attempts", [])] == [1.0, 0.8] and rp.get("kept") == 1,
+          code=code, rp=rp)
     code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-secondary"], {"inside_repair": 1},
                              FAKE_DEFORM={"a0": near0})
     rp = r.get("repair") or {}
@@ -2096,6 +2661,50 @@ def selftest_near(check, real, argv_of, run_dir: Path, glb: Path, chain: list, S
         check(f"near: {why}, exit 0", code == 0 and "repair" not in r and ran == chain, code=code, ran=ran)
     code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--repair-near", "1"])
     check("--repair-near 1 (or past it, or negative) is refused, exit 1", code == 1 and ran == [], code=code)
+
+
+def selftest_spike(check, real, trace, run_dir: Path, glb: Path, chain: list, SEC: list) -> None:
+    """The spike rung through the stand-ins: deform fails deform.spike alone (the elbow passing at 0.345, within the
+    near band); attempt 1 smooths round the named vertices and passes, the elbow still near: the near ladder goes on
+    from it (attempt 2 the elbow with the same smoothing, attempt 3 lighter), the best pass is taken on."""
+    argvs = lambda name: [json.loads(x)["argv"] for x in trace.read_text().splitlines()
+                          if x.strip() and json.loads(x)["script"] == name]
+    code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner"],
+                             FAKE_DEFORM={"a0": ["LowerArm.R", 0.345, 0.04, [], 6.2], "a1": ["LowerArm.R", 0.345, 0.04, [], 0.0],
+                                          "a2": ["LowerArm.R", 0.0775, 0.0725, [], 0.0],
+                                          "a3": ["LowerArm.R", 0.0775, 0.079, [], 0.0]})
+    rp = r.get("repair") or {}
+    att = rp.get("attempts") or []
+    rx = argvs("inside_repair")
+    sa = (lambda v: v[0] if v else [])(argvs("secondary_chains.py"))
+    check("spike: deform.spike fails alone: attempt 1 smooths round the named vertices (--spike-at, no hinge) and "
+          "passes; the elbow it left near the limit goes on as the near ladder (attempt 2 the elbow at 1.0 with the same "
+          "smoothing, attempt 3 at 0.8, passing lower); attempt 2, not the last, is taken on by the chains and the "
+          "result, exit 0", code == 0 and ran == chain + ["inside_repair", "deform_gate.py"] * 3 + SEC
+          and rp.get("trigger") == "failed" and rp.get("result") == "kept_repair" and rp.get("kept") == 2
+          and [x["hinges"] for x in att] == [[], ["elbow"], ["elbow"]] and [x["amount"] for x in att] == [1.0, 1.0, 0.8]
+          and all(x["spike"] == [7, 101] for x in att) and len(rx) == 3
+          and all("--spike-at" in x and x[x.index("--spike-at") + 1] == "7,101" for x in rx)
+          and rp.get("near_tail", {}).get("attempts") == [2, 3]
+          and rp.get("files", {}).get("fbx", "").endswith(os.path.join("repair", "a2", "Runner.fbx"))
+          and sa and sa[sa.index("-P") - 1].endswith(os.path.join("repair", "a2", "Runner_arp.blend"))
+          and r["result"]["contract"].startswith(str(run_dir / "secondary")), code=code, rp=rp, ran=ran)
+    gates_ = run_gates([{"name": "deform", "report": str(run_dir / "rig" / "Runner.deform.json")}] + [
+        {"name": f"deform_a{n}", "report": x["deform"]} for n, x in enumerate(att, 1)], rp)
+    check("spike: the stability reading of that run is attempt 2's bind (the kept one), not the last attempt's",
+          gates_.get("deform.volume_loss_max", {}).get("value") == 0.0775
+          and gates_.get("deform.self_intersection_p95", {}).get("value") == 0.0725, g=gates_)
+    code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-secondary"],
+                             FAKE_DEFORM={"a0": ["LowerArm.R", 0.2, 0.04, [], 6.2], "a1": ["LowerArm.R", 0.2, 0.04, [], 6.0]})
+    rp = r.get("repair") or {}
+    check("spike: the smoothing round the same vertices does not hold: exhausted after one attempt, exit 2",
+          code == 2 and rp.get("result") == "exhausted" and len(rp.get("attempts") or []) == 1, code=code, rp=rp)
+    code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-secondary"],
+                             FAKE_DEFORM={"a0": ["LowerArm.R", 0.2, 0.04, [], 6.2], "a1": ["LowerArm.R", 0.2, 0.04, [], 0.0]})
+    rp = r.get("repair") or {}
+    check("spike: an attempt that passes with no hinge near the limit ends the ladder (no near tail), exit 0",
+          code == 0 and rp.get("result") == "passed" and len(rp.get("attempts") or []) == 1 and "near_tail" not in rp,
+          code=code, rp=rp)
 
 
 def selftest_repeat(check, go, real, td: Path, glb: Path) -> None:
@@ -2129,6 +2738,11 @@ def selftest_repeat(check, go, real, td: Path, glb: Path) -> None:
           code == 0 and ran.count("inside_prep") == 1 and ran.count("mesh_check.py") == 1
           and ran.count("arp_markers.py") == 3 and ran.count("inside_arp") == 3 and ran.count("secondary_chains.py") == 1
           and all((rd / "repeat" / f"r{i}" / "autorig.all.json").exists() for i in (1, 2, 3)), code=code, ran=ran)
+    gm = st.get("gate_margins") or {}
+    check("--repeat 3: gate_margins holds each gate's margin per run in run order, stable's too; a gate with no "
+          "numeric margin in any run is left out",
+          gm.get("deform.volume_loss_max") == [0.1429, 0.4286, 0.2857] and gm.get("stable") == [0.1429, 0.4286, 0.2857]
+          and gm.get("deform.self_intersection_p95") == [0.5, 0.5, 0.5] and "fake.gate" not in gm, gm=gm)
     check("--repeat 3: the stability file is gate/1, the volume gate's min/median/max over the runs and its worst "
           "margin; stable passes at --min-margin 0; the median run r3 is kept",
           st.get("schema") == "gate/1" and st.get("pass") is True and "ok" not in st
@@ -2150,18 +2764,29 @@ def selftest_repeat(check, go, real, td: Path, glb: Path) -> None:
           code == 2 and st.get("pass") is False and r["repeat"]["stable"] is False
           and all(x["pass"] for x in st["gates"] if x["name"] != "stable"), code=code)
     sp = read_json(rd / PREREVIEW_SPEC) or {}
-    paths = [i["image"] for i in sp.get("items", [])] + sp.get("require", []) + [sp.get("subject") or "/"]
-    check("--repeat 3: OUT's prereview spec reads the chosen run's pictures where they were drawn (repeat/r3/), "
-          "subject OUT's FBX, every path relative to OUT and there",
+    paths = spec_paths(sp)
+    dep = read_json(rd / "rig" / "Runner.deform.json") or {}
+    mk_ = read_json(rd / "rig" / "Runner.markers.json") or {}
+    shutil.rmtree(rd / "repeat")
+    check("--repeat 3: OUT's prereview spec and the copied reports name the chosen run's pictures where they were "
+          "copied (rig/ in OUT, never repeat/rN/), the summary says from where; every path is there once repeat/ "
+          "is removed",
           sp.get("subject") == "export/Runner.fbx" and sp.get("require") == ["rig/Runner.deform.json"]
-          and sp["items"][0]["image"] == "repeat/r3/rig/markers/markers_front.png"
-          and sp["items"][2]["image"] == "repeat/r3/rig/poses/pose_deep_squat_front.png"
-          and all(not os.path.isabs(x) and (rd / x).is_file() for x in paths), spec=sp)
+          and "rig/markers/markers_front.png" in paths and "rig/poses/pose_deep_squat_front.png" in paths
+          and not any("repeat" in x for x in paths)
+          and dep["renders"]["fist"]["hand"] == str(rd / "rig" / "poses" / "pose_fist_hand.png")
+          and mk_["previews"]["front"] == str(rd / "rig" / "markers" / "markers_front.png")
+          and r["repeat"]["moved"]["to"] == str(rd) and r["repeat"]["moved"]["from"] == str(rd / "repeat" / "r3")
+          and all(not os.path.isabs(x) and (rd / x).is_file() for x in paths), spec=sp, moved=r.get("repeat"))
     plan_f = dict(plan3, **{"r2:a0": ["LowerArm.R", 0.53, 0.04], "r2:a1": ["LowerArm.R", 0.41, 0.05]})
     code, r, err, ran = real(["all", str(rd), str(glb), "--name", "Runner", "--no-smart", "--repeat", "3",
                               "--no-secondary"], FAKE_DEFORM=plan_f)
     st = read_json(rd / "autorig.stability.json") or {}
     vol = next((x for x in st.get("gates", []) if x["name"] == "deform.volume_loss_max"), {})
+    gm = st.get("gate_margins") or {}
+    check("one run of three fails deform: its margin stands in gate_margins (negative), stable's is null for it",
+          gm.get("deform.volume_loss_max", [None] * 3)[1] == -0.1714 and gm.get("stable", [0] * 3)[1] is None
+          and gm["stable"][0] == 0.1429, gm=gm)
     check("one run of three fails deform after the repair: the gate passed in 2 of 3, stable fails, the median "
           "run r1 is kept and passed, exit 2; the failed run's repair stays in its own folder",
           code == 2 and st.get("chosen_run") == "r1" and vol.get("passed") == 2 and vol.get("pass") is False
@@ -2452,6 +3077,42 @@ def selftest() -> int:
               np.allclose(Wd[mid, 0], 0) and np.allclose(Wd[mid, 4], 0)
               and np.allclose(Wd[mid, 3] + Wd[mid, 1] + Wd[mid, 2], 1) and (Wd[mid, 3] > 0.15).all()
               and (Wd[:3, 0] > 0).all() and np.allclose(Wd[:3, 3], 0))
+        # a cape (hanging only behind the legs): its own rows (behind the legs' centres, hung by the bind from above
+        # the hips) get none of the thighs' share; a row in front, or one the bind hung on Hips, keeps it
+        skc = dict(sk, legs={"L": [[0.5, 0.1, 0.0, 0.07], [1.0, 0.1, 0.0, 0.07]],
+                             "R": [[0.5, -0.1, 0.0, 0.07], [1.0, -0.1, 0.0, 0.07]]})
+        back = V[:, 1] > CAPE_BLEND * sk["height"]
+        Wk = skirt_weights(V, Wc, {"Hips": 0, "UpperLeg.L": 1, "UpperLeg.R": 2}, skc, np.ones(len(V), bool), [4], cape=True)
+        Wh_ = skirt_weights(V, W0, {"Hips": 0, "UpperLeg.L": 1, "UpperLeg.R": 2}, skc, np.ones(len(V), bool), cape=True)
+        W0h = W0.copy()
+        W0h[:, 3] = 0.0
+        W0h[:, 0] += 0.01
+        Wh2 = skirt_weights(V, W0h, {"Hips": 0, "UpperLeg.L": 1, "UpperLeg.R": 2}, skc, np.ones(len(V), bool), cape=True)
+        Ws = skirt_weights(V, W0h, {"Hips": 0, "UpperLeg.L": 1, "UpperLeg.R": 2}, skc, np.ones(len(V), bool))
+        low = V[:, 2] < zs[-1] - SKIRT_FEATHER * sk["height"]
+        cr = cape_rows(V, skc)
+        n0 = lambda w: w / w.sum(1, keepdims=True)
+        mix = W0[hem & back][:, [0, 3]]
+        frac = mix[:, 1] / mix.sum(1)                 # the row's body share hung from above the hips
+        fr = hem & (V[:, 1] < 0)
+        check("skirt_bind weights on a cape: the chest-hung rows behind the legs hold no thigh weight (the chest "
+              "keeps them); rows in front of the legs keep the bind as it was; the seat's rows the bind hung on Hips "
+              "alone keep the skirt's weights; a mixed row loses the thighs by its share hung from above; rows sum to 1",
+              np.allclose(Wk[3:, [1, 2]][(low & back)[3:]], 0) and np.allclose(Wk.sum(1), 1)
+              and np.allclose(Wk[fr], n0(Wc[fr])) and np.allclose(Wh2[hem & back], Ws[hem & back])
+              and np.allclose(Wh2[fr], n0(W0h[fr]), atol=1e-6)
+              and np.allclose(Wh_[hem & back][:, [1, 2]].sum(1), SKIRT_LEG_MAX * (1 - frac), atol=0.02)
+              and cr[V[:, 1] < 0].max() == 0 and np.allclose(cr[back], 1) and np.allclose(cape_rows(V, sk), 1))
+        import mesh_check
+        for nm_, kw_ in (("cape", {"cape": 0.30}), ("skirt", {"skirt": 0.40})):
+            mesh_check.write_glb(td / f"{nm_}.glb", *mesh_check.body(**kw_))
+        ck = cape_reading({}, {"hem_h": 0.30}, td / "cape.glb")
+        cs = cape_reading({}, {"hem_h": 0.40}, td / "skirt.glb")
+        check("cape_reading: a sheet behind the legs at its hem is a cape (from the GLB); a skirt round both legs is "
+              "not; the check's skirt_hint behind: true says so without the GLB; no GLB and no hint: a skirt",
+              ck["behind"] is True and "cape_behind" in ck["from"] and cs["behind"] is False
+              and cape_reading({"skirt_hint": {"behind": True}}, {"hem_h": 0.3}, None)["behind"] is True
+              and cape_reading(None, {"hem_h": 0.3}, td / "none.glb")["behind"] is False, ck=ck, cs=cs)
         # limb_columns' rule: a twist bone off the contract, its head on the hip joint as near the root as the thigh,
         # belongs to the thigh by its middle; an extra clavicle bone goes with Shoulder, a body role
         segs = {"Hips": (np.array([0.0, 0.0, 0.95]), np.array([0.0, 0.0, 1.05])),
@@ -2489,6 +3150,38 @@ def selftest() -> int:
         check("hinge_transfer: on a 45-degree arm a point 5 cm down the forearm but level with the joint goes to the lower "
               "bone, one 5 cm up the upper arm to the upper bone; skin beyond the radius is left alone",
               np.allclose(Wa2[0], [0, 1]) and np.allclose(Wa2[1], [1, 0]) and np.allclose(Wa2[2], [0.5, 0.5]) and na == 2)
+        # smooth_outliers: a sawtooth row (torso, arm, torso along a strip) takes its ring's mean; a smooth ramp stays
+        xs = np.linspace(0.0, 1.0, 21)
+        Vs = np.array([(x, y, 0.0) for x in xs for y in (0.0, 0.05)])
+        Es = [(2 * i, 2 * i + 1) for i in range(21)] + [(2 * i + k, 2 * i + 2 + k) for i in range(20) for k in (0, 1)]
+        Ws = np.stack([1 - np.repeat(xs, 2), np.repeat(xs, 2), np.zeros(42)], 1)
+        Ws[20] = [0.0, 0.0, 1.0]                      # one vertex wholly on a third bone mid-ramp
+        Ws2, so = smooth_outliers(Vs, Es, Ws)
+        ramp = np.ones(42, bool)
+        ramp[[18, 19, 20, 21, 22, 23]] = False
+        check("smooth_outliers: the one vertex on another bone than its ring takes the ring's mean (the third bone's "
+              "weight under the limit), the ramp round it is left as it was; rows sum to 1",
+              Ws2[20, 2] < 0.3 and np.allclose(Ws2[ramp], Ws[ramp]) and np.allclose(Ws2.sum(1), 1) and so["vertices"] >= 1
+              and so["deviation_before"] > OUTLIER and smooth_outliers(Vs, Es, np.stack([1 - np.repeat(xs, 2),
+                                                                          np.repeat(xs, 2)], 1))[1]["vertices"] == 0, so=so)
+        Wp2, sp = smooth_patch(Vs, Es, Ws, [20], 0.12)
+        far = np.linalg.norm(Vs - Vs[20], axis=1) > 0.2
+        check("smooth_patch: the skin within the radius of the spike vertex is smoothed (the third bone spread under "
+              "0.3), farther skin never changes; rows sum to 1",
+              Wp2[20, 2] < 0.3 and np.allclose(Wp2[far], Ws[far]) and np.allclose(Wp2.sum(1), 1) and sp["centres"] == 1, sp=sp)
+        # hem_ring on a strip: rows 0-9 the region, row 10 under the hem joined to it, row 11 too low; a loose
+        # piece under the hem is never joined
+        zs_ = np.linspace(0.70, 0.48, 12)
+        Vr = np.array([(x, 0.0, z) for z in zs_ for x in (-0.05, 0.0, 0.05)] + [(0.3, 0.0, 0.53)])
+        Er = [(3 * i + k, 3 * i + k + 1) for i in range(12) for k in (0, 1)] + [(3 * i + k, 3 * i + 3 + k) for i in range(11)
+                                                                              for k in (0, 1, 2)]
+        reg = np.zeros(len(Vr), bool)
+        reg[:30] = True
+        skr = {"hem_z": 0.53, "top_z": 0.72, "height": 1.75, "legs": {}, "torso": []}
+        ring_ = hem_ring(Vr, Er, reg, skr)
+        check("hem_ring: the hem's lowest row under hem_z joined to the region over the edges is taken, a row farther "
+              "than HEM_DROP x H under it and a loose piece beside it are not",
+              ring_[30:33].all() and not ring_[33:36].any() and not ring_[36] and not ring_[:30].any(), ring=ring_.tolist())
         check("posix: the macOS app when not on PATH", default_blender("posix", {}, none, lambda p: p == MAC_BLENDER,
                                                                        lambda g: []) == MAC_BLENDER)
         check("$BLENDER wins over PATH", default_blender("nt", {"BLENDER": "B"}, lambda n: "P") == "B")
@@ -2507,7 +3200,7 @@ def selftest() -> int:
         elbow = rep({"LowerArm.L": 0.517, "LowerArm.R": 0.5289, "UpperArm.R": 0.73})
         check("elbows over the limit (a shoulder's loss is not gated): repair the elbow at amount 1.0",
               next_rung(elbow, []) == {"hinges": ["elbow"], "amount": 1.0, "cross_side": {}, "cross_band": None,
-                                       "why": "volume loss at LowerArm.L, LowerArm.R"})
+                                       "spike": [], "why": "volume loss at LowerArm.L, LowerArm.R"})
         check("a knee: repair the knee", next_rung(rep({"LowerLeg.L": 0.4}), [])["hinges"] == ["knee"])
         check("elbow and self-intersection both failing: no repair", next_rung(rep({"LowerArm.L": 0.5}, si=0.1), []) is None)
         check("a spine joint over the limit: no repair", next_rung(rep({"LowerArm.L": 0.5, "Spine": 0.4}), []) is None)
@@ -2531,7 +3224,7 @@ def selftest() -> int:
               next_rung(elbow, [{**a1, "report": rep({"LowerArm.R": 0.41})}]) is None)
         check("attempt fixed the elbow, the knee now fails: add the knee, same amount",
               next_rung(elbow, [{**a1, "report": rep({"LowerLeg.R": 0.36})}]) == {
-                  "hinges": ["elbow", "knee"], "amount": 1.0, "cross_side": {}, "cross_band": None,
+                  "hinges": ["elbow", "knee"], "amount": 1.0, "cross_side": {}, "cross_band": None, "spike": [],
                   "why": "now also volume loss at LowerLeg.R"})
         sir = lambda: rep({"LowerArm.R": 0.30}, si=0.09)
         r08 = next_rung(elbow, [{**a1, "report": sir()}])
@@ -2548,7 +3241,7 @@ def selftest() -> int:
         c1 = next_rung(sole, [])
         check("a sole bound to the other foot alone: move it to the twins, no hinge",
               c1 == {"hinges": [], "amount": 1.0, "cross_side": {"L": [], "R": ["foot.l", "toes_01.l"]}, "cross_band": 0.062,
-                     "why": "weight across the midline on foot.l, toes_01.l"}, c1=c1)
+                     "spike": [], "why": "weight across the midline on foot.l, toes_01.l"}, c1=c1)
         both = next_rung(crossed(rep({"LowerArm.L": 0.48})), [])
         check("cross-side and an elbow: both in one attempt", both["hinges"] == ["elbow"] and both["cross_side"]["R"])
         unnamed = crossed(rep({"LowerArm.L": 0.2}), bones=())
@@ -2567,6 +3260,25 @@ def selftest() -> int:
               and mirror_bone("root.x") == "root.x" and parse_cross(cross_arg(c1["cross_side"])[1]) == {"R": ["foot.l", "toes_01.l"]}
               and cross_arg({}) == [] and cross_arg({"L": [], "R": []}, 0.06) == [] and c1["cross_band"] == 0.062
               and cross_arg(c1["cross_side"], 0.062)[2:] == ["--cross-band", 0.062])
+        def spiked(r, top=((101, 6.2), (7, 3.0)), value=6.2):
+            return {**r, "poses": {**r["poses"], "deep_squat": {"samples": [
+                        {"volume_loss": {}, "spike": {"value": value, "top": [[v_, sh_, 0.05, "root.x", 0.6] for v_, sh_ in top]}},
+                        {"volume_loss": {}, "spike": {"value": 2.0, "top": [[55, 2.0, 0.04, "root.x", 0.6]]}}]}},
+                    "gates": r["gates"] + [{"name": SPIKE, "value": value, "limit": 5.0, "pass": value <= 5.0}]}
+        sk1 = next_rung(spiked(rep({"LowerArm.L": 0.2})), [])
+        check("a spike alone: smooth round the vertices its failing samples name (the near ones beside them too, not a "
+              "passing sample's), no hinge", sk1 and sk1["hinges"] == [] and sk1["spike"] == [7, 101]
+              and "spike" in sk1["why"], sk1=sk1)
+        both_s = next_rung(spiked(rep({"LowerArm.L": 0.48})), [])
+        check("a spike and an elbow: both in one attempt", both_s and both_s["hinges"] == ["elbow"] and both_s["spike"])
+        check("a spike with self-intersection failing too, or a report naming no vertex: no repair",
+              next_rung(spiked(rep({"LowerArm.L": 0.2}, si=0.1)), []) is None
+              and next_rung(spiked(rep({"LowerArm.L": 0.2}), top=()), []) is None)
+        sk2 = next_rung(spiked(rep({"LowerArm.L": 0.2})), [{**sk1, "report": spiked(rep({"LowerArm.L": 0.2}),
+                                                                                         top=((300, 5.5),), value=5.5)}])
+        check("the smoothing moved the spike elsewhere: smooth there too (the vertices joined); the same vertices "
+              "again: stop", sk2 and sk2["spike"] == [7, 101, 300] and next_rung(
+                  spiked(rep({"LowerArm.L": 0.2})), [{**sk1, "report": spiked(rep({"LowerArm.L": 0.2}))}]) is None, sk2=sk2)
         lim40 = rep({"LowerArm.L": 0.38}, lim=0.40)
         check("the limit is read from the report, never changed", classify(lim40)["passed"] and not classify(lim40)["over"])
         near_e = rep({"LowerArm.L": 0.345, "LowerArm.R": 0.31})
@@ -2580,9 +3292,25 @@ def selftest() -> int:
         check("near band: a spine in the band alone is no rung; beside an elbow in it the elbow alone is repaired",
               next_rung(rep({"Spine": 0.345}), [], 0.05) is None
               and next_rung(rep({"Spine": 0.345, "LowerLeg.R": 0.34}), [], 0.05)["hinges"] == ["knee"])
-        check("near band: the attempts after it read as on a failed gate (passed: stop; self-intersection: 0.8)",
-              next_rung(near_e, [{**a1, "report": rep({"LowerArm.L": 0.08}, si=0.06)}], 0.05) is None
-              and next_rung(near_e, [{**a1, "report": rep({"LowerArm.L": 0.08}, si=0.09)}], 0.05)["amount"] == 0.8)
+        def mrep(si):       # a deform report with its gates' margins, as deform_gate writes them
+            r_ = rep({"LowerArm.L": 0.08}, si=si)
+            for g in r_["gates"]:
+                if isinstance(g.get("value"), float):
+                    g["margin"] = gate_margin(g["value"], g["limit"], "<=")
+            return r_
+        p1 = {**a1, "report": mrep(0.06)}
+        l2 = next_rung(near_e, [p1], 0.05)
+        check("near band: after a pass the next lighter amount on the same hinges; while its worst margin improves "
+              "the next; a lighter pass that does not improve, a gate failed after a pass, or the lightest amount "
+              "stops; a failed gate first reads as on the failed ladder (self-intersection: 0.8); the failed "
+              "ladder still stops on a pass",
+              l2 and l2["amount"] == 0.8 and l2["hinges"] == ["elbow"]
+              and next_rung(near_e, [p1, {**l2, "report": mrep(0.04)}], 0.05)["amount"] == 0.6
+              and next_rung(near_e, [p1, {**l2, "report": mrep(0.07)}], 0.05) is None
+              and next_rung(near_e, [p1, {**l2, "report": mrep(0.09)}], 0.05) is None
+              and next_rung(near_e, [{**a1, "amount": 0.6, "report": mrep(0.06)}], 0.05) is None
+              and next_rung(near_e, [{**a1, "report": rep({"LowerArm.L": 0.08}, si=0.09)}], 0.05)["amount"] == 0.8
+              and next_rung(elbow, [p1]) is None, l2=l2)
         check("worst_margin: the least gate margin of a report, read from its limit",
               worst_margin({"gates": [{"name": "v", "value": 0.345, "limit": 0.35, "margin": 0.0143, "pass": True},
                                       {"name": "s", "value": 0.079, "limit": "<= 0.08", "pass": True}]}) == 0.0125
@@ -2673,17 +3401,30 @@ def selftest() -> int:
             """OUT/prereview.spec.json, and whether every path in it is relative and there."""
             p = d / PREREVIEW_SPEC
             sp = read_json(p) if p.exists() else None
-            paths = [i["image"] for i in (sp or {}).get("items", [])] + (sp or {}).get("require", []) + \
-                [(sp or {}).get("subject") or "/"]
-            return sp, bool(sp) and all(not os.path.isabs(x) and (d / x).is_file() for x in paths)
+            return sp, bool(sp) and all(not os.path.isabs(x) and (d / x).is_file() for x in spec_paths(sp))
         sp, ok = spec_of(run_dir)
-        check("all: OUT/prereview.spec.json for prereview S6: markers first, each pose front and side from the "
-              "result's deform report (secondary/), subject its FBX, require that report, paths relative to OUT",
-              ok and sp["stage"] == "S6" and [i["label"] for i in sp["items"]] == [
-                  "markers_front", "markers_side", "deep_squat", "deep_squat_side", "elbow_120", "elbow_120_side",
-                  "fist", "fist_side"] and sp["items"][2]["image"] == "secondary/poses/pose_deep_squat_front.png"
+        shs = {x["name"]: x for x in sp.get("sheets", [])} if sp else {}
+        check("all: OUT/prereview.spec.json for prereview S6, three sheets: markers (2 columns, cell 640x768: "
+              "front, side), poses (each pose front and side from the result's deform report in secondary/, the "
+              "cell the largest pose picture so no pose is shrunk), hands (the fist's close-up at its own size); "
+              "subject its FBX, require that report, paths relative to OUT, no top-level items",
+              ok and sp["stage"] == "S6" and "items" not in sp and list(shs) == ["markers", "poses", "hands"]
+              and shs["markers"]["cols"] == 2 and shs["markers"]["cell"] == [640, 768]
+              and [i["label"] for i in shs["markers"]["items"]] == ["markers_front", "markers_side"]
+              and [i["label"] for i in shs["poses"]["items"]] == [
+                  "deep_squat", "deep_squat_side", "elbow_120", "elbow_120_side", "fist", "fist_side"]
+              and shs["poses"]["cell"] == [300, 512] and shs["poses"]["cols"] == POSE_COLS
+              and shs["poses"]["items"][0]["image"] == "secondary/poses/pose_deep_squat_front.png"
+              and [i["label"] for i in shs["hands"]["items"]] == ["fist_hand"]
+              and shs["hands"]["cell"] == [400, 400] and shs["hands"]["cols"] == 1
+              and shs["hands"]["items"][0]["image"] == "secondary/poses/pose_fist_hand.png"
               and sp["subject"] == "secondary/Runner.fbx" and sp["require"] == ["secondary/Runner.deform.json"]
               and r.get("prereview_spec") == str(run_dir / PREREVIEW_SPEC), spec=sp)
+        code, r, err, ran = real(["check", str(run_dir), "--name", "Runner"])
+        check("check alone rewrites no file the spec lists: the spec stays", code == 0 and spec_of(run_dir)[1], ran=ran)
+        code, r, err, ran = real(["markers", str(run_dir), "--name", "Runner", "--no-smart"])
+        check("markers alone draws the marker pictures again: the older spec is removed",
+              code == 0 and spec_of(run_dir)[0] is None and "prereview_spec" not in r, code=code)
         code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-render"],
                                  FAKE_DEFORM={"a1": ["LowerArm.R", 0.3492, 0.05]})
         check("--no-render: no spec, and the older one is gone", code == 0 and spec_of(run_dir)[0] is None
@@ -2696,7 +3437,7 @@ def selftest() -> int:
         check("all: a sole on the other foot's bones alone, attempt 1 moves them to the twins (no hinge) and passes",
               code == 0 and ran == chain + ["inside_repair", "deform_gate.py"] and rx
               and spec_of(run_dir)[1] and read_json(run_dir / PREREVIEW_SPEC)["subject"] == "repair/a1/Runner.fbx"
-              and read_json(run_dir / PREREVIEW_SPEC)["items"][-1]["image"] == "repair/a1/poses/pose_fist_side.png"
+              and "repair/a1/poses/pose_fist_side.png" in spec_paths(read_json(run_dir / PREREVIEW_SPEC))
               and rx[rx.index("--cross-side") + 1] == "R:foot.l,toes_01.l" and rx[rx.index("--hinges") + 1] == ""
               and rx[rx.index("--cross-band") + 1] == "0.06"
               and att and att[0]["cross_side"] == {"L": [], "R": ["foot.l", "toes_01.l"]}
@@ -2718,6 +3459,7 @@ def selftest() -> int:
         check("deform alone: a spine loss is not repaired, exit 2, said why",
               code == 2 and r["repair"]["result"] == "not_applicable" and ran == ["deform_gate.py"])
         selftest_near(check, real, trace_argv_all, run_dir, glb, chain, SEC)
+        selftest_spike(check, real, trace, run_dir, glb, chain, SEC)
         hair = td / "src" / "runner_hair.glb"
         hair.write_text("h")
         code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-smart", "--hair", str(hair)],
@@ -2830,6 +3572,14 @@ def selftest() -> int:
         check("secondary on its own takes the repaired rig the newest summary names, exit 0",
               code == 0 and ran == SEC and sa[sa.index("-P") - 1].endswith(os.path.join("repair", "a1", "Runner_arp.blend")),
               ran=ran)
+        code, r, err, ran = real(["secondary", str(run_dir), "--name", "Runner"], FAKE_CHAINS="0")
+        sp, ok = spec_of(run_dir)
+        check("secondary on its own, nothing loose: the result and the spec name the kept repair's files (repair/a1), "
+              "not rig/, exit 0",
+              code == 0 and r["result"]["fbx"].endswith(os.path.join("repair", "a1", "Runner.fbx"))
+              and r["result"]["deform"].endswith(os.path.join("repair", "a1", "Runner.deform.json"))
+              and ok and sp["subject"] == "repair/a1/Runner.fbx" and sp["require"] == ["repair/a1/Runner.deform.json"],
+              res=r.get("result"), spec=sp)
         code, r, err, ran = real(["smart", str(run_dir), "--name", "Runner"], FAKE_SMART="noai")
         check("smart on its own without the AI: refused, exit 1, the probe's failed gate named",
               code == 1 and ran == ["arp_smart_probe"] and r["smart"]["why"] == ["smart.ai_files"], smart=r.get("smart"))

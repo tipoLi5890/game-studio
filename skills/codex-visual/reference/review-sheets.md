@@ -24,9 +24,13 @@ python3 <skill>/scripts/contact_sheet.py --selftest
 - `cell` is a side in px or `[w, h]`; an image larger than the cell is scaled down to fit, a
   smaller one stays at its own size, centred. Transparency is laid over `bg` (default `#202020`).
 - `image` paths are relative to the spec's folder. `label` is printed above the cell; `frame`
-  is printed after it (`f12`) and, for an animated GIF, APNG or WebP, picks that frame.
+  is printed after it (`f12`) and, for an animated GIF, APNG or WebP, picks that frame. `note`
+  is a second caption line in grey (`showcase | game`); the caption strip grows only on a sheet
+  where some item has one.
 - `"sheets": [{"name": "jog", "items": [...]}, ...]` in place of `items` writes one file per
   entry, `<out stem>-<name>.png`; each may set its own `cols`, `cell`, `bg`, `title`.
+  `prereview.py new` takes the same spec and names its pairs `NAME-<name>.a.png` / `.b.png`
+  (`reference/pre-review.md`).
 - `--require FILE`: each file must be a JSON object whose `ok`, `all_pass` or `pass` is `true`, or
   whose `verdict` or `record.verdict` is `"green"` — every one of those it carries, and at least
   one. That covers `inspect_glb.py --json-out`, `audit_3d_source.py --json-out`, the Blender

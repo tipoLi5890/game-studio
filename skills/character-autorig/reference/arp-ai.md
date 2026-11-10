@@ -34,8 +34,17 @@ brings its updates. Documentation: <https://www.lucky3d.fr/auto-rig-pro/doc/>.
 Every AI call takes its pictures from the 3D viewport (`render.opengl` on the open view), so
 `blender -b` cannot run it. `arp_smart.py` opens Blender with a window on the normalised file, runs
 the chain from a timer on that window's 3D view, saves the result and quits Blender itself, also on
-an error or a timeout. The window freezes while the AI works. Keep one Blender per machine for the
-run; it starts without `--factory-startup`, since that turns the add-on off.
+an error or a timeout. The window freezes while the AI works. It starts without `--factory-startup`,
+since that turns the add-on off.
+
+**One AI run at a time.** The add-on writes every guess's pictures and keypoint files into its AI
+folder, so two runs at once read each other's. Before the first call the run takes a kernel lock on
+`.arp_smart.lock` in that folder (`ARP_AI_DIR`, else the add-on's AI path), without blocking the
+window: a second run waits, prints a line every 30 s, and fails (exit 1) after `--lock-wait` (900 s).
+`--timeout` counts from the lock on. The kernel lets go when Blender ends, killed or not, so a crashed
+run never leaves the folder locked. The report's `lock` gives the path and how long the run waited.
+`autorig.py` passes `--timeout 900 --lock-wait 900` and kills the window only past both and the
+watchdog's margins, so a run waiting for the lock is never killed while it waits.
 
 Before the first call it turns off saving of preferences (quitting would otherwise store the run's
 settings), sets the view's smooth transitions off, makes the scene's root collection active (the
@@ -102,10 +111,11 @@ folder, set in memory only; an empty folder tries the fallback without touching 
 | `--facial`, `--no-facial` | on | the face step |
 | `--eyes` | proxy | `proxy` or `none`, as above; `auto` lets the add-on find separate eyeball objects (a mesh that has them; it fails on a single-mesh character); `objects` takes `--eye-glb` and `--eye-frame-glb` (autorig passes them with `--eyes`) |
 | `--body-samples` | 30 | front pictures per body guess (1–30; 0 leaves the add-on's setting as the file holds it, 10 in a new file). The add-on averages them, the camera turned a random whole degree in −15..15 for each after the first: at 10 a guess scatters about 2 mm rms per marker (about 7 mm at the knee, up to 15 mm), at 30 nearly every angle is used and it scatters under a millimetre (the wrist about 0.3 mm); a guess takes somewhat longer |
-| `--finger-samples` | the add-on's | hand pictures per finger guess |
+| `--finger-samples` | the add-on's (10) | hand pictures per finger guess, 2–30; the camera sweeps 65° plus 4° per picture past 5. More pictures did not steady the guess: its spread comes from which finger the AI sees where, not from the pictures' count |
 | `--body-runs` | 3 | body guesses: per marker the guess nearest the markers' median is put back, one of the AI's own (a marker and its mirror move together, so they keep the same guess). The hand marker is the wrist Go! builds on when the AI's wrist is taken, so its run-to-run drift reaches the rig, and the elbow placed from the wrist with it |
-| `--finger-runs` | 5 | finger guesses per count: a finger joint moves by up to about a centimetre from run to run, so per finger the run nearest that finger's per-marker median is put back on the markers Go! reads (each finger one guess). 1 is the add-on's single guess |
-| `--timeout` | 600 s | the whole chain; on a timeout the result is written and Blender quits. The inference programs are CPU-bound, so a busy machine is slow |
+| `--finger-runs` | 9 | finger guesses per count: a gloved hand's finger can land on its neighbour's lane in some guesses (a joint off by one to two centimetres), so per finger the run nearest that finger's per-marker median is put back on the markers Go! reads (each finger one guess). More runs keep steadier fingers (from 5 to 9 the kept joints wander about a millimetre less), at one to two seconds a guess on an idle machine; a finger the AI puts on the wrong lane in most guesses stays there. 1 is the add-on's single guess |
+| `--timeout` | 600 s | the whole chain from the lock on; on a timeout the result is written and Blender quits. The inference programs are CPU-bound, so a busy machine is slow |
+| `--lock-wait` | 900 s | how long a run waits for another on the same AI folder |
 
 ## The result (`autorig-smart/1`)
 
@@ -115,11 +125,11 @@ World space, metres, +Z up, facing −Y, `.L` on +X: the frame of `autorig-marke
 |---|---|
 | `body_markers` | `root`, `neck`, `chin`, `head_tip` and the sided `shoulder`, `elbow`, `hand`, `hand_tip`, `thigh`, `knee`, `foot` `.L/.R` |
 | `body_runs` | `runs`, `spread_m` (the worst marker's distance from the median), `marker_spread_m` (each marker's); `failed_after` and `error` when a later guess failed and the good ones were kept |
-| `fingers` | `requested`, `count`, `fell_back` (5 failed, 4 used), `names`, `markers` per joint (`thumb1.L` … `pinky4.R`, 4 the tip), and `runs`: how many guesses, the run `kept` per finger, and `spread_m` (the worst marker's distance from the median) |
+| `fingers` | `requested`, `count`, `fell_back` (5 failed, 4 used), `names`, `markers` per joint (`thumb1.L` … `pinky4.R`, 4 the tip), `tries` (each guess; `restore` on the one that put back markers a failed guess took), and `runs`: how many guesses, the run `kept` per finger, `spread_m` (the worst marker's distance from the median) and `finger_spread_m` per finger |
 | `facial` | whether it ran, the features the add-on kept, keypoints found, the eye proxies |
 | `refs` | per reference bone: `head`, `tail`, `roll`, `group` (body, finger, facial, ear), `parent` |
 | `rig_matrix_world` | Go!'s rig object, so a reader can check it holds no rotation |
-| `steps`, `warnings`, `blend`, `blend_markers`, `elapsed_s` | each operator's seconds and error; what a person should look at; the saved files |
+| `steps`, `warnings`, `blend`, `blend_markers`, `elapsed_s`, `lock` | each operator's seconds and error; what a person should look at; the saved files; the lock's path and wait |
 | `gates`, `pass` | gate/1 |
 
 | Gate | Passes when |
@@ -163,7 +173,13 @@ blender -b Runner.blend -P scripts/arp_markers.py -- --mesh Runner --smart rig/R
   finger joints in `landmarks` follow, so `contract_bones` does too. `fingers.mode` is `ai`, with
   `count`, `names` and the slices' own verdict under `fingers.slices`. A finger the AI did not fit
   (the add-on's four-finger hand has no index) keeps the fixed shape, so the contract still gets 30
-  finger bones; a joint a person adjusted keeps its position. Fingers are `.l` only, mirrored.
+  finger bones; a joint a person adjusted keeps its position. Fingers are `.l` only, mirrored. Each
+  joint then goes onto its finger's section centre, across the chain only (`reference/markers.md`,
+  Fingers; `--no-finger-snap` keeps the AI's points): repeated reads keep their differences along the
+  finger and in which finger the AI saw where, not across it.
+- **The head top under a cap or a helmet** comes from the AI when its head tip lies under the
+  slices' and `agrees` (within `--smart-tol`): a hat's crown reads like a skull in the cuts, and the
+  AI puts the head tip on the skull under it. Method `ai_head_tip`, `smart.used.head_tip`.
 - **The face comes from the AI.** Every facial and ear reference goes into `arp_refs` and `facial`
   is true; `.r` face references are taken as Go! placed them (it projects each side on its own), not
   mirrored. The pipeline turns the face (and the ears) on at the head and places each one
@@ -182,9 +198,12 @@ blender -b Runner.blend -P scripts/arp_markers.py -- --mesh Runner --smart rig/R
 
 Read these off the pictures before taking either side:
 
-- **Head top.** The AI's head top is the skull under the hair; the slices take the highest vertex,
-  a hair spike included. A spiky or tall hairstyle raises H and pushes the slice shoulder below its
-  window, which is the case the AI check exists for.
+- **Head top.** The AI's head top is the skull under the hair or the hat. The slices take the
+  skull's top under hair that stands off it (spikes, a tuft: `measured_skull`) and the highest vertex
+  otherwise, a cap's crown included; there the AI's lower head tip is taken when the two agree. A big
+  cap on a chibi puts the AI's tip further down than `--smart-tol`, and the slices' stays: check the
+  side picture. A tall hairstyle still raises H and can push the slice shoulder below its window,
+  which is the case the AI's window check exists for.
 - **Shoulder.** The AI puts it at the top of the deltoid; the slices at armpit height, inside the
   joint.
 - **Hips.** The AI's sit higher, near the waistband, closer to the anatomical joint; the slices sit

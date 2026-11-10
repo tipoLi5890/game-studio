@@ -19,6 +19,7 @@ numbers, compare sets, and look at the frames the report names.
 | `motion.loop_seam_ratio` | the wrap's distance over the mean ordinary step; `saturated` says when a skipped stretch cannot read | far above 1 (a pop) or far below 1 (a stall) | a loop of 3+ frames |
 | `motion.flicker_share` | the largest share of a frame's stable silhouette that flashes A → B → A. `frame` names it | higher | 3+ frames |
 | `motion.limb_swap_frames` | how many frames have their legs' looks on the wrong sides. `frames` lists them, `method` says how they were read, `checked` how many frames could be | more | 3+ frames, legs that differ in colour or shading |
+| `motion.lead_leg` | 1 when the same leg is in front in every frame read (a run whose legs swing but never trade places), 0 when the forward leg changes. `lead` names it (`near` or `far`, with a facing), `read` counts the frames read, `swing` how much the legs' spacing changes | 1 | a side or three-quarter run or walk of 3+ frames |
 
 The identity gates carry the DINOv2 cosine as `value` and the SigLIP 2 cosine beside it
 (`siglip2`; for a min, `siglip2_at` names its own lowest pair). DINOv2 follows shape, parts and
@@ -48,6 +49,12 @@ a `frames.json`. Whether the set loops comes from the sidecar's `loop`; a bare f
 The identity gates need torch. `embed.py` (beside this script) measures them. Every run writes
 `pairs.json` next to the report, with the pairs it needs and paths relative to that folder. Give each
 set its own report folder: a second run in the same folder replaces its `pairs.json`.
+
+SigLIP 2 loads its vision tower only: `embed.py` fetches the vision tensors' byte range of the
+pinned checkpoint (about 370 MB of its 1.5 GB; the text tower and the tokenizer are never fetched),
+checks it against the pinned sha256 and offsets, and keeps it in `$UNITY_DEV_MODEL_CACHE` (default
+`~/.cache/unity-dev`). A full checkpoint already in the Hugging Face cache is sliced locally instead.
+The cosines are those of the full model's image features.
 
 1. Run `audit_identity.py` here. The identity gates read `value: null` and are listed under
    `not_measured`.
@@ -137,12 +144,39 @@ Limits of the limb read:
 - A cycle that changes sides on every frame reads every frame as a swap. Check it with the onion
   skin (`audit_frames.py --onion`).
 - A run whose same leg leads in every frame never trades sides: it reads 0 swaps and says nothing
-  about legs that never alternate. Look at the frames.
+  about legs that never alternate: `motion.lead_leg` reads that.
 - Only the legs are read. Arms cross the torso too often for a side split.
+
+**The lead leg** (`motion.lead_leg`). A generated run often swings its legs without ever trading
+them: the near leg is in front in every frame. The limb swap cannot see that, so this gate reads
+which leg is forward. In each frame with the legs apart (the two leg blobs, as above), three cues
+vote for which blob is the near leg:
+
+| Cue | Votes for | Abstains below |
+|---|---|---|
+| draw order | the blob whose inner outline, carried on above the crotch along its slope, meets an L\* step edge (the near leg is drawn over the far one) | a 0.5 difference in that share of rows; rows where the two outlines still coincide are not counted |
+| light | the brighter blob (median L\*) | 3 L\* |
+| area | the larger blob | 1.3 times |
+
+A frame is read when two cues agree and none disagrees. The near blob on the same side in every
+read frame is the same leg forward in every frame: the gate reads 1. The facing (`--facing`, or the
+head's offset from the torso axis when every frame puts it on the same side by 0.025 of the height)
+only names that leg, `near` or `far`; without it `lead` is null and a warning says why. Null, with
+the reason, when:
+
+- the legs' spacing changes by less than 0.10 of its largest over the clip (an idle, a stand);
+- fewer than half the frames are read: legs that look alike (a front view such as a cheer), legs
+  that move together (a hop), or cues that disagree;
+- fewer than 3 frames, or opaque frames.
+
+Limits: on painted or rendered art without outlines the draw-order cue rarely speaks, so the read
+rests on light and area, which a lit far leg or a foreshortened near leg can mislead; a frame they
+split on is dropped, not misread. A 0 says the forward leg changed in at least one frame read, not
+that the cycle is even. Check a 1 on the onion skin before regenerating.
 
 ## 5. The report
 
-`--out REPORT.json` is gate/1 (`schemas/gate-1.json`) with `pass: true` and all seven gates, plus:
+`--out REPORT.json` is gate/1 (`schemas/gate-1.json`) with `pass: true` and all eight gates, plus:
 
 | Key | What it holds |
 |---|---|
@@ -152,7 +186,8 @@ Limits of the limb read:
 | `detail.seated` | the reference frame and each frame's move, px |
 | `detail.flicker_share` | the share per frame |
 | `detail.limbs` | `method` (the read used, or the last tried when the gate is null), `checked`; by colour: the reference frame, the two sides' CIE76 separation, each frame's state (1 straight, -1 crossed, 0 unread); by shape also: `apart` and `contrast_de` per frame, and `links` per consecutive pair (the wrap last; 1 kept, -1 traded, 0 not compared) |
-| `warnings` | embeddings asked for (`--sims` / `--embed`) and not measured; a saturated seam |
+| `detail.lead_leg` | per frame: `apart`, `near` (left, right or null), `forward` (near or far, with a facing), `votes` (each cue's vote, `draw_support`, `l_star`, `px`); `spacing` per frame over the height |
+| `warnings` | embeddings asked for (`--sims` / `--embed`) and not measured; a saturated seam; a lead leg read without a facing |
 
 Exit codes: 0 the report was written · 1 usage · 2 no frame to read (the report has
 `pass: false` and `refused`).

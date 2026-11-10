@@ -204,10 +204,15 @@ old dialect.
 
 ## review/1
 
-- **Two sheets, one checklist.** `sheets` is `[a, b]`: a in the spec's cell order (`order: null`),
-  b the same cells shuffled by `contact_sheet.py --order` (`order[k]` = the spec item in cell k,
-  `seed` from the subject's sha256). Every checklist item is answered on each:
+- **Two passes, one checklist.** For one sheet, `sheets` is `[a, b]`: a in the spec's cell order
+  (`order: null`), b the same cells shuffled by `contact_sheet.py --order` (`order[k]` = the spec item
+  in cell k, `seed` from the subject's sha256). A spec of several sheets gives every sheet an a and a
+  b entry, each naming its `sheet` (`NAME-SHEET.a.png`, `NAME-SHEET.b.png`); `labels` then lists every
+  sheet's labels, unique across sheets. Every checklist item is answered once looking at the a sheets
+  and once looking at the b sheets:
   `answers.a` / `answers.b` = `{id: {answer: defect | clear | unsure, view: label | null, note}}`.
+- **Compatible.** A one-sheet review keeps the `[a, b]` shape it always had and still validates;
+  readers that walk `sheets` for `path` and `sha256` read either shape.
 - **Flagged** = defect or unsure in either pass, or the passes disagree. `verdict` is `draft`
   until `prereview.py check` writes `clear` (nothing flagged) or `flagged`.
 - **Paths** (the sheets, the subject) are relative to the review file's folder; `subject.sha256`

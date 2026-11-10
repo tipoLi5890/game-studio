@@ -72,6 +72,7 @@ SELFTESTS = [
     ('codex-visual/scripts/pick_key.py', ['--selftest'], ['numpy', 'pillow']),
     ('codex-visual/scripts/pixel_ops.py', ['--selftest'], ['numpy', 'pillow']),
     ('codex-visual/scripts/sheet_to_frames.py', ['--selftest'], ['numpy', 'pillow']),
+    ('codex-visual/scripts/slice_grid.py', ['--selftest'], ['pillow']),
     ('comfyui-asset-generation/scripts/camera_gate.py', ['selftest'], ['numpy', 'pillow']),
     ('comfyui-asset-generation/scripts/cubism_psd.py', ['--selftest'], ['numpy', 'pillow', 'scipy']),
     ('comfyui-asset-generation/scripts/graph_diff.py', ['--selftest'], ['stdlib']),

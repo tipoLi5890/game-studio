@@ -118,7 +118,7 @@ the base colour and uses the base colour as its prior.
 ```bash
 python3 "$MTP/paint_loop.py" out/runner_r01/runner.glb \
   --concept views/runner --sheet runner_sheet.png --out paint/runner \
-  --kind character --subject "courier runner" --detail head --server "$COMFYUI_SERVER_URL"
+  --kind character --subject "courier runner" --detail head,feet --server "$COMFYUI_SERVER_URL"
 
 python3 "$MTP/paint_loop.py" out/backpack_r01/backpack.glb \
   --concept views/backpack --sheet backpack_sheet.png --out paint/backpack \
@@ -126,11 +126,12 @@ python3 "$MTP/paint_loop.py" out/backpack_r01/backpack.glb \
 ```
 
 `--server` falls back to `COMFYUI_SERVER_URL`, then the client's config. Each view prints one JSON
-line (`gates.md` §6). A runner takes about 16 painted views plus three head passes, a few minutes
-on a local server; a prop reaches about 0.8 of its seeable surface (`projection.md` §6).
+line (`gates.md` §6). A character takes its anchors, the next-best cameras and the detail passes (a
+chibi: `--detail head` only, its feet close-ups come back as a whole small figure); a prop's
+underside often stays on the prior (`projection.md` §6).
 
 Order of what happens per view: the camera (`projection.md` §1, §5) → the guide render (clay for
-the first view, context after — `painting.md` §5) → up to three paint tries, six for a head detail
+the first view, context after — `painting.md` §5) → up to three paint tries, six for a detail
 pass (`painting.md` §1–3) →
 registration and gates (`gates.md`) → despill, colour match, projection (`projection.md` §3–4) →
 `state.npz` and `report.json` saved.
@@ -147,12 +148,13 @@ An interrupted run continues from its last saved view:
 
 ```bash
 python3 "$MTP/paint_loop.py" out/runner_r01/runner.glb --concept views/runner --sheet runner_sheet.png \
-  --out paint/runner --kind character --subject "courier runner" --detail head --resume
+  --out paint/runner --kind character --subject "courier runner" --detail head,feet --resume
 ```
 
 Same mesh, same `--out`, same `--res`. Raising `--max-views` on resume paints more cameras; detail
 passes already in `report.json` are not repeated, and a trailing run of rejected next-best views
-still counts toward the three that stop the loop (rejected anchors do not).
+still counts toward the three that stop the loop once coverage is at its floor (a part: its
+`--target`; rejected anchors do not count).
 
 Exit codes: 0 done; 1 usage error, including a GLB whose base colour cannot be written (checked
 before the first paint job); 3 no view painted, or the paint server unreachable or not configured

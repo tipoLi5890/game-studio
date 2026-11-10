@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/review-1.json",
   "title": "review/1 — a pre-review of one review sheet against a fixed defect checklist",
-  "description": "Written by codex-visual prereview.py (`new` writes the draft, `answer` and a direct edit fill `answers`, `check` writes `flagged` and `verdict`); read by registry_ingest.py. Every checklist item is answered twice, on sheet a (the spec's cell order) and sheet b (the same cells permuted). A review is a pre-review: it never approves anything, a person does (registry.py status ID approved). Paths (the sheets, the subject) are relative to the review file's folder, absolute only where no relative path exists.",
+  "description": "Written by codex-visual prereview.py (`new` writes the draft, `answer` and a direct edit fill `answers`, `check` writes `flagged` and `verdict`); read by registry_ingest.py. Every checklist item is answered twice, on the a sheets (the spec's cell order) and the b sheets (the same cells permuted); a review of several sheets has an a and a b entry for each, named by `sheet`. A review is a pre-review: it never approves anything, a person does (registry.py status ID approved). Paths (the sheets, the subject) are relative to the review file's folder, absolute only where no relative path exists.",
   "type": "object",
   "required": [
     "schema",
@@ -60,38 +60,40 @@
       }
     },
     "sheets": {
-      "description": "the two sheets the checklist was answered on: a in the spec's order, b permuted",
+      "description": "the sheets the checklist was answered on: [a, b] for one sheet (a in the spec's order, b permuted); for a spec of several sheets, every sheet once as a and once as b, each entry naming its `sheet` (prereview.py writes the a entries first)",
       "type": "array",
       "minItems": 2,
-      "maxItems": 2,
-      "prefixItems": [
-        {
-          "allOf": [
-            {
-              "$ref": "#/$defs/sheet"
-            },
-            {
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/sheet"
+          },
+          {
+            "if": {
               "properties": {
                 "name": {
                   "const": "a"
-                },
+                }
+              }
+            },
+            "then": {
+              "properties": {
                 "order": {
                   "type": "null"
                 }
               }
             }
-          ]
-        },
-        {
-          "allOf": [
-            {
-              "$ref": "#/$defs/sheet"
-            },
-            {
+          },
+          {
+            "if": {
               "properties": {
                 "name": {
                   "const": "b"
-                },
+                }
+              }
+            },
+            "then": {
+              "properties": {
                 "order": {
                   "type": "array"
                 }
@@ -100,7 +102,49 @@
                 "seed"
               ]
             }
+          }
+        ]
+      },
+      "contains": {
+        "properties": {
+          "name": {
+            "const": "b"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "maxItems": 2,
+          "items": {
+            "not": {
+              "required": [
+                "sheet"
+              ]
+            }
+          },
+          "prefixItems": [
+            {
+              "properties": {
+                "name": {
+                  "const": "a"
+                }
+              }
+            },
+            {
+              "properties": {
+                "name": {
+                  "const": "b"
+                }
+              }
+            }
           ]
+        },
+        {
+          "items": {
+            "required": [
+              "sheet"
+            ]
+          }
         }
       ]
     },
@@ -109,7 +153,7 @@
       "items": {
         "type": "string"
       },
-      "description": "the cell labels, in the spec's order"
+      "description": "the cell labels, in the spec's order (every sheet's, in sheet order; unique across sheets when there are several)"
     },
     "checklist": {
       "type": "array",
@@ -290,6 +334,11 @@
           ],
           "minimum": 0,
           "description": "the --order seed sheet b was composed with; null for a sequence stage (S8, A2), whose sheet b is the spec reversed"
+        },
+        "sheet": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "description": "the sheet's name in a spec of several sheets (NAME-SHEET.a.png / .b.png); absent for a one-sheet review"
         }
       }
     },

@@ -367,8 +367,22 @@ blender -b --factory-startup -P scripts/assemble_parts.py -- hands ArtDirection/
    the cuff, at 40 % brightness. Without a free block, the nearest texel in brightness is used. The cap
    never takes body texels, and no extra material is added.
 
+**`gate`** (after each hand job, numpy) runs `generation.collapsed` first, on the GLB as the job wrote
+it (normalised to its unit cube). A collapsed job is a heap of shards: the report then carries only
+that gate, since registration and finger slices on shards read nothing. **`mirror`** writes the
+opposite hand's passing GLB mirrored across x (POSITION, NORMAL and TANGENT x negated, tangent w
+negated, each triangle's winding reversed, bounds rewritten; UVs, materials and textures kept; a mesh
+node with a transform is refused), the mirror route's candidate for a hand whose every seed failed;
+`gate` then runs on it as on any job (the mirror is not turned toward the other arm):
+
+```
+python3 scripts/hand_parts.py gate   PLAN.parts.json --part hand_r --glb gen/hand_r/hand_r_0.glb --json-out gate_0.json
+python3 scripts/hand_parts.py mirror gen/hand_l/hand_l.glb --out gen/hand_r/hand_r_mirrored.glb
+```
+
 | Gate | Limit | Catches |
 |---|---|---|
+| `generation.collapsed` | largest bounding-box side ≥ 0.80 of the unit cube and ≤ 0.003 of the area in slivers (longest edge² / area > 50); value: the side, `sliver_area_share`, `components`, `largest_share` beside it | a job that returned shards from good views: another seed, then the mirror route |
 | `part.register.*` | scale ± 5 %, RMS ≤ 3 % of the region height, rotation ≤ 6° | a part from another crop, a turned hand: generate again (another seed) |
 | `hand.fingers` | ≥ 4 sections in ≥ 30 % of 40 slices, 0.55–0.95 of the hand's length | fused fingers, or a reduction that fused them |
 | `hand.triangles` | ≤ `--hand-ratio` × the anchor's triangles | hands outweighing the body (two Template hands are half a character's triangles) |
@@ -461,6 +475,7 @@ eyeball is a small renderer of its own with that same material, turned by `LeftE
 | `eye.rim_gap` or `eye.poke` fails | The head's surface at the eye does not follow a ball (a flat or bulging paint surface): check `eyes.png`; repaint or regenerate the head, never a larger limit |
 | `eyes.poke_turned` fails | `pivot_offset_after` is not 0: an eye bone could not be moved (a renamed bone), or skin still rides a bone that turns with the eye; look at the turned poses. Never a larger limit |
 | `degraded`, eyes on `Head` | The face was not built: rig again with `--eyes` and `--facial` |
+| `generation.collapsed` fails on every seed of one hand | The job breaks this hand into shards from good views (the views are not the cause): the mirror route takes the other hand's passing GLB (`comfyui-asset-generation` → `image-to-3d-parts.md` §Hands); look at `gen/<hand>/mirror_sides.png` for a watch or band the mirror carries across |
 | `hand.fingers` fails after `hands` but passed at `gate` | The hand came over budget and the collapse fused or tore it: generate it at its budget (`part_views.py generate --hand-ratio`), never a lower finger limit |
 | `seam.hidden` fails on a hand | Look at `hands.png` from below the wrist: a cuff the wrist plane missed (`wrist.plane` perpendicular, few `sectors`) or a forearm drawn wider than the sleeve |
 | `ship` refused: faces cross a UV cell border | The part's UVs wrap (a cylinder map, a seam across 0/1): re-unwrap that part or cut the seam, then merge again |

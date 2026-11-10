@@ -11,7 +11,7 @@ usage (Blender, headless):
     blender -b --factory-startup -P deform_gate.py -- --selftest
 options: [--map REPORT_OR_ROLE_MAP.json] [--poses all|arms_up,deep_squat,...|all,jaw_open] [--steps 2]
          [--volume-max 0.35] [--intersect-p95 0.08] [--cross-side-max 0.05] [--hinge-blend-min 0.03]
-         [--skirt MARKERS.json] [--tear-stretch 3.0] [--tear-max 0.002] [--body human|chibi]
+         [--skirt MARKERS.json] [--tear-stretch 3.0] [--tear-max 0.002] [--spike-max 5.0] [--body human|chibi]
          [--out REPORT.json] [--render DIR]
 
 Bones are named by the humanoid contract (`unity-rigged-character` -> humanoid-contract.md).
@@ -51,7 +51,8 @@ upper arm (two limbs of radius r touch r / tan(half the inner angle) from the hi
 
 Measures, on the outward-facing skin only. An inward-facing inner shell, back to back with the
 skin (some image-to-3D generators always write one; mesh_check reports it as inner_shell), would
-cancel the skin's cones and cross the skin as it folds, so it is left out of both measures: a
+cancel the skin's cones and cross the skin as it folds, so it is left out of every measure but the inner
+crossing: a
 triangle with a sheet facing the other way right behind it (within 0.01 x the height) from which no
 ray (its normal and six directions 70 degrees around it) leaves the mesh lines a closed cavity.
 The skin sees out, folds included, and a single skin has no sheet behind it, so both keep every
@@ -73,6 +74,21 @@ triangle. The report gives outward_triangles and inward_triangles.
                no vertex) in the pose and did not at rest, divided by the outward triangles that moved (any vertex more than
                0.1 % of the height). Counted with Blender's BVH overlap; a double shell or an
                accessory that already crosses the body at rest is not counted again.
+  spikes       per sample, on the outward skin's welded vertices: a vertex farther than SPIKE_LEN (0.04)
+               x the height from the mean of its edge neighbours and farther than SPIKE_REST (3) x its own
+               offset at rest (a fingertip is pointed at rest), read by its sharpness, that offset over its
+               mean rest edge length. A shard torn out of an armpit or a hem pulled across the body by a
+               neighbour on another bone reads 6 and up; a crease in a blended skin stays short or blunt.
+  stretch      per sample, every outward edge's posed length over its rest length, the whole skin (report
+               only: p99, max, the count past --tear-stretch, the most stretched edges' vertices)
+  tear         per sample, the bone-boundary edges: outward edges whose two ends' heaviest deform bones differ
+               (two different fingers excepted: fingers fused at rest part as they curl, which is the mesh, not
+               the bind). Of those opening wider than TEAR_OPEN (0.02) x the height, the largest stretch (posed over
+               rest length); 0 when none opens that wide (report only). Each named edge carries its opening, rest
+               length and concentration: its stretch over the median stretch of the other edges at its two ends
+               (a seam torn open stretches one row; a skin stretched whole spreads it over its neighbours)
+  inner crossing  per sample, the inward-facing inner-shell triangles that cross an outward triangle and did
+               not at rest, over the inner triangles that moved (report only)
 
 Gates (each failing one makes exit 2):
   deform.volume_loss_max          the largest loss over every sample at the elbows, knees, wrists,
@@ -116,17 +132,27 @@ Gates (each failing one makes exit 2):
                                   vertices Hand and the finger bones hold >= 0.5 of): a mitten bound as four
                                   strips, one per finger chain, opens between them when only Middle bends;
                                   bound to one chain (autorig.py mitten_bind) it bends whole. Same limits.
+  deform.spike                    the sharpest spike over every sample <= --spike-max (5.0); 0 when none
+Report-only (pass true, report_only true, no margin): deform.stretch_p99 (the worst sample's p99 of the
+whole-skin stretch), deform.inner_crossing (the worst sample's inner-crossing share) and deform.tear (the
+worst sample's tear; null with tear.reason when the weights do not line up with the mesh).
 
 Report: {tool, armature, mesh, height, triangles, outward_triangles, inward_triangles, poses: {name: {samples: [{t, new_intersections, moved,
 ratio, volume_loss: {joint: loss}}], joints_not_measured, bent (the bones the pose turns), skipped?}}, volume_loss_max {value, pose,
 joint}, ball_joint_loss_max,
-self_intersection {p95, max, pose}, skin {cross_side {band_m, L/R {share, vertices, held, bones (the other side's
+self_intersection {p95, max, pose}, spike {value, pose, t, length, rest_x, vertices, top [[vertex, sharpness,
+offset / height, heaviest bone, its weight]]}, stretch {pose, t, edges, over, share, p99, max, max_any, top [[vertex,
+stretch, bone, weight]]}, tear {value, pose, t, open_min (TEAR_OPEN), edges, opened (edges past it), top [[vertex, vertex, stretch, opening / height, rest /
+height, concentration, bone, bone]]}, inner_crossing {pose, t, triangles, moved, share, top [[vertex, bone, weight]]}
+(each sample carries its own spike, stretch, tear and inner_crossing), skin {cross_side {band_m, L/R {share, vertices, held, bones (the other side's
 bones holding weight there: their summed weight)}}, hinge_blend {joint:
-{blended, vertices}}}, renders?,
+{blended, vertices}}}, renders? {pose: {front, side, hand (fist, mitten)}: absolute paths}, render_focus?,
 gates [{name, value, limit, pass, margin?}], schema, pass}: a gate/1
 report (schemas/gate-1.json). `margin` is the signed distance to the limit (gate_margin: + safe, - failing),
-written on the numeric gates: volume_loss_max and self_intersection_p95 (<=), hinge_blended (>=), and the
-skirt and mitten tears (<=) when their edges were read. A refused input reports pass false, no gates,
+written on the numeric gates: volume_loss_max, self_intersection_p95 and spike (<=), hinge_blended (>=), and
+the skirt and mitten tears (<=) when their edges were read. --render draws every pose at its full extent through
+one focus, the union box of all posed meshes (render_focus), so all front pictures share one scale and so do
+all side ones; fist and mitten add `hand`, the left hand close up, front and side side by side. A refused input reports pass false, no gates,
 `refused` and `error`.
 
 Prints one JSON object. Exit codes: 0 every gate passed (or --selftest passed); 2 a gate failed;
@@ -160,6 +186,10 @@ GATED = ("LowerArm", "LowerLeg", "Spine", "Chest", "UpperChest", "Hand", "Foot")
 HINGES = ("LowerArm", "LowerLeg")
 HINGE_SKIN_REACH = 1.25   # a hinge patch with too few triangles reaches this x its nearest skin (a short thick limb)
 HEM_RADIUS = 1.3          # a hinge patch that does not wrap: keep the skin within this x the limb's own radius
+SPIKE_LEN = 0.04          # a spike vertex sits farther than this x the height from its one-ring's mean ...
+SPIKE_REST = 3.0          # ... and farther than this x its own offset at rest
+TEAR_OPEN = 0.02          # the tear reading counts a bone-boundary edge only once it opens wider than this x the height
+TOP = 5                   # the spike, stretch, tear and crossing readings name this many vertices (tear: edges)
 CHIBI_ARMS_UP = 45.0      # --body chibi: arms_up stops this many degrees from vertical (default 20)
 CHIBI_ELBOW = 90.0        # --body chibi: elbow_120 bends this far (default 120)
 CENTRE = ("Root", "Hips", "Spine", "Chest", "UpperChest", "Neck", "Head")
@@ -740,6 +770,145 @@ def tear_reading(v, edges, rest, stretch) -> dict:
             "p99": round(float(np.percentile(r, 99)), 3), "max": round(float(r.max()), 3)}
 
 
+def skin_graph(v_rest, tri, ids) -> dict:
+    """The outward skin as a graph of welded vertices: `first` (a vertex row per welded id), `edges` (welded id
+    pairs of the outward triangles), and per welded id at rest its one-ring offset `r0` (distance to the mean of
+    its edge neighbours), its mean edge length `ring` and `used` (on an outward triangle)."""
+    ids = np.asarray(ids)
+    n = int(ids.max()) + 1 if len(ids) else 0
+    first = np.zeros(n, dtype=np.int64)
+    first[ids[::-1]] = np.arange(len(ids))[::-1]
+    t = ids[tri] if len(tri) else np.zeros((0, 3), dtype=np.int64)
+    e = np.unique(np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1), axis=0)
+    e = e[e[:, 0] != e[:, 1]]
+    g = {"first": first, "edges": e, "n": n}
+    r0, count = ring_offsets(np.asarray(v_rest)[first], g)
+    vw = np.asarray(v_rest)[first]
+    length = np.zeros(n)
+    rest = np.linalg.norm(vw[e[:, 0]] - vw[e[:, 1]], axis=1)
+    np.add.at(length, e[:, 0], rest)
+    np.add.at(length, e[:, 1], rest)
+    g.update(r0=r0, ring=length / np.maximum(count, 1), used=count > 0)
+    return g
+
+
+def ring_offsets(vw, g) -> tuple[np.ndarray, np.ndarray]:
+    """(per welded vertex the distance to the mean of its edge neighbours, its neighbour count)."""
+    e, n = g["edges"], g["n"]
+    acc, count = np.zeros((n, 3)), np.zeros(n)
+    np.add.at(acc, e[:, 0], vw[e[:, 1]])
+    np.add.at(acc, e[:, 1], vw[e[:, 0]])
+    np.add.at(count, e[:, 0], 1)
+    np.add.at(count, e[:, 1], 1)
+    r = np.linalg.norm(vw - acc / np.maximum(count, 1)[:, None], axis=1)
+    return np.where(count > 0, r, 0.0), count
+
+
+def spike_reading(v, g, height, length: float = None, rest_x: float = None, top: int = 5) -> dict:
+    """Spike vertices in one posed sample: a welded skin vertex whose offset from its one-ring's mean is longer
+    than `length` x the height and `rest_x` x its offset at rest (a vertex pointed at rest, a fingertip, is not
+    one), read by its sharpness, that offset over the vertex's mean rest edge length. value: the sharpest (0.0
+    when none); top: the sharpest few as (vertex row, sharpness, offset / height)."""
+    length = SPIKE_LEN if length is None else length
+    rest_x = SPIKE_REST if rest_x is None else rest_x
+    r, _ = ring_offsets(np.asarray(v)[g["first"]], g)
+    sharp = r / np.maximum(g["ring"], 1e-5 * height)
+    hit = np.nonzero(g["used"] & (r > length * height) & (r > rest_x * g["r0"]))[0]
+    order = hit[np.argsort(-sharp[hit])][:top]
+    return {"value": round(float(sharp[hit].max()), 3) if len(hit) else 0.0, "vertices": int(len(hit)),
+            "top": [(int(g["first"][i]), round(float(sharp[i]), 2), round(float(r[i] / height), 4)) for i in order]}
+
+
+def finger_key(contract: str | None) -> str:
+    """'Index.L' for a finger's contract bone (Index1.L .. Index3.L), '' for any other."""
+    base, _, side = (contract or "").partition(".")
+    base = base.rstrip("123")
+    return f"{base}.{side}" if base in FINGERS else ""
+
+
+def boundary_edges(v_rest, g, W, names, own, height) -> dict | None:
+    """The skin's bone-boundary edges for the tear reading: the welded outward edges (skin_graph) whose two ends'
+    heaviest deform bones differ, except an edge between two different fingers (fingers a generator fused at rest
+    part as they curl: that is the mesh, not the bind). Every outward edge's rest length is kept too, for the
+    concentration of a named edge. None when the weights do not line up with the mesh."""
+    if W is None:
+        return None
+    first, e = g["first"], g["edges"]
+    a, b = first[e[:, 0]], first[e[:, 1]]
+    v_rest = np.asarray(v_rest)
+    rest = np.linalg.norm(v_rest[a] - v_rest[b], axis=1)
+    ok = rest > 1e-4 * height
+    dom = np.where(W.max(axis=1) > 0, W.argmax(axis=1), -1) if W.shape[1] else np.full(len(W), -1)
+    fing = np.array([finger_key(own.get(n)) for n in names] + [""])
+    fa, fb = fing[dom[a]], fing[dom[b]]
+    bnd = ok & (dom[a] >= 0) & (dom[b] >= 0) & (dom[a] != dom[b]) & ~((fa != "") & (fb != "") & (fa != fb))
+    ends = np.concatenate([e[:, 0], e[:, 1]])
+    order = np.argsort(ends, kind="stable")
+    start = np.searchsorted(ends[order], np.arange(g["n"] + 1))
+    return {"a": a, "b": b, "w": e, "rest": np.where(ok, rest, 1.0), "ok": ok, "idx": np.nonzero(bnd)[0],
+            "inc": np.concatenate([np.arange(len(e))] * 2)[order], "start": start, "dom": dom}
+
+
+def boundary_tear(v, te, height, top: int = 5) -> dict:
+    """The tear in one posed sample: of the bone-boundary edges (boundary_edges) opening wider than TEAR_OPEN x the height
+    (posed length - rest length), the largest stretch (posed over rest length); 0.0 when none opens that wide. top:
+    the most stretched few as (vertex row, vertex row, stretch, opening / height, rest length / height,
+    concentration), the concentration that stretch over the median stretch of the other outward edges at its two
+    ends (a seam torn open stretches one row of edges while the skin either side keeps its length; a skin stretched
+    whole spreads it over its neighbours)."""
+    if te is None:
+        return {"value": None, "reason": "the weights do not line up with the mesh"}
+    v = np.asarray(v)
+    r = np.where(te["ok"], np.linalg.norm(v[te["a"]] - v[te["b"]], axis=1) / te["rest"], 1.0)
+    idx = te["idx"]
+    opening = (r[idx] - 1.0) * te["rest"][idx] / height
+    hit = idx[opening > TEAR_OPEN]
+    out = {"value": round(float(r[hit].max()), 3) if len(hit) else 0.0, "edges": int(len(idx)), "opened": int(len(hit)),
+           "top": []}
+    for j in hit[np.argsort(-r[hit])][:top]:
+        p, q = te["w"][j]
+        nb = [k for k in np.concatenate([te["inc"][te["start"][p]:te["start"][p + 1]],
+                                         te["inc"][te["start"][q]:te["start"][q + 1]]]) if k != j]
+        med = float(np.median(r[nb])) if nb else 1.0
+        out["top"].append((int(te["a"][j]), int(te["b"][j]), round(float(r[j]), 2),
+                           round(float((r[j] - 1.0) * te["rest"][j] / height), 4), round(float(te["rest"][j] / height), 4),
+                           round(float(r[j]) / max(med, 1e-6), 2)))
+    return out
+
+
+def stretch_top(v, edges, rest, top: int = 5) -> list:
+    """The most stretched edges' ends: [(vertex row, stretch)], each vertex once, the larger stretch first."""
+    if not len(edges):
+        return []
+    r = np.linalg.norm(v[edges[:, 0]] - v[edges[:, 1]], axis=1) / rest
+    out, seen = [], set()
+    for k in np.argsort(-r)[:4 * top]:
+        for i in edges[k].tolist():
+            if i not in seen and len(out) < top:
+                seen.add(i)
+                out.append((int(i), round(float(r[k]), 2)))
+    return out
+
+
+def heaviest(W, names, i) -> list:
+    """[bone, weight] holding vertex row i most (None when the weights do not line up with the mesh)."""
+    if W is None or i >= len(W) or not W[i].any():
+        return [None, 0.0]
+    j = int(np.argmax(W[i]))
+    return [names[j], round(float(W[i, j]), 3)]
+
+
+def crossing_pairs(v, inner_tri, outer_tri, ids) -> set:
+    """(inner triangle, outer triangle) pairs that cross, sharing no welded vertex."""
+    if not len(inner_tri) or not len(outer_tri):
+        return set()
+    from mathutils.bvhtree import BVHTree
+    t_in = BVHTree.FromPolygons(v.tolist(), inner_tri.tolist(), all_triangles=True, epsilon=0.0)
+    t_out = BVHTree.FromPolygons(v.tolist(), outer_tri.tolist(), all_triangles=True, epsilon=0.0)
+    ki, ko = np.asarray(ids)[inner_tri], np.asarray(ids)[outer_tri]
+    return {(i, k) for i, k in t_in.overlap(t_out) if not (set(ki[i].tolist()) & set(ko[k].tolist()))}
+
+
 def evaluate(rig: Rig, mesh, poses, steps, render_dir=None, outer_only: bool = True, skirt=None,
              tear_stretch: float = 3.0) -> dict:
     import bpy
@@ -750,10 +919,16 @@ def evaluate(rig: Rig, mesh, poses, steps, render_dir=None, outer_only: bool = T
     height = float(np.ptp(v_rest[:, 2]))
     ids = welded(v_rest)
     outer = outward(v_rest, tri_all, ids=ids) if outer_only else np.ones(len(tri_all), dtype=bool)
-    tri = tri_all[outer]
+    tri, inner_tri = tri_all[outer], tri_all[~outer]
     v_rows = A.mesh_arrays(mesh, evaluated=False)[0]   # one row per vertex group row
-    skin_read = skin_readings(rig, mesh, v_rows, np.unique(tri) if len(v_rows) == len(v_rest) else None)
+    aligned = len(v_rows) == len(v_rest)
+    skin_read = skin_readings(rig, mesh, v_rows, np.unique(tri) if aligned else None)
+    W, names = skin_matrix(mesh, rig) if aligned else (None, [])
     rest_hits = intersecting(v_rest, tri, ids)
+    rest_cross = crossing_pairs(v_rest, inner_tri, tri, ids)
+    graph = skin_graph(v_rest, tri, ids)
+    te = boundary_edges(v_rest, graph, W, names, owners(rig), height)
+    s_edges, s_rest = skirt_edges(v_rest, tri, np.ones(len(v_rest), dtype=bool), height)   # the whole skin
     region = None
     if skirt:
         import arp_markers
@@ -763,7 +938,7 @@ def evaluate(rig: Rig, mesh, poses, steps, render_dir=None, outer_only: bool = T
     if "mitten" in poses:
         hand = hand_region(rig, mesh)
         m_edges, m_rest = skirt_edges(v_rest, tri, hand, height)
-    out, renders = {}, {}
+    out, full, box = {}, {}, None
     for pose in poses:
         rotations = pose_rotations(rig, pose)
         if not rotations:
@@ -783,18 +958,41 @@ def evaluate(rig: Rig, mesh, poses, steps, render_dir=None, outer_only: bool = T
             loss = {c: round(1.0 - cone_volume(v, tri[sel])[0] / v0, 4) for c, (sel, v0) in regions.items()}
             samples.append({"t": round(t, 3), "new_intersections": new, "moved": moved,
                             "ratio": round(new / moved, 4) if moved else 0.0, "volume_loss": loss})
+            spike = spike_reading(v, graph, height)
+            stretch = tear_reading(v, s_edges, s_rest, tear_stretch)
+            stretch["top"] = stretch_top(v, s_edges, s_rest)
+            crossed = {i for i, _ in crossing_pairs(v, inner_tri, tri, ids) - rest_cross}
+            inner_moved = int(moved_v[inner_tri].any(axis=1).sum()) if len(inner_tri) else 0
+            samples[-1].update(spike=spike, stretch=stretch, tear=boundary_tear(v, te, height, TOP), inner_crossing={
+                "triangles": len(crossed), "moved": inner_moved,
+                "share": round(len(crossed) / inner_moved, 4) if inner_moved else 0.0,
+                "top": [int(inner_tri[i][0]) for i in sorted(crossed)[:TOP]]})
             if skirt:
                 samples[-1]["skirt_tear"] = tear_reading(v, edges, rest_len, tear_stretch)
             if pose == "mitten" and m_edges is not None:
                 samples[-1]["mitten_tear"] = tear_reading(v, m_edges, m_rest, tear_stretch)
-            if render_dir and k == steps:
-                renders[pose] = A.render_views(render_dir, f"pose_{pose}_", {}, [], size=512, objects=[mesh])
+            if k == steps:
+                full[pose] = rotations
+                lo, hi = v.min(axis=0), v.max(axis=0)
+                box = (lo, hi) if box is None else (np.minimum(box[0], lo), np.maximum(box[1], hi))
         out[pose] = {"samples": samples, "joints_not_measured": skipped, "bent": bent}
+    renders = render_poses(rig, mesh, full, render_dir, box) if render_dir and full else {}
     apply_pose(rig, [], 0.0)
     bpy.context.view_layer.update()
+    for data in out.values():                      # name the bone that holds each named vertex most
+        for s in data["samples"]:
+            s["spike"]["top"] = [[i, sh, ln] + heaviest(W, names, i) for i, sh, ln in s["spike"]["top"]]
+            s["stretch"]["top"] = [[i, st] + heaviest(W, names, i) for i, st in s["stretch"]["top"]]
+            if s["tear"].get("top") is not None:
+                s["tear"]["top"] = [list(t) + [heaviest(W, names, t[0])[0], heaviest(W, names, t[1])[0]]
+                                    for t in s["tear"]["top"]]
+            s["inner_crossing"]["top"] = [[i] + heaviest(W, names, i) for i in s["inner_crossing"]["top"]]
     return {"height": height, "triangles": int(len(tri_all)), "outward_triangles": int(len(tri)),
             "inward_triangles": int(len(tri_all) - len(tri)), "rest_intersecting": len(rest_hits),
+            "rest_inner_crossing": len({i for i, _ in rest_cross}),
             "poses": out, "renders": renders, "skin": skin_read,
+            **({"render_focus": [np.round(box[0], 4).tolist(), np.round(box[1], 4).tolist()]}
+               if renders and box is not None else {}),
             **({"skirt": {"edges": int(len(edges)), "stretch": tear_stretch, "vertices": int(region.sum()),
                           "band_z": [round(float(skirt["hem_z"]), 4), round(float(skirt["top_z"]), 4)],
                           "rest_z": [round(float(v_rest[:, 2].min()), 4), round(float(v_rest[:, 2].max()), 4)]}}
@@ -803,11 +1001,78 @@ def evaluate(rig: Rig, mesh, poses, steps, render_dir=None, outer_only: bool = T
             **({"body": rig.body} if getattr(rig, "body", "human") != "human" else {})}
 
 
-def hand_region(rig: Rig, mesh) -> np.ndarray:
-    """The hands' own skin (bool per vertex): Hand and the finger bones (and the bones they own) hold >= 0.5."""
+HAND_PAD = 0.15     # the hand close-up's box: the posed hand's own box grown by this x its size each way
+
+
+def render_poses(rig: Rig, mesh, full: dict, render_dir: str, box) -> dict:
+    """Each pose at its full extent, front and side, all at one figure scale: one focus, the union box of every
+    posed mesh, so a limb that looks long in one picture is long. fist and mitten add `hand`, a close-up of the
+    left hand (the character's left, on the right in front views), front and side side by side in one picture."""
+    import bpy
+    import autorig_blender as A
+    render_dir = os.path.abspath(render_dir)
+    focus = (box[0].tolist(), box[1].tolist())
+    hands = hand_region(rig, mesh, side="L")
+    renders = {}
+    for pose, rotations in full.items():
+        apply_pose(rig, rotations, 1.0)
+        bpy.context.view_layer.update()
+        renders[pose] = A.render_views(render_dir, f"pose_{pose}_", {}, [], size=512, objects=[mesh], focus=focus)
+        v, _ = A.mesh_arrays(mesh)
+        if pose in ("fist", "mitten") and len(hands) == len(v) and hands.any():
+            lo, hi = v[hands].min(axis=0), v[hands].max(axis=0)
+            pad = HAND_PAD * float(np.max(hi - lo))
+            pics = A.render_views(render_dir, f"pose_{pose}_hand_", {}, [], size=512, objects=[mesh],
+                                  focus=((lo - pad).tolist(), (hi + pad).tolist()))
+            path = os.path.join(render_dir, f"pose_{pose}_hand.png")
+            if side_by_side([pics[k] for k in ("front", "side") if k in pics], path):
+                renders[pose]["hand"] = path
+            for p in pics.values():
+                if os.path.exists(p):
+                    os.remove(p)
+    return renders
+
+
+def side_by_side(paths: list, out: str) -> bool:
+    """Pictures of one height laid left to right into one PNG (Blender's image API: no Pillow in Blender)."""
+    import bpy
+    imgs = [bpy.data.images.load(p) for p in paths if os.path.isfile(p)]
+    try:
+        if not imgs:
+            return False
+        h = max(i.size[1] for i in imgs)
+        w = sum(i.size[0] for i in imgs)
+        canvas = np.zeros((h, w, 4), dtype=np.float32)
+        x = 0
+        for i in imgs:
+            iw, ih = i.size
+            px = np.empty(iw * ih * 4, dtype=np.float32)
+            i.pixels.foreach_get(px)
+            px = px.reshape(ih, iw, 4)
+            canvas[:, x:x + iw] = px[0]          # the background colour, then the picture, bottom aligned
+            canvas[:ih, x:x + iw] = px
+            x += iw
+        new = bpy.data.images.new("_side_by_side", w, h, alpha=True)
+        try:
+            new.pixels.foreach_set(canvas.ravel())
+            new.filepath_raw = out
+            new.file_format = 'PNG'
+            new.save()
+        finally:
+            bpy.data.images.remove(new)
+        return os.path.isfile(out)
+    finally:
+        for i in imgs:
+            bpy.data.images.remove(i)
+
+
+def hand_region(rig: Rig, mesh, side: str | None = None) -> np.ndarray:
+    """The hands' own skin (bool per vertex): Hand and the finger bones (and the bones they own) hold >= 0.5;
+    `side` "L" or "R" keeps that hand's bones only."""
     W, names = skin_matrix(mesh, rig)
     own = owners(rig)
-    cols = [j for j, n in enumerate(names) if (own.get(n) or "").split(".")[0].rstrip("123") in ("Hand",) + FINGERS]
+    cols = [j for j, n in enumerate(names) if (own.get(n) or "").split(".")[0].rstrip("123") in ("Hand",) + FINGERS
+            and (side is None or (own.get(n) or "").endswith("." + side))]
     return W[:, cols].sum(axis=1) >= 0.5 if cols else np.zeros(len(W), dtype=bool)
 
 
@@ -845,6 +1110,40 @@ def gates_of(result: dict, poses, args) -> list:
     least = min(blend, key=lambda c: blend[c]["blended"]) if blend else None
     low = round(blend[least]["blended"], 4) if least else None
     out = []
+    worst_s = max(((s["spike"]["value"], pose, s["t"], s["spike"]) for pose, d in result["poses"].items()
+                   for s in d["samples"] if "spike" in s), key=lambda w: w[0], default=(0.0, None, None, {}))
+    result["spike"] = {"value": worst_s[0], "pose": worst_s[1], "t": worst_s[2], "length": SPIKE_LEN,
+                       "rest_x": SPIKE_REST, "vertices": worst_s[3].get("vertices", 0), "top": worst_s[3].get("top", [])}
+    worst_t = max(((s["stretch"]["p99"] or 0.0, pose, s["t"], s["stretch"]) for pose, d in result["poses"].items()
+                   for s in d["samples"] if "stretch" in s), key=lambda w: w[0], default=(0.0, None, None, {}))
+    result["stretch"] = {"pose": worst_t[1], "t": worst_t[2], **worst_t[3],
+                         "max_any": max((s["stretch"]["max"] or 0.0 for d in result["poses"].values()
+                                         for s in d["samples"] if "stretch" in s), default=0.0)}
+    tears = [(s["tear"]["value"], pose, s["t"], s["tear"]) for pose, d in result["poses"].items()
+             for s in d["samples"] if isinstance((s.get("tear") or {}).get("value"), (int, float))]
+    unread = next((s["tear"].get("reason") for d in result["poses"].values() for s in d["samples"]
+                   if "tear" in s and s["tear"].get("value") is None), None)
+    if tears or unread is None:
+        worst_r = max(tears, key=lambda w: w[0], default=(0.0, None, None, {}))
+        result["tear"] = {"value": worst_r[0], "pose": worst_r[1], "t": worst_r[2], "open_min": TEAR_OPEN,
+                          "edges": worst_r[3].get("edges", 0), "opened": worst_r[3].get("opened", 0),
+                          "top": worst_r[3].get("top", [])}
+    else:
+        worst_r = (None, None, None, {})
+        result["tear"] = {"value": None, "reason": unread}
+    worst_c = max(((s["inner_crossing"]["share"], pose, s["t"], s["inner_crossing"]) for pose, d in
+                   result["poses"].items() for s in d["samples"] if "inner_crossing" in s),
+                  key=lambda w: w[0], default=(0.0, None, None, {}))
+    result["inner_crossing"] = {"pose": worst_c[1], "t": worst_c[2], **worst_c[3]}
+    spike_max = getattr(args, "spike_max", 5.0)
+    out.append({"name": "deform.spike", "value": worst_s[0], "pose": worst_s[1], "limit": spike_max,
+                "pass": bool(worst_s[0] <= spike_max)})
+    out.append({"name": "deform.stretch_p99", "value": worst_t[0], "pose": worst_t[1], "limit": None,
+                "pass": True, "report_only": True})
+    out.append({"name": "deform.inner_crossing", "value": worst_c[0], "pose": worst_c[1], "limit": None,
+                "pass": True, "report_only": True})
+    out.append({"name": "deform.tear", "value": worst_r[0], "pose": worst_r[1], "limit": None,
+                "pass": True, "report_only": True})
     if result.get("skirt") is not None:
         tears = [(s["skirt_tear"]["share"], pose, s["t"], s["skirt_tear"]) for pose, d in result["poses"].items()
                  for s in d["samples"] if "skirt_tear" in s]
@@ -877,7 +1176,7 @@ def gates_of(result: dict, poses, args) -> list:
 
 # the direction of each numeric gate's limit; a gate not named here carries no margin
 MARGIN_OPS = {"deform.volume_loss_max": "<=", "deform.self_intersection_p95": "<=", "deform.hinge_blended": ">=",
-              "deform.skirt_tear": "<=", "deform.mitten_tear": "<="}
+              "deform.skirt_tear": "<=", "deform.mitten_tear": "<=", "deform.spike": "<="}
 
 
 def with_margins(gates: list) -> list:
@@ -915,6 +1214,7 @@ def parser():
     p.add_argument("--skirt", help="an arp_markers.py --body skirt report: gate the skirt's tear")
     p.add_argument("--tear-stretch", type=float, default=3.0)
     p.add_argument("--tear-max", type=float, default=0.002)
+    p.add_argument("--spike-max", type=float, default=5.0)
     p.add_argument("--body", choices=("human", "chibi"), default="human",
                    help="chibi: arms_up to 45 degrees from vertical, elbow_120 to 90 (a big head on short thick limbs)")
     p.add_argument("--out")
@@ -1194,6 +1494,45 @@ def selftest() -> tuple[int, dict]:
     r_even, r_torn = tear_reading(even, e, rest, 3.0), tear_reading(torn, e, rest, 3.0)
     ok("skirt tear: an even 1.5 x stretch reads none; a seam opened 10 x is a share over --tear-max",
        r_even["over"] == 0 and r_torn["over"] >= 2 and r_torn["share"] > 0.002 and r_torn["max"] > 9)
+    # the spike reading on a sheet 0.02 apart: one vertex pulled 0.2 out of it is a spike; the sheet stretched
+    # evenly to 1.5 x, or a vertex pointed at rest moved with its ring, is not
+    g_xy = np.array([[x, y, 0.0] for y in np.linspace(0, 0.4, 21) for x in np.linspace(0, 0.4, 21)])
+    g_tri = np.array([[r * 21 + c, r * 21 + c + 1, (r + 1) * 21 + c] for r in range(20) for c in range(20)] +
+                     [[r * 21 + c + 1, (r + 1) * 21 + c + 1, (r + 1) * 21 + c] for r in range(20) for c in range(20)])
+    g_ids = np.arange(len(g_xy))
+    graph = skin_graph(g_xy, g_tri, g_ids)
+    pulled = g_xy.copy()
+    pulled[220, 2] += 0.2
+    sp, even = spike_reading(pulled, graph, 1.0), spike_reading(g_xy * [1.5, 1.0, 1.0], graph, 1.0)
+    pointed = g_xy.copy()
+    pointed[220, 2] += 0.05                       # a cone tip at rest ...
+    g_pt = skin_graph(pointed, g_tri, g_ids)
+    moved = pointed.copy()
+    moved[220, 2] += 0.05                         # ... raised twice as far: under SPIKE_REST x its rest offset
+    ok("spike reading: one vertex pulled 0.2 out of a 0.02 sheet is a spike past --spike-max, named first; an even "
+       "1.5 x stretch reads 0; a tip pointed at rest raised 2 x is not one",
+       sp["value"] > 5.0 and sp["top"][0][0] == 220 and even["value"] == 0.0 and even["vertices"] == 0
+       and spike_reading(moved, g_pt, 1.0)["vertices"] == 0)
+    # the tear reading on that sheet, its left half on one bone, its right half on another: the right half pulled
+    # 0.1 away opens the seam's edges (0.02 long) 6 x and names them, concentrated; the sheet stretched evenly to
+    # 1.5 x opens no edge 0.02 wide; the same seam between two fingers is not read; weights off the mesh read null
+    W2 = np.zeros((len(g_xy), 2))
+    W2[g_xy[:, 0] <= 0.2 + 1e-9, 0] = 1.0
+    W2[g_xy[:, 0] > 0.2 + 1e-9, 1] = 1.0
+    te = boundary_edges(g_xy, graph, W2, ["A", "B"], {}, 1.0)
+    opened = g_xy.copy()
+    opened[g_xy[:, 0] > 0.2 + 1e-9, 0] += 0.1
+    t_open, t_even = boundary_tear(opened, te, 1.0), boundary_tear(g_xy * [1.5, 1.0, 1.0], te, 1.0)
+    te_f = boundary_edges(g_xy, graph, W2, ["c_index1.l", "c_middle1.l"],
+                          {"c_index1.l": "Index1.L", "c_middle1.l": "Middle1.L"}, 1.0)
+    notes["tear_sheet"] = {"opened": t_open, "even": t_even}
+    ok("tear reading: a seam between two bones pulled 0.1 open reads its 6 x stretch, the edge named with its "
+       "opening and a concentration over 3; an even 1.5 x stretch reads 0; two fingers' seam is not read; "
+       "weights off the mesh read null",
+       abs(t_open["value"] - 6.0) < 0.05 and t_open["top"] and abs(t_open["top"][0][3] - 0.1) < 1e-3
+       and t_open["top"][0][5] > 3 and t_even["value"] == 0.0 and t_even["opened"] == 0 and te["idx"].size == 41
+       and te_f["idx"].size == 0 and boundary_tear(opened, te_f, 1.0)["value"] == 0.0
+       and boundary_tear(opened, None, 1.0)["value"] is None)
     A.clear_scene()
     body, _ = A.build_runner()
     V, F = A.mesh_arrays(body)
@@ -1233,6 +1572,16 @@ def selftest() -> tuple[int, dict]:
        all(d["samples"] for d in rep.get("poses", {}).values()))
     ok("good skin: no weight across the midline, every hinge blended", gate["deform.cross_side_weight"]["pass"]
        and gate["deform.hinge_blended"]["pass"])
+    ok("good skin: deform.spike passes with a margin; stretch_p99 and inner_crossing are report-only",
+       gate["deform.spike"]["pass"] and isinstance(gate["deform.spike"].get("margin"), float)
+       and gate["deform.stretch_p99"].get("report_only") and gate["deform.inner_crossing"].get("report_only")
+       and "margin" not in gate["deform.stretch_p99"] and rep["stretch"]["edges"] > 0)
+    notes["tear_good"] = rep.get("tear")
+    ok("good skin: deform.tear is report-only, no margin, every sample read on its bone-boundary edges",
+       gate["deform.tear"].get("report_only") and gate["deform.tear"]["pass"] and "margin" not in gate["deform.tear"]
+       and isinstance(gate["deform.tear"]["value"], float) and rep["tear"]["edges"] > 0
+       and all(isinstance(s["tear"]["value"], float) for d in rep["poses"].values() for s in d["samples"]))
+    good_tear = gate["deform.tear"]["value"]
     code, rep = results["hard"]
     gate = {g["name"]: g for g in rep.get("gates", [])}
     ok("hard skin: exit 2, self-intersection fails", code == 2 and not gate["deform.self_intersection_p95"]["pass"])
@@ -1261,6 +1610,47 @@ def selftest() -> tuple[int, dict]:
     chb = {(c, round(a + CHIBI_ARMS_UP - 20, 3)) for c, _, a in pose_rotations(rg, "arms_up") if c.startswith("UpperArm")}
     ok("--body chibi: arms_up 45 degrees from vertical, elbow_120 bends 90; the default 20 and 120 otherwise",
        base == chb and el == [120, 120] and [a for c, _, a in pose_rotations(rg, "elbow_120")] == [CHIBI_ELBOW] * 2)
+    # a spike: one vertex behind the hips held wholly by the right foot shoots off in deep_squat
+    skin(body, rig_obj, spec, "good")
+    v_body = A.mesh_arrays(body, evaluated=False)[0]
+    hips = np.array(rig_obj.matrix_world) @ np.r_[np.array(rig_obj.data.bones["Hips"].head_local), 1.0]
+    near = np.argsort(np.linalg.norm(v_body - hips[:3], axis=1))[:400]
+    pick = int(near[np.argmax(v_body[near, 1])])
+    for ge in list(body.data.vertices[pick].groups):
+        body.vertex_groups[ge.group].remove([pick])
+    body.vertex_groups["Foot.R"].add([pick], 1.0, 'REPLACE')
+    code, rep = run(parser().parse_args(["--armature", rig_obj.name, "--mesh", body.name, "--poses", "deep_squat"]))
+    gate = {g["name"]: g for g in rep.get("gates", [])}
+    notes["spike"] = rep.get("spike")
+    ok("one vertex on the far foot: deform.spike fails, exit 2, the vertex and Foot.R named first", code == 2
+       and not gate["deform.spike"]["pass"] and gate["deform.spike"]["pose"] == "deep_squat"
+       and rep["spike"]["top"][0][0] == pick and rep["spike"]["top"][0][3] == "Foot.R")
+    notes["tear_spike"] = rep.get("tear")
+    top_t = (rep.get("tear") or {}).get("top") or [[None] * 8]
+    ok("that vertex tears its edges open: deform.tear reads past the good skin's, the edge's bones name Foot.R, "
+       "and it stays report-only (the exit is deform.spike's)", gate["deform.tear"]["value"] > max(3.0, good_tear)
+       and gate["deform.tear"]["pass"] and gate["deform.tear"].get("report_only")
+       and pick in top_t[0][:2] and "Foot.R" in top_t[0][6:8])
+    skin(body, rig_obj, spec, "good")
+    # one figure scale: every pose rendered with one focus, the union of the posed boxes; a hand close-up for mitten
+    with tempfile.TemporaryDirectory() as d:
+        code, rep = run(parser().parse_args(["--armature", rig_obj.name, "--mesh", body.name, "--steps", "1",
+                                             "--poses", "arms_up,deep_squat,mitten", "--render", d]))
+        rend = rep.get("renders") or {}
+        sizes = set()
+        for pose in ("arms_up", "deep_squat", "mitten"):
+            for view in ("front", "side"):
+                p = (rend.get(pose) or {}).get(view)
+                if p and os.path.isfile(p):
+                    im = bpy.data.images.load(p)
+                    sizes.add((view, tuple(im.size)))
+                    bpy.data.images.remove(im)
+        lo, hi = (np.array(x) for x in rep.get("render_focus", [[0, 0, 0], [0, 0, 0]]))
+        hand = (rend.get("mitten") or {}).get("hand")
+        ok("shared scale: one focus spans arms_up's raised hands and deep_squat's low hips; every front picture one "
+           "size, every side picture one size; mitten adds an absolute hand close-up",
+           len(sizes) == 2 and hi[2] - lo[2] > 1.05 * rep["height"] and bool(hand) and os.path.isabs(hand)
+           and os.path.isfile(hand) and set(rend) == {"arms_up", "deep_squat", "mitten"})
     mit = pose_rotations(rg, "mitten")
     ok("mitten pose: only Middle (40) and the thumb (20) bend, both hands",
        {c.split(".")[0][:-1] for c, _, _ in mit} == {"Middle", "Thumb"} and len(mit) == 12

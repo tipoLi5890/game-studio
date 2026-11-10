@@ -121,8 +121,11 @@ python3 <repo>/skills/codex-visual/scripts/prereview.py new --spec match/runner_
   --out ArtDirection/review/runner_s3b
 ```
 
-The cells are labelled with the views given (`front`, `left`, `back`, `right`, `three_quarter`).
-They answer S3b's questions about colours, collage, baked light, outline, washed-out areas and lost
+The spec is one sheet (`items`, so `prereview.py` writes `NAME.a.png` and `NAME.b.png`). The cells
+are labelled with the views given (`front`, `left`, `back`, `right`, `three_quarter`); each carries a
+second caption line (`note`): `concept | render`, its silhouette IoU and palette dE, and for the
+three-quarter view the camera it chose. The title says the render is unlit: whatever light or shadow
+a reviewer sees on the right half is painted into the texture. They answer S3b's questions about colours, collage, baked light, outline, washed-out areas and lost
 detail. They cannot answer S3's inner shell, clay surface or UV atlas questions, so the stage is
 S3b whichever mesh was measured.
 

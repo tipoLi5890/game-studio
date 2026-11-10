@@ -87,15 +87,35 @@ the outline gate. `--no-zoom` turns zoom off everywhere.
 
 ## 6. Coverage and stopping
 
-**Seeable** = texels any allowed camera can see: the union of visibility from the 128 directions
-inside the pitch band. **Coverage** = painted seeable texels / seeable texels. Bottoms below the
-band, crevices and an inner shell are not seeable and do not count against it.
+**Seeable** = texels the allowed cameras can see — visibility (§2) from the 128 directions, those
+inside the pitch band — less two kinds no viewer really sees (`mvtex.narrow_seeable`):
+
+- **inner shell**: a texel whose triangle is frontmost in no pixel of a render from any of the 128
+  directions (the whole sphere, at 512 px; a flat prop's underside is seen), while its
+  **back-to-back partner** is: the first triangle a ray from its centroid along −normal meets within
+  0.006 × the largest extent, facing the other way (normals over 120° apart) — the rule
+  `shell_strip.py` (blender-character-rig) reads the inner shell by. Such a texel passes visibility
+  only through its depth tolerance;
+- **few directions**: a texel fewer than **3** of the in-band directions see — mostly the inner
+  shell glimpsed through a wrist opening or a glove cuff, or the bottom of a crevice.
+
+An unpainted texel left out this way with a seen partner takes the colour of the surface behind it
+(the four texels of the seen partner triangles nearest the point behind it), in context renders and in the
+finished texture. **Coverage** = painted seeable texels / seeable texels. Bottoms below the band,
+crevices and an inner shell are not seeable and do not count against it; `report.json` gives
+`coverage_seeable_all` (the same over every texel an in-band direction sees) and `seeable` (how many
+texels each rule left out) beside it. On a generated hand, most of what the old count left unpainted
+is that inner shell, seen through the cuff from one or two directions.
 
 The main loop stops at the first of:
 
 - coverage ≥ `--target 0.97`;
 - `--max-views` views tried (a rejected view counts): **20** for a character, **16** for an object;
-- 3 failures in a row, counting a rejected next-best view and any view with no output from the server;
+- 3 failures in a row, counting a rejected next-best view and any view with no output from the server,
+  once coverage is at its `--min-coverage` floor. A part (`--coverage-for part`) has no floor, so
+  this stop uses its `--target` instead; the coverage gate stays report-only. Under the floor only 3
+  views in a row with no output stop here: refused cameras in a row (three steep views from above that the model
+  redraws as level ones) say nothing about the next camera, and the view budget still bounds the run;
   a used view resets the count (after a rejected next-best view the next one keeps 35° away from
   it: the model redraws a steep view of a thin part the same wrong way from a nearby angle). A
   rejected anchor neither counts nor pushes the next-best views away: the anchors are a fixed list,
@@ -116,7 +136,7 @@ Then the detail passes run. A worked example: a courier runner reaches about 0.9
 surface in about 16 painted views; the courier backpack about 0.8, its underside and the inner
 faces of the straps staying on the prior.
 
-## 7. Detail passes — the head
+## 7. Detail passes — the head and the feet
 
 `--detail head` (characters) adds three close-ups after the main loop: yaw **0, 40, 320**, pitch
 5, aimed at the head — the top 16 % of the mesh height, centred 2 % of the height lower so the
@@ -128,10 +148,19 @@ full-body scale and give it sharp eyes and mouth. A detail pass that fails every
 face as the full-body views painted it, often with a seam down the middle where the three-quarter
 views meet: check the face in `turntable.png` and the `tries` of the three passes.
 
+`--detail feet` adds three more on the feet: yaw 0, 40, 320 at pitch 15, aimed at the box of the
+bottom 12 % of the mesh height at 1.2 × its extent; picture 2 alternates between the front drawing
+and that drawing cut to its bottom 12 % the same way (`views/detail_ref_feet.png`). At full-body
+scale a sneaker is a few dozen pixels and comes back in the skin's or the sock's colour, a sock's
+stripe drifts; the close-up paints them as drawn. `--detail head,feet` runs both, head first;
+`report.json` names each pass's `region`.
+
 ## 8. Fill, gutter and the finished texture
 
 - **Unreached texels** keep the brightness-matched prior (`painting.md` §5), or the nearest
-  painted colour without one. The coverage map shows them dark grey (seeable, not painted) and
+  painted colour without one. A left-out texel (§6) with a seen partner takes its partner's colour.
+- **Crevices**: a seeable texel no view painted takes its prior colour's painted counterpart where one
+  is clear (`painting.md` §5, prior recolour), in the finished texture only. The coverage map shows them dark grey (seeable, not painted) and
   near-black (never seeable); painted texels are white.
 - **Gutter**: every texel outside the UV islands takes its nearest valid texel's colour (a
   distance-transform push), so mip-maps and bilinear filtering do not pull the background into

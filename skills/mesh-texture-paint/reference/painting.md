@@ -130,10 +130,13 @@ opposite ways, which is why each is the other's fallback, and why the sheet is t
   (a three-quarter render repainted as a straight side) and its framing. A side concept as drawn
   comes back about 3 % larger and a few pixels off (IoU 0.84–0.87 before registration, the scale
   search at its limit), and every already-painted pixel it misses reads as drift. So the nearest
-  view goes in **fitted**: cut to its figure and scaled so the figure's box matches the guide
-  silhouette's box (one scale, the longer side), on black at the guide's size —
-  `views/<name>_ref_nearest.png`. Fitted, the same seeds register at 0.91–0.93 before the search,
-  still several pixels off inside the figure: a nearest try that passes projects slightly smeared
+  view goes in **fitted**: scaled so the figure's box matches the guide silhouette's box (one scale,
+  the longer side), then a search over a separate x and y scale (0.85–1.15 of that) and a shift
+  (±32 px) for the best silhouette IoU, coarse at a quarter of the size and refined at half; on
+  black at the guide's size — `views/<name>_ref_nearest.png`, the fit in the view's `ref_fit`. The
+  search matters where the drawing's arms, coat or cape spread differently from the mesh: a box fit
+  shrinks or shifts the whole figure for them. Fitted, the same seeds still come back several pixels
+  off inside the figure: a nearest try that passes projects slightly smeared
   paint, and one that fails mostly fails on drift. That is why a sheet try that failed for another
   reason gets the sheet again. A zoomed camera has no figure box to match; it gets the view as drawn.
 
@@ -145,9 +148,18 @@ view that paints the concept right then disagrees with it, and the drift gate re
 view after another while the redrawn framing adds misregistration on top. Pass the real
 sheet when there is one; it keeps the drawing's own spacing and scale.
 
+**The back anchor repaints oblique paint.** By the time the back anchor comes, the back
+three-quarter views have painted most of the back at a low weight (`projection.md` §3), often with
+the sheet's front colours, and a back with under 2 % unpainted would be skipped. On a back anchor,
+the painted texels it sees whose best weight is under 0.5 and that its own weight would replace
+under the refine rule show as unpainted: they count for the skip test and the painted share, stay
+out of drift and dark-to-light, and take this view's paint instead of blending with the old
+(`repaint_texels` in the view's record).
+
 **Detail passes** (`projection.md` §7) alternate too, over `--detail-tries 6` seeds: the front
-view, then the same drawing cut to the head as the detail camera frames it (the top 16 % of the
-figure, centred 2 % of its height lower, 1.3 × its extent) — `views/detail_ref_head.png`. A
+view, then the same drawing cut to the region as the detail camera frames it — the head: the top
+16 % of the figure, centred 2 % of its height lower, 1.3 × its extent (`views/detail_ref_head.png`);
+the feet: the bottom 12 %, 1.2 × its extent (`views/detail_ref_feet.png`). A
 `--detail-ref` (a face close-up, say) is used as given on every try. A whole-body drawing behind a
 head close-up makes the model redraw the head larger and higher than the render (outline distance
 50–200 px) on some subjects; the head cut lands on it there and fails on others (pointed hair redrawn
@@ -193,6 +205,16 @@ Why a prior and not a marker — each alternative fails in a way that ends up in
 
 Because the prior already looks painted, the context prompt asks for a repaint "so it matches
 Picture 2 everywhere … keep the well-painted areas" rather than "paint the grey areas".
+
+**Prior recolour, in the finished texture only.** A seeable crevice no view painted would keep the
+dull prior. Where texels are both painted and have a prior, the loop learns which painted colour
+each prior colour became: prior colours binned in Lab (12 units, a and b scaled up in dark colours),
+the painted colours of each bin binned coarser (24); a bin of at least 300 texels maps only when one
+painted bin holds 70 % of them, and its unpainted seeable texels then move by that pair's mean
+shift. A bin painted several ways (one dull grey under both a sock and a sneaker) keeps the plain
+prior. This is not the per-channel prior match in the table above: each bin moves alone, only where
+the answer is clear, and never in a context render (the model would read the moved colours as
+paint). `report.json` → `recolour`.
 
 ## 6. Despill
 

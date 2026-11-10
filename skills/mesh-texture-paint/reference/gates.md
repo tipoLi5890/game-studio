@@ -6,7 +6,9 @@ seeds are `--seed (42) + 1000 × try + view index`, and the reference follows wh
 failed (`painting.md` §3). The first try that passes every gate is used; when none passes, the best
 by `(passed, iou_after × filled)` is saved as `_aligned.png` for inspection, the view is logged
 `rejected` with the gates it failed, and it counts against `--max-views`. Three failures in a row
-(a rejected **next-best view**, or any view with no output) end the main loop; a rejected anchor
+(a rejected **next-best view**, or any view with no output) end the main loop once coverage is at
+its floor (a part, which has none, uses `--target`; under it only three views with no output do;
+`projection.md` §6); a rejected anchor
 does not count toward them — the remaining anchors and the next-best
 views still get their turn.
 
@@ -27,7 +29,9 @@ The output is key-masked against `#00FF00` before and after.
 | Brightness drift | `--max-drift 0.08` | share of already-painted pixels whose brightness changed by more than 60 levels | a view that repainted good areas in another palette or lighting |
 | Dark to light | `--max-lighten 0.06` | share of already-painted pixels darker than 70 in the guide that came back over 60 levels lighter | dark hair or fabric turned **silver** |
 | Background | `--max-bg-dev 40` | median max-channel distance of the background (12 px clear of the figure) from the key | a washed-out pale key — it comes with a washed-out figure |
-| Off palette | `--max-off-palette` (off: reported only; the parts route sets 0.03) | share of the figure (outside the disagreement band) whose colour is more than 15 from every concept colour, in Lab with a and b scaled up in dark colours, after a 2 px opening; the concept's colours are its figure pixels, the rarest 3 % dropped | a navy palm on a black glove, a silver or grey-streaked hand: colours no concept view has. Not a concept colour in the wrong place (a side panel's teal on the forearm). Off by default: hair sheen and small tints on whole characters and objects read off the flat concept; read `off_palette` and the pictures there |
+| Off-palette blob | `--max-off-blob 0.03`, every kind | the largest connected region (4-neighbour) of the off-palette pixels below, inside the pixels this view paints for the first time (a detail pass: every pixel it repaints), as a share of those pixels | one object drawn in a colour no concept view has: a pink braid on a blue coat, a navy glove. Hair sheen and small tints scatter into many small regions and stay under it |
+| Clay return | fixed: a quarter of the concept's coloured share, on a grey guide (the first view; `--context flat` or `clay`) | share of the registered figure with colour (max − min channel over 20), against the same share over the concept views' figures, or over the concept view nearest the camera when that is lower (a dark coat's back is held to the back drawing, not the colourful front; a view drawn with almost no colour cannot fail it) | the guide handed back as grey clay, often re-shaded: a brightness move alone counts as painted, so painted share and off palette alone can pass it. A hand seen from one framing comes back as clay on most seeds; another camera or seed paints it. A grey re-shade on part of the view (grey fingertips) passes |
+| Off palette | `--max-off-palette` (off: reported only; the parts route sets 0.03) | share of the pixels the view projects (outside the disagreement band; on a clay guide, clay the model left grey is not projected and not counted) whose colour is more than 15 from every concept colour, in Lab with a and b scaled up in dark colours, after a 2 px opening; the concept's colours are its figure pixels, the rarest 3 % dropped | a navy palm on a black glove, a silver or grey-streaked hand: colours no concept view has. Not a concept colour in the wrong place (a side panel's teal on the forearm). Off by default: hair sheen and small tints on whole characters and objects read off the flat concept; read `off_palette` and the pictures there |
 
 Notes on reading them:
 
@@ -40,6 +44,10 @@ Notes on reading them:
   longer show the marker.
 - The **first view** skips drift and dark-to-light (nothing is painted yet); **detail passes**
   skip drift and painted share (they repaint painted surface on purpose).
+- **Off palette and the blob read the same pixels two ways.** The share counts every off-palette
+  pixel the view projects, so on a whole character it sums sheen and tints and stays a reading; the
+  blob counts the one largest region against what the view newly paints, so a single wrong object
+  fails it while scattered sheen does not. The parts route gates both.
 - **Drift reads disagreement, not registration.** A sheet try lands within a pixel of the render;
   a single-view try that the model redrew moves features inside the figure, which neither a wider
   scale and shift search nor per-block shifts of a few pixels undo. High drift on views that look
@@ -83,13 +91,16 @@ reads. At the end it gains the totals:
 | Field | Meaning |
 |---|---|
 | `coverage_seeable` | painted share of the seeable surface (`projection.md` §6) |
+| `coverage_seeable_all` | the same over every texel an in-band direction sees, inner shell and few-direction texels included (report only) |
+| `seeable` | `seeable_texels_all`, `seeable_texels`, `left_out` (`inner_shell`, `few_dirs`, shares of the first) and `partner_filled_texels` |
+| `recolour` | the prior recolour (`painting.md` §5): mapped prior bins (`pairs`) and the unpainted seeable texels it moved (`texels`); null without a prior |
 | `coverage_screen` | painted share of the rendered pixels from the turntable cameras |
 | `seam_delta` | mean colour step across neighbouring texels owned by different views |
 | `views_used`, `rejected` | views projected; views rejected or failed |
 | `stop` | why the main loop ended (`projection.md` §6) |
 | `sheet` | picture 2's sheet: `given` (`--sheet`), `composed` (from the concept views, `painting.md` §3) or null |
 | `unpainted` | report only: `seeable_texels`, `unpainted` (1 − `coverage_seeable`) and `causes`, the unpainted share split by the first cause that holds: `never_seen` (no used or rejected camera saw it), `rejected_only`, `outside_drawing` (a used view saw it outside the model's drawing), `outline_band` (§3), `edge_ramp` (on a silhouette or depth-step pixel), `other`; `causes` is null after `--resume` of a state saved before these records |
-| `coverage_plane` | `--coverage-plane` only, report only: `plane`, `coverage_seeable` and `unpainted` counted on the kept side of the plane (a hand past its wrist) |
+| `coverage_plane` | `--coverage-plane` only, report only: `plane`, `coverage_seeable`, `coverage_seeable_all` and `unpainted` counted on the kept side of the plane (a hand past its wrist) |
 | `minutes` | wall time of this run |
 | `settings` | every flag as run |
 | `views[]` | one record per camera, in order |
@@ -104,13 +115,16 @@ Per view:
 | `prompt_mode` | `first`, `context` or `detail` |
 | `seed`, `ref`, `paint_s` | the try kept: its seed, `sheet` / `nearest` / `front` / `front_head`, seconds |
 | `iou_before`, `iou_after`, `scale`, `shift`, `edge_p90` | registration (§1) and the outline gate |
-| `filled`, `drift`, `lighten`, `bg_dev`, `off_palette` | the other gates' values; a try flagging over 1.5 % leaves `views/<name>_s<seed>_offpal.png` with the flagged colours in magenta, gated or not |
+| `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `coloured` | the other gates' values (`coloured` on a grey guide only); a try flagging over 1.5 % leaves `views/<name>_s<seed>_offpal.png` with the flagged colours in magenta, gated or not |
 | `match_gain`, `match_offset` or `match` | the colour match, or why it was skipped |
 | `texels`, `new_texels` | texels written; of those, newly painted |
 | `coverage`, `gain` | coverage after this view and what it added |
 | `status` | `used`, `rejected`, `skipped: …` or `failed: no output` (counts as a rejection) |
-| `fails` | a rejected view: the gates its kept try failed (`iou`, `edge`, `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`) |
-| `tries` | every try in order: `seed`, `ref`, `iou_after`, `edge_p90`, `scale`, `shift`, `filled`, `drift`, `lighten`, `bg_dev`, `off_palette` and its `fails` (empty when it passed) |
+| `fails` | a rejected view: the gates its kept try failed (`iou`, `edge`, `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `clay`) |
+| `tries` | every try in order: `seed`, `ref`, `iou_after`, `edge_p90`, `scale`, `shift`, `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `coloured` (a grey guide) and its `fails` (empty when it passed) |
+| `region` | a detail pass: `head` or `feet` |
+| `ref_fit` | a fitted nearest reference: its silhouette `iou`, x and y `scale` against the box fit and `shift` (`painting.md` §3) |
+| `repaint_texels` | a back anchor: painted texels it shows as unpainted and repaints (`painting.md` §3) |
 | `errors` | the tail of a failed paint call |
 
 `turntable.png` is the eye check that goes with it: eight yaws at pitch 10 (`--compare GLB` adds

@@ -42,8 +42,10 @@ Writes DIR/renders/<view>.png, DIR/views/<view>.png (the concept on the same can
 DIR/compare.png (concept | render | outlines), DIR/pairs.json and DIR/concept_match.json, and
 DIR/pairs/<view>.png (concept | render, on grey) with DIR/prereview.spec.json for codex-visual
 `prereview.py new --spec DIR/prereview.spec.json --out review/NAME`: stage S3b (the colours, collage,
-baked light, outline and lost detail it asks about), one cell per view labelled with the view,
-subject the GLB, no require (this report is report-only); paths relative to DIR.
+baked light, outline and lost detail it asks about; the title says the render is unlit, so light or
+shadow in it is painted in), one cell per view given labelled with the view and a note (concept |
+render, its IoU and palette dE), subject the GLB, no require (this report is report-only); paths
+relative to DIR.
 
 Exit codes: 0 report written (whatever the numbers), 1 usage error (a bad flag, an unreadable
 GLB, sims file or concept view, a view with no figure), 2 selftest failed.
@@ -479,9 +481,23 @@ def rel_to(path: Path, base: Path) -> str:
         return Path(path).resolve().as_posix()
 
 
-def pair_pictures(rows, out: Path, glb: Path, size: int) -> Path:
+def pair_note(v) -> str:
+    """The second caption line of a view's cell: what the two halves are, its IoU and palette dE."""
+    parts = ["concept | render"]
+    if v.get("silhouette_iou") is not None:
+        parts.append(f"IoU {v['silhouette_iou']:.3f}")
+    if v.get("palette_de") is not None:
+        parts.append(f"dE {v['palette_de']:.1f}")
+    if v.get("view") == "three_quarter":
+        parts.append(f"yaw {v['yaw']:.0f} pitch {v['pitch']:.0f}")
+    return "  ".join(parts)
+
+
+def pair_pictures(rows, out: Path, glb: Path, size: int, views=None) -> Path:
     """DIR/pairs/<view>.png, the aligned concept beside the render (a 4 px dark gap), and DIR/prereview.spec.json,
-    the contact_sheet spec of those pictures with stage S3b, subject the GLB and no require."""
+    the contact_sheet spec of those pictures with stage S3b, subject the GLB and no require: one sheet, a
+    cell per view given (front, left, back, right, three_quarter) labelled with the view, its note the
+    halves, the view's IoU and palette dE (views: run's per-view numbers)."""
     (out / "pairs").mkdir(exist_ok=True)
     items, gap = [], 4
     for name, concept, rend in rows:
@@ -489,9 +505,14 @@ def pair_pictures(rows, out: Path, glb: Path, size: int) -> Path:
         pic.paste(Image.fromarray(on_grey(concept)), (0, 0))
         pic.paste(Image.fromarray(on_grey(rend)), (size + gap, 0))
         pic.save(out / "pairs" / f"{name}.png")
-        items.append({"image": f"pairs/{name}.png", "label": name})
+        item = {"image": f"pairs/{name}.png", "label": name}
+        if views and name in views:
+            item["note"] = pair_note({**views[name], "view": name})
+        items.append(item)
     cell = min(size, 384)
-    spec = {"title": f"{Path(glb).stem}: concept | render", "cols": 2, "cell": [2 * cell + gap + 16, cell],
+    spec = {"title": f"{Path(glb).stem} S3b: concept (left) | unlit render of the painted texture (right); "
+                     f"any light or shadow on the right is painted in",
+            "cols": 2, "cell": [2 * cell + gap + 16, cell],
             "items": items, "stage": "S3b", "subject": rel_to(glb, out), "require": []}
     path = out / "prereview.spec.json"
     path.write_text(json.dumps(spec, indent=1))
@@ -544,7 +565,7 @@ def run(a) -> dict:
         rows.append((name, warped, rend))
     (out / "pairs.json").write_text(json.dumps({"pairs": pairs}, indent=1))
     compare_sheet(rows, out / "compare.png")
-    pair_pictures(rows, out, a.glb, size)
+    pair_pictures(rows, out, a.glb, size, views)
     names = [n for n, _ in a.views]
     sims, source, engine, reason = embeddings(a, out, names)
     for n in names:
@@ -775,7 +796,9 @@ def selftest() -> int:
         pic = Image.open(td / "m_same" / "pairs" / "front.png") if code == 0 else None
         check("prereview_spec_s3b", sp.get("stage") == "S3b" and sp.get("require") == []
               and [i["label"] for i in sp["items"]] == list(same) and sp["subject"] == "../cube.glb"
-              and sp["items"][0]["image"] == "pairs/front.png"
+              and sp["items"][0]["image"] == "pairs/front.png" and "unlit" in sp.get("title", "")
+              and all(i.get("note", "").startswith("concept | render  IoU ") and " dE " in i["note"]
+                      for i in sp["items"])
               and all(not os.path.isabs(x) and (td / "m_same" / x).is_file() for x in sp_paths)
               and pic.size == (2 * size + 4, size)
               and pic.getpixel((2, 2)) == (GREY,) * 3 and pic.getpixel((size + 1, 2)) == (24, 24, 24))

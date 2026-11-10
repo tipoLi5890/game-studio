@@ -15,7 +15,11 @@ Pieces:
   gate measures                    painted_pixels, drift_share, lighten_share, background_deviation,
                                    silhouette_edge_p90, off_palette (against concept_palette);
                                    despill for key-green bled into the figure
-  Accumulator                      weighted back-projection, coverage, prior fill and gutter
+  Accumulator                      weighted back-projection, coverage, prior fill and gutter;
+                                   narrow_seeable (inner shell and few-direction texels left out of
+                                   seeable, filled from the sheet behind), learn_recolour (prior
+                                   colour -> painted colour for unpainted crevices)
+  off_palette_blob                 the largest off-palette region over the newly painted pixels
   next_best_view                   the orbit camera that sees the most unpainted seeable surface
 
   python3 mvtex.py --selftest      synthetic checks, no network; exit 0 pass, 2 fail, 1 usage
@@ -38,6 +42,12 @@ MARK = np.array([255, 0, 255], np.uint8)  # unpainted surface in context renders
 THIN = 0.15        # a mesh whose smallest extent is under this share of its largest is thin
 SPECK_AREA = 400   # unpainted regions under this many pixels (at 1024) count as specks
 SKIP_SHARE = 0.02  # a view where less of the silhouette is unpainted is not worth a paint job
+SHELL_GAP = 0.006  # x largest extent: how far behind a texel its back-to-back partner may sit
+PARTNER_COS = -0.5  # partner normals at least 120 degrees apart
+MIN_DIRS = 3       # a texel fewer orbit directions see is not seeable (narrow_seeable)
+RECOLOUR_Q = (12.0, 24.0)  # learn_recolour: prior and painted colour bins (chroma_lab units)
+RECOLOUR_MIN = 300         # ... texels a prior bin needs before it maps
+RECOLOUR_DOMINANCE = 0.7   # ... share of them one painted bin must hold
 
 
 # ----------------------------------------------------------------------------- GLB
@@ -464,6 +474,74 @@ def edge_distance(mask, depth, depth_jump):
 
 # ----------------------------------------------------------------------------- accumulate
 
+def behind_partner(v, f, fn, gap):
+    """For each triangle, the first triangle hit by a ray from its centroid along -normal within gap that
+    faces the other way (normals more than 120 degrees apart; -1 when none), and the hit distance: its
+    back-to-back partner, the rule blender-character-rig's shell_strip.py reads the inner shell by."""
+    nf = len(f)
+    tri = v[f]
+    cen = tri.mean(1)
+    cell = gap
+    lo = np.floor(tri.min(1) / cell).astype(np.int64)
+    hi = np.floor(tri.max(1) / cell).astype(np.int64)
+    base = np.minimum(lo.min(0), np.floor((cen - fn * gap).min(0) / cell).astype(np.int64)) - 1
+    ext = hi - lo + 1
+    span = np.maximum(hi.max(0), np.floor((cen + gap).max(0) / cell).astype(np.int64)) - base + 2
+    cnt = ext.prod(1)
+    owner = np.repeat(np.arange(nf), cnt)
+    k = np.arange(cnt.sum()) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+    ex, ey = ext[owner, 0], ext[owner, 1]
+    cx = lo[owner, 0] + k % ex - base[0]
+    cy = lo[owner, 1] + (k // ex) % ey - base[1]
+    cz = lo[owner, 2] + k // (ex * ey) - base[2]
+    keys = (cx * span[1] + cy) * span[2] + cz
+    o = np.argsort(keys, kind="stable")
+    keys, owner = keys[o], owner[o]
+    steps = np.linspace(0.0, 1.0, 9)
+    pts = cen[:, None, :] - fn[:, None, :] * (steps[None, :, None] * gap)
+    pc = np.floor(pts / cell).astype(np.int64) - base
+    qk = (pc[..., 0] * span[1] + pc[..., 1]) * span[2] + pc[..., 2]
+    qi = np.repeat(np.arange(nf), len(steps))
+    qk = qk.ravel()
+    pair = np.unique(qi * (span.prod() + 1) + qk)
+    qi, qk = pair // (span.prod() + 1), pair % (span.prod() + 1)
+    s0 = np.searchsorted(keys, qk, "left")
+    s1 = np.searchsorted(keys, qk, "right")
+    n = s1 - s0
+    q = np.repeat(qi, n)
+    c = owner[np.repeat(s0, n) + (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n))]
+    keep = (q != c) & (np.einsum("ij,ij->i", fn[q], fn[c]) < PARTNER_COS)
+    q, c = q[keep], c[keep]
+    pc2 = np.unique(q.astype(np.int64) * nf + c)
+    q, c = pc2 // nf, pc2 % nf
+    partner = np.full(nf, -1, np.int64)
+    dist = np.full(nf, np.nan)
+    if not q.size:
+        return partner, dist
+    o_, dvec = cen[q], -fn[q]
+    a = tri[c, 0]
+    e1, e2 = tri[c, 1] - a, tri[c, 2] - a
+    h = np.cross(dvec, e2)
+    det = np.einsum("ij,ij->i", e1, h)
+    good = np.abs(det) > 1e-18
+    inv = np.where(good, 1.0 / np.where(good, det, 1.0), 0.0)
+    sv = o_ - a
+    u = inv * np.einsum("ij,ij->i", sv, h)
+    qv = np.cross(sv, e1)
+    w = inv * np.einsum("ij,ij->i", dvec, qv)
+    t = inv * np.einsum("ij,ij->i", e2, qv)
+    eps = 1e-6
+    hit = good & (u >= -eps) & (w >= -eps) & (u + w <= 1 + eps) & (t > 0.05 * gap) & (t <= gap)
+    q, c, t = q[hit], c[hit], t[hit]
+    o = np.lexsort((t, q))
+    q, c, t = q[o], c[o], t[o]
+    first = np.ones(q.size, bool)
+    first[1:] = q[1:] != q[:-1]
+    partner[q[first]] = c[first]
+    dist[q[first]] = t[first]
+    return partner, dist
+
+
 # Accumulator.seen flags (report only): which cameras saw a texel and why a used one gave it no weight
 SEEN_USED, SEEN_REJECTED, SEEN_BAND, SEEN_EDGE, SEEN_OUTSIDE = 1, 2, 4, 8, 16
 CAUSES = ("never_seen", "rejected_only", "outside_drawing", "outline_band", "edge_ramp", "other")
@@ -499,13 +577,75 @@ class Accumulator:
         return vis, cos, x, y
 
     def mark_seeable(self, cams):
+        """seeable |= what each camera sees; dirs counts, per texel, the cameras that see it."""
+        if not hasattr(self, "dirs") or self.dirs.shape[0] != self.pos.shape[0]:
+            self.dirs = np.zeros(self.pos.shape[0], np.uint16)
         for c in cams:
             vis, _, _, _ = self.visibility(c)
             self.seeable |= vis
+            self.dirs[vis] += 1
+
+    def narrow_seeable(self, cams, min_dirs=MIN_DIRS, gap=SHELL_GAP, size=512):
+        """Leave out of seeable the texels a viewer never really sees (call after mark_seeable):
+          inner_shell  a texel of a triangle that is frontmost in no pixel of cams (rendered at size;
+                       pass the whole sphere, so a flat prop's underside counts as seen) whose
+                       back-to-back partner (behind_partner: within gap x the largest extent along
+                       -normal, facing the other way) is frontmost somewhere: the image-to-3D inner
+                       shell, passing visibility's depth tolerance or seen through a wrist opening;
+          few_dirs     seen by fewer than min_dirs of mark_seeable's cameras.
+        Left-out texels do not count for coverage or next_best_view; unpainted ones take the colour of
+        their partner's surface in texture() (shell_fill). seeable_all keeps the old set. Returns
+        {left_out: {inner_shell, few_dirs} as shares of seeable_all, ...}."""
+        self.seeable_all = self.seeable.copy()
+        nf = len(self.mesh.f)
+        front = np.zeros(nf, bool)
+        for c in cams:
+            c = Camera(c.eye, c.target, c.fov_deg, size, size, c.up)
+            t, _d, _b = render_buffers(self.mesh, c)
+            front[t[t >= 0]] = True
+        fn = self.mesh.fn
+        ext = float((self.mesh.v.max(0) - self.mesh.v.min(0)).max())
+        partner, dist = behind_partner(self.mesh.v, self.mesh.f, fn, gap * ext)
+        has = partner >= 0
+        tri_inner = ~front & has & front[np.where(has, partner, 0)]
+        inner = tri_inner[self.tri]
+        dirs = getattr(self, "dirs", None)
+        few = (dirs < min_dirs) if dirs is not None else np.zeros_like(inner)
+        out = self.seeable_all & (inner | few)
+        self.seeable = self.seeable_all & ~out
+        # each left-out texel with a seen partner: the 4 texels of seen partner triangles nearest the
+        # point behind it on the partner's surface
+        tp = self.tri
+        lp = out & has[tp] & front[np.where(has, partner, 0)[tp]]
+        self.shell_idx = np.nonzero(lp)[0]
+        self.shell_nbr = np.zeros((0, 4), np.int64)
+        # the sheet behind: texels of the seen partner triangles themselves, so a nearer texel of
+        # another sheet (the inner wall seen through an opening) never lends its colour
+        ptri = np.zeros(nf, bool)
+        ptri[partner[tp[self.shell_idx]]] = True
+        src = np.nonzero(ptri[tp] & front[tp] & ~out)[0]
+        if self.shell_idx.size and src.size >= 4:
+            hit = self.pos[self.shell_idx] - self.nrm[self.shell_idx] * dist[tp[self.shell_idx], None]
+            _, self.shell_nbr = cKDTree(self.pos[src]).query(hit, k=4)
+            self.shell_nbr = src[self.shell_nbr]
+        else:
+            self.shell_idx = np.zeros(0, np.int64)
+        tot = max(1, int(self.seeable_all.sum()))
+        return {"min_dirs": int(min_dirs), "seeable_texels_all": int(self.seeable_all.sum()),
+                "seeable_texels": int(self.seeable.sum()),
+                "left_out": {"inner_shell": round(float((self.seeable_all & inner).sum() / tot), 4),
+                             "few_dirs": round(float((self.seeable_all & few & ~inner).sum() / tot), 4)},
+                "partner_filled_texels": int(self.shell_idx.size)}
+
+    def coverage_all(self):
+        """Painted share of every texel any orbit camera sees (seeable before narrow_seeable)."""
+        s = getattr(self, "seeable_all", self.seeable)
+        s = s if s.any() else np.ones_like(s)
+        return float(((self.wsum > 0) & s).sum() / max(1, s.sum()))
 
     def add_view(self, cam: Camera, painted: np.ndarray, paint_mask: np.ndarray, view_weight=1.0,
                  tri=None, dep=None, edge_lo=2.0, edge_hi=8.0, power=4.0, refine=1.5, match=True,
-                 thin_edge=(0.5, 2.0), why=None):
+                 thin_edge=(0.5, 2.0), why=None, replace=None):
         """Back-project one painted view.
 
         Edge falloff: weight 0 within edge_lo px of the silhouette or a depth step, 1 from edge_hi.
@@ -517,7 +657,8 @@ class Accumulator:
         gain/offset from this view's colours to the texture on texels both already cover, so a
         view painted a shade off does not leave a seam. why: optional screen masks {"band", "outside"}
         of pixels paint_mask left out (the outline-disagreement band, outside the drawn figure), only
-        to record in `seen` why a visible texel took no paint (unpainted_causes).
+        to record in `seen` why a visible texel took no paint (unpainted_causes). replace: texels (per
+        valid texel) whose earlier paint this view replaces instead of blending with, where it writes.
         """
         if tri is None:
             tri, dep, _ = render_buffers(self.mesh, cam)
@@ -544,7 +685,8 @@ class Accumulator:
                     self.seen[off & why[key][yi, xi]] |= flag
         rep = {}
         if match:
-            pair = np.nonzero(had & (w > 0) & (cos > 0.5))[0]
+            keep = had if replace is None else had & ~replace   # never match to the paint being replaced
+            pair = np.nonzero(keep & (w > 0) & (cos > 0.5))[0]
             fit = fit_color_transfer(sample_bilinear(painted, x[pair], y[pair]),
                                      self.csum[pair] / self.wsum[pair, None])
             if fit is None:
@@ -558,6 +700,10 @@ class Accumulator:
                 rep["match_offset"] = [round(float(v), 1) for v in o]
         if refine is not None:
             w = np.where(had & (w < refine * self.best), 0.0, w)
+        if replace is not None:
+            r = replace & (w > 0)
+            self.wsum[r], self.csum[r], self.best[r] = 0.0, 0.0, 0.0
+            rep["replaced"] = int(r.sum())
         idx = np.nonzero(w > 0)[0]
         col = sample_bilinear(painted, x[idx], y[idx])
         self.wsum[idx] += w[idx]
@@ -602,10 +748,14 @@ class Accumulator:
             out["causes"], out["why_no_causes"] = None, "resumed from a state saved without seen"
         return out
 
-    def painted_texmask(self):
-        """(res, res) float mask of painted texels with a gutter, for context renders."""
+    def painted_texmask(self, unpaint=None):
+        """(res, res) float mask of painted texels with a gutter, for context renders. unpaint: texels
+        (per valid texel) shown as unpainted although painted (a back camera's repaint)."""
         m = np.zeros((self.res, self.res), np.float64)
-        m[self.valid] = (self.wsum > 0).astype(np.float64)
+        p = self.wsum > 0
+        if unpaint is not None:
+            p = p & ~unpaint
+        m[self.valid] = p.astype(np.float64)
         _, (iy, ix) = ndimage.distance_transform_edt(~self.valid, return_indices=True)
         return m[iy, ix]
 
@@ -666,9 +816,12 @@ class Accumulator:
         h, w = image.shape[:2]
         return sample_bilinear(image, (ix + 0.5) / self.res * w, (iy + 0.5) / self.res * h)
 
-    def texture(self, fill=True, gutter=True, prior=None):
+    def texture(self, fill=True, gutter=True, prior=None, recolour=None):
         """Painted colours; unpainted texels from prior (colour-matched to the painted ones) when
-        given, else from the nearest painted surface (fill)."""
+        given, else from the nearest painted surface (fill). Unpainted texels narrow_seeable left out
+        with a seen partner take the colour of the surface behind them (shell_fill). recolour: a
+        prior_recolour mapping, applied to the unpainted seeable texels only (the final texture;
+        never pass it for a context render)."""
         n = self.pos.shape[0]
         col = np.zeros((n, 3))
         painted = self.wsum > 0
@@ -683,10 +836,17 @@ class Accumulator:
                 g = float(np.clip((dq[2] - dq[0]) / max(sq[2] - sq[0], 8.0), 0.6, 1.8))
                 p = np.clip(p * g + (dq[1] - g * sq[1]), 0, 255)
             col[~painted] = p[~painted]
+            if recolour is not None and recolour.get("pairs"):
+                need = self.seeable & ~painted
+                col[need] = apply_recolour(prior.astype(np.float64)[need], col[need], recolour)
         elif fill and painted.any() and (~painted).any():
             tree = cKDTree(self.pos[painted])
             _, j = tree.query(self.pos[~painted], k=4)
             col[~painted] = col[painted][j].mean(1)
+        idx = getattr(self, "shell_idx", None)
+        if idx is not None and idx.size:
+            un = ~painted[idx]
+            col[idx[un]] = col[self.shell_nbr[un]].mean(1)
         tex = np.zeros((self.res, self.res, 3))
         tex[self.valid] = col
         if gutter:
@@ -694,10 +854,74 @@ class Accumulator:
             tex = tex[iy, ix]
         return np.clip(tex, 0, 255).astype(np.uint8)
 
+    def learn_recolour(self, prior, q_src=RECOLOUR_Q[0], q_dst=RECOLOUR_Q[1], min_texels=RECOLOUR_MIN,
+                       dominance=RECOLOUR_DOMINANCE):
+        """Old prior colour -> painted colour, learned where texels are both painted and have a prior.
+        The prior's colours are binned (chroma_lab, q_src cells), the painted colours of each bin binned
+        coarser (q_dst); a source bin with at least min_texels texels maps only when one painted bin holds
+        dominance of them: then dst_mean - src_mean (over those texels) is the shift its unpainted texels
+        take. A bin painted several ways (the same dull grey under a sock and a sneaker) keeps the plain
+        prior. Not a whole-prior per-channel fit: each bin moves alone, and only where one answer is
+        clear. Returns {pairs, ...}."""
+        painted = self.wsum > 0
+        out = {"q": [q_src, q_dst], "min_texels": min_texels, "dominance": dominance, "pairs": []}
+        if prior is None or painted.sum() < min_texels:
+            return out
+        p = prior.astype(np.float64)[painted]
+        c = self.csum[painted] / self.wsum[painted, None]
+        sk = _cells(p, q_src)
+        dk = _cells(c, q_dst)
+        su, sinv = np.unique(sk, return_inverse=True)
+        for i, key in enumerate(su):
+            m = sinv.ravel() == i
+            if m.sum() < min_texels:
+                continue
+            du, dc = np.unique(dk[m], return_counts=True)
+            j = int(dc.argmax())
+            share = float(dc[j] / m.sum())
+            if share < dominance:
+                continue
+            sel = m.copy()
+            sel[m] = dk[m] == du[j]
+            out["pairs"].append({"src": int(key), "texels": int(m.sum()), "share": round(share, 3),
+                                 "src_mean": p[sel].mean(0).round(1).tolist(),
+                                 "shift": (c[sel].mean(0) - p[sel].mean(0)).round(1).tolist()})
+        return out
+
     def painted_mask_image(self):
         img = np.zeros((self.res, self.res), np.uint8)
         img[self.valid] = np.where(self.wsum > 0, 255, np.where(self.seeable, 80, 30))
         return img
+
+
+def _cells(rgb, q):
+    """One int64 key per colour: its chroma_lab cell of size q."""
+    k = np.floor(chroma_lab(rgb) / q).astype(np.int64) + 512
+    return (k[:, 0] * 1024 + k[:, 1]) * 1024 + k[:, 2]
+
+
+def recolour_hits(prior, mapping):
+    """Which of these prior colours fall in a bin learn_recolour mapped."""
+    if not mapping or not mapping.get("pairs") or not len(prior):
+        return np.zeros(len(prior), bool)
+    return np.isin(_cells(np.asarray(prior, np.float64), mapping["q"][0]), [p["src"] for p in mapping["pairs"]])
+
+
+def apply_recolour(prior, current, mapping):
+    """current with every texel whose prior colour falls in a mapped bin moved to prior + its shift
+    (Accumulator.learn_recolour); the rest unchanged."""
+    out = np.asarray(current, np.float64).copy()
+    if not mapping.get("pairs") or not len(prior):
+        return out
+    keys = _cells(prior, mapping["q"][0])
+    src = np.array([pr["src"] for pr in mapping["pairs"]], np.int64)
+    shift = np.array([pr["shift"] for pr in mapping["pairs"]], np.float64)
+    o = np.argsort(src)
+    src, shift = src[o], shift[o]
+    j = np.clip(np.searchsorted(src, keys), 0, len(src) - 1)
+    hit = src[j] == keys
+    out[hit] = np.clip(prior[hit] + shift[j[hit]], 0, 255)
+    return out
 
 
 def fit_color_transfer(src, dst, min_pairs=2000, gain=(0.85, 1.18), max_offset=25.0):
@@ -840,6 +1064,22 @@ def off_palette(img: np.ndarray, region: np.ndarray, palette, de=15.0, open_px=2
     return float(m.sum() / region.sum()), m
 
 
+def off_palette_blob(offm: np.ndarray, new: np.ndarray):
+    """The largest connected (4-neighbour) region of an off_palette mask inside new, as a share of new's
+    pixels (the pixels a view paints for the first time). One pink braid is one blob; sheen and tints
+    scattered over a figure are many small ones. Returns (share, blob mask)."""
+    m = offm & new
+    blob = np.zeros_like(m)
+    if not m.any() or not new.any():
+        return 0.0, blob
+    lab, n = ndimage.label(m)
+    size = np.bincount(lab.ravel())
+    size[0] = 0
+    k = int(size.argmax())
+    blob = lab == k
+    return float(size[k] / new.sum()), blob
+
+
 def despill(img: np.ndarray, mask: np.ndarray, allow=8):
     """Pull key-green that the model bled into the figure back to neutral (only inside mask)."""
     a = img.astype(np.int16).copy()
@@ -912,7 +1152,7 @@ def next_best_view(acc: "Accumulator", radius, fill, used, n=128, min_sep=20.0, 
 
     used: list of (yaw, pitch) already tried. avoid: cameras whose paint was rejected; no camera within
     avoid_sep degrees of one is picked (the model redraws the same steep view the same wrong way, and
-    three rejections in a row end the loop). Unpainted regions that would show as specks under
+    three rejections in a row end the loop once coverage is at its floor). Unpainted regions that would show as specks under
     speck_area pixels in a render_size render do not count: the context render fills them with
     the nearest painted colour, so a camera aimed at them finds nothing to paint. Returns
     dict(yaw, pitch, gain, target, radius) or None. With zoom, the camera frames the unpainted
@@ -986,6 +1226,37 @@ def cube_mesh():
         else:
             F += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
     return Mesh(np.array(V), np.array(UV), np.array(F))
+
+
+def tri_atlas(v, f, pad=0.15):
+    """Test fixture: a Mesh of triangles (v, f) with its own UV cell per triangle (a grid atlas)."""
+    v, f = np.asarray(v, float), np.asarray(f, np.int64)
+    n = int(math.ceil(math.sqrt(len(f))))
+    V, UV = v[f].reshape(-1, 3), np.zeros((3 * len(f), 2))
+    corner = np.array([[pad, pad], [1 - pad, pad], [pad, 1 - pad]])
+    for i in range(len(f)):
+        UV[3 * i:3 * i + 3] = (np.array([i % n, i // n]) + corner) / n
+    return Mesh(V, UV, np.arange(3 * len(f)).reshape(-1, 3))
+
+
+def quad_box(lo, hi, inward=False, skip=()):
+    """Test fixture: the (v, f) of an axis box's faces, two triangles each, normals outward (inward
+    flips them). skip: face names (-x, +x, -y, +y, -z, +z) left open."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    c = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    faces = {"-x": (0, 1, 3, 2), "+x": (4, 6, 7, 5), "-y": (0, 4, 5, 1), "+y": (2, 3, 7, 6),
+             "-z": (0, 2, 6, 4), "+z": (1, 5, 7, 3)}
+    F, mid = [], (lo + hi) / 2
+    for k, q in faces.items():
+        if k in skip:
+            continue
+        a, b, cc = c[q[0]], c[q[1]], c[q[2]]
+        out = np.dot(np.cross(b - a, cc - a), a - mid) > 0
+        tris = [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
+        if out == inward:
+            tris = [(x, z, y) for x, y, z in tris]
+        F += tris
+    return c, np.array(F)
 
 
 def write_glb(mesh: Mesh, image: Image.Image, path):
@@ -1285,6 +1556,113 @@ def selftest():
         ur = ub.unpainted_causes()
     check("unpainted_causes_old_state", ur["causes"] is None and "why_no_causes" in ur
           and abs(ur["unpainted"] - uc["unpainted"]) < 1e-6, ur)
+
+    # 8b. replace: the back face painted obliquely (yaw 135 and 225) in one shade, then head-on (yaw 180)
+    # in a shade 15 levels off, replacing the oblique paint: the back ends in the head-on view's own
+    # colour (the colour match never pairs it with the paint it replaces)
+    rp = Accumulator(mesh, res)
+    shade_a, shade_b = np.array([110.0, 110.0, 190.0]), np.array([125.0, 95.0, 175.0])
+    for yw in (135, 225):
+        c = Camera.orbit(mesh.center, 0.87, yw, 0, size=256)
+        im, mk = render_texture(mesh, c, np.full((res, res, 3), shade_a, np.uint8))
+        rp.add_view(c, im, mk)
+    back = Camera.orbit(mesh.center, 0.87, 180, 0, size=256)
+    vis_b, cos_b, _, _ = rp.visibility(back)
+    low = vis_b & (rp.wsum > 0) & (rp.best < 0.5) & (np.clip(cos_b, 0, 1) ** 4 > 1.5 * rp.best)
+    im, mk = render_texture(mesh, back, np.full((res, res, 3), shade_b, np.uint8))
+    rrep = rp.add_view(back, im, mk, replace=low)
+    face = (rp.nrm[:, 2] < -0.9) & (rp.wsum > 0) & low
+    got = (rp.csum[face] / rp.wsum[face, None]).mean(0) if face.any() else np.zeros(3)
+    check("replace_keeps_own_colour", face.sum() > 2000 and rrep.get("replaced", 0) > 2000
+          and "match_gain" not in rrep and np.abs(got - shade_b).max() < 3,
+          {"replaced": rrep.get("replaced"), "back": got.round(1).tolist()})
+
+    # 9. narrow_seeable. A double-walled cup open at the top: the outer wall outward, the inner wall
+    # (the image-to-3D inner shell) 0.005 inside it facing the cavity. Through the opening the inner
+    # wall is seen from a few steep directions only: what fewer than MIN_DIRS see leaves seeable and,
+    # unpainted, takes the outer wall's colour behind it; the rest of the opening stays seeable
+    sphere = [Camera.orbit(np.zeros(3), 0.6, *dir_to_yaw_pitch(d), size=256) for d in fibonacci_dirs(128)]
+    band = [c for c, d in zip(sphere, fibonacci_dirs(128)) if -40 <= dir_to_yaw_pitch(d)[1] <= 50]
+    ov, of = quad_box((-0.2, -0.5, -0.2), (0.2, 0.5, 0.2), skip=("+y",))
+    iv, i_f = quad_box((-0.195, -0.495, -0.195), (0.195, 0.5, 0.195), inward=True, skip=("+y",))
+    cup = tri_atlas(np.concatenate([ov, iv]), np.concatenate([of, i_f + len(ov)]))
+    ca = Accumulator(cup, 192)
+    ca.mark_seeable(band)
+    info = ca.narrow_seeable(sphere, size=256)
+    outer = ca.tri < len(of)
+    ca.wsum[outer], ca.csum[outer] = 1.0, np.array([200.0, 40.0, 40.0])
+    blue = np.tile([40.0, 60.0, 200.0], (len(ca.wsum), 1))
+    ctex = ca.texture(prior=blue, gutter=False)[ca.valid].astype(float)
+    left = ca.seeable_all & ~ca.seeable
+    filled = np.zeros_like(left)
+    filled[ca.shell_idx] = True
+    never = ~outer & ~ca.seeable_all
+    check("narrow_seeable_cup", info["left_out"]["few_dirs"] > 0 and (ca.dirs[ca.seeable] >= MIN_DIRS).all()
+          and (ca.seeable & ~outer).any() and not (outer & left).any()
+          and (left & ~outer).sum() > 0 and (filled & left).sum() >= 0.9 * left.sum()
+          and (ctex[left & filled, 0] > ctex[left & filled, 2] + 100).all()
+          and (ctex[never, 2] > ctex[never, 0]).all(), info)
+    # a thin double-shell plate: the inner shell's far face passes visibility's depth tolerance from
+    # the front (it faces the camera) but is frontmost nowhere and its partner, the outer face behind
+    # it, is seen: left out as inner_shell. The outer faces, a thin flap seen from both sides, stay
+    pv, pf = quad_box((-0.5, -0.5, -0.003), (0.5, 0.5, 0.003))
+    qv, qf = quad_box((-0.497, -0.497, -0.0015), (0.497, 0.497, 0.0015), inward=True)
+    plate = tri_atlas(np.concatenate([pv, qv]), np.concatenate([pf, qf + len(pv)]))
+    pa = Accumulator(plate, 192)
+    pa.mark_seeable(band)
+    pinfo = pa.narrow_seeable(sphere, size=256)
+    p_out = pa.tri < len(pf)
+    leak = ~p_out & pa.seeable_all
+    check("narrow_seeable_inner_shell", leak.sum() > 0 and pinfo["left_out"]["inner_shell"] > 0
+          and (pa.seeable & leak).sum() <= 0.02 * leak.sum()
+          and (pa.seeable[p_out & (np.abs(pa.nrm[:, 2]) > 0.9)]).mean() > 0.98, pinfo)
+    # a flat slab lying level: its underside is out of the pitch band's best views but seen from below:
+    # never inner_shell (the whole sphere decides what is frontmost)
+    sv, sf = quad_box((-0.5, -0.02, -0.5), (0.5, 0.02, 0.5))
+    slab = tri_atlas(sv, sf)
+    sa = Accumulator(slab, 128)
+    sa.mark_seeable(band)
+    sa.narrow_seeable(sphere, size=256)
+    under = sa.nrm[:, 1] < -0.9
+    check("narrow_seeable_underside", (sa.seeable_all & under).any()
+          and (sa.seeable[sa.seeable_all & under]).all())
+
+    # 10. prior recolour: a prior grey painted red almost everywhere maps; a grey painted half green,
+    # half blue does not; only unpainted seeable texels move, and texture() without it is unchanged
+    ra = Accumulator(mesh, 128)
+    ra.seeable[:] = True
+    pr = np.where((ra.pos[:, 0] < 0)[:, None], 100.0, 160.0) * np.ones((1, 3))
+    a_side, b_side = ra.pos[:, 0] < 0, ra.pos[:, 0] >= 0
+    paint_a = a_side & (ra.pos[:, 2] > -0.35)
+    ra.wsum[paint_a], ra.csum[paint_a] = 1.0, np.array([200.0, 40.0, 40.0])
+    paint_b = b_side & (ra.pos[:, 2] > -0.35)
+    gb = np.where((ra.pos[:, 1] > 0)[:, None], [[40.0, 180.0, 60.0]], [[40.0, 60.0, 190.0]])
+    ra.wsum[paint_b], ra.csum[paint_b] = 1.0, gb[paint_b]
+    rmap = ra.learn_recolour(pr, min_texels=50)
+    plain = ra.texture(prior=pr, gutter=False)[ra.valid].astype(float)
+    moved = ra.texture(prior=pr, gutter=False, recolour=rmap)[ra.valid].astype(float)
+    ua, ub = a_side & ~paint_a, b_side & ~paint_b
+    check("prior_recolour", len(rmap["pairs"]) == 1 and ua.any() and ub.any()
+          and np.abs(moved[ua] - [200, 40, 40]).max() <= 2 and (np.abs(plain[ua] - [200, 40, 40]).max(1) > 50).all()
+          and np.array_equal(moved[ub], plain[ub]) and np.array_equal(moved[paint_a | paint_b], plain[paint_a | paint_b]),
+          {"pairs": rmap["pairs"]})
+
+    # 11. off-palette blob: one 20 x 20 region against the same number of pixels in 3 x 3 specks
+    new = np.ones((128, 128), bool)
+    one = np.zeros_like(new)
+    one[10:30, 10:30] = True
+    dots = np.zeros_like(new)
+    for k in range(44):
+        y0, x0 = 4 + 10 * (k // 11), 4 + 10 * (k % 11)
+        dots[y0:y0 + 3, x0:x0 + 3] = True
+    sb, mb = off_palette_blob(one, new)
+    sd, _ = off_palette_blob(dots, new)
+    half = new.copy()
+    half[:, 64:] = False
+    sh, _ = off_palette_blob(one, half)
+    check("off_palette_blob", abs(sb - 400 / 128 ** 2) < 1e-9 and mb.sum() == 400 and abs(sd - 9 / 128 ** 2) < 1e-9
+          and abs(sh - 400 / half.sum()) < 1e-9 and off_palette_blob(one, np.zeros_like(new))[0] == 0.0,
+          {"blob": round(sb, 4), "specks": round(sd, 4)})
 
     passed = all(v if isinstance(v, bool) else v["pass"] for v in results.values())
     print(json.dumps({"checks": results, "seconds": round(time.time() - t0, 1), "pass": passed}))

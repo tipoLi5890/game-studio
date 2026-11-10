@@ -9,7 +9,7 @@ that needs a manifold mesh with consistent normals refuses it. This removes it o
 Pillow and scipy through mvtex.py); what it leaves is still not manifold where the shells were joined.
 
 usage:
-    shell_strip.py IN.glb --out OUT.glb [--views 512] [--size 256] [--report R.json]
+    shell_strip.py IN.glb --out OUT.glb [--views 512] [--size 256] [--report R.json] [--manifold]
     shell_strip.py --selftest
 
 How a triangle is read (one mesh, one primitive, triangles):
@@ -50,6 +50,9 @@ Report (gate/1, `--report` and stdout). The checks re-read OUT.glb from disk:
   shell.uv_freed_share        share of the used texels no triangle uses after; report only
   shell.unresolved_share      unlabelled triangles kept / triangles before; report only
 Extras: triangles and vertices before and after, seen, inner, unresolved, views, size, gap, seconds.
+--manifold then repairs OUT by welded positions and writes it again (manifold_repair: fans, fragments,
+winding, rims closed by fans, a rim of a piece wound both ways walked either way); the `manifold` record
+(counts before and after, report only) reads the repaired file, the gates read the strip.
 A file this does not read (no TEXCOORD_0, several meshes or primitives, morph targets, Draco or meshopt,
 sparse accessors) is refused: pass false, exit 2.
 
@@ -82,6 +85,7 @@ CHECK_SIZE = 512           # check views render at least this size
 IOU_MIN = 0.995
 MATCH_MIN = 0.995
 TEXTURE_MIN = 0.99
+PIECE_MIN = 0.01           # --manifold: an open piece under this share of the triangles is a fragment, dropped
 OUTER, INNER = 1, 2
 
 
@@ -381,6 +385,277 @@ def classify(v, f, views=512, size=256):
             "partner_dist_median": float(np.nanmedian(dist)) if has.any() else None}
 
 
+# ----------------------------------------------------------------------------- manifold repair
+
+def weld(v):
+    """One id per position (7 significant digits of the largest coordinate): the GLB splits vertices along
+    UV seams, the surface does not."""
+    scale = max(float(np.abs(v).max()), 1e-12)
+    _, iv = np.unique(np.round(np.asarray(v, float) / scale, 7), axis=0, return_inverse=True)
+    return iv.ravel()
+
+
+def half_edges(F, faces):
+    """Directed edges (a, b) of the given triangles, the triangle of each, and the undirected key."""
+    T = F[faces]
+    he = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
+    owner = np.tile(faces, 3)
+    lo, hi = he.min(1), he.max(1)
+    return he, owner, lo * (int(F.max()) + 1) + hi
+
+
+def pieces_of(F, faces):
+    """Connected pieces of the triangles across edges two of them share: label per triangle in faces."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    n = len(faces)
+    if not n:
+        return np.zeros(0, np.int64)
+    he, owner, key = half_edges(F, faces)
+    pos = np.full(int(faces.max()) + 1, -1, np.int64)
+    pos[faces] = np.arange(n)
+    o = np.argsort(key, kind="stable")
+    ks, ts = key[o], pos[owner[o]]
+    _, st, cnt = np.unique(ks, return_index=True, return_counts=True)
+    two = cnt == 2
+    A, B = ts[st[two]], ts[st[two] + 1]
+    return connected_components(coo_matrix((np.ones(len(A)), (A, B)), shape=(n, n)), directed=False)[1]
+
+
+def manifold_repair(v, f, keep, seen, min_piece=None):
+    """Make the kept surface manifold by its welded positions. Fans: an edge more than two kept triangles
+    share keeps two, seen before unseen, the larger piece first, a pair running the edge both ways when one
+    exists; the rest go. Pieces: the largest is kept, and every piece of at least min_piece of the
+    triangles (PIECE_MIN), and every closed piece (a button, a bead); open fragments under that go (the
+    twin's leftovers at a fold). Rims: every open loop that remains is closed by a fan round a new vertex
+    at its centre, wound against the triangles beside it. Before that each piece's triangles are made to
+    run every shared edge opposite ways (flipped where they did not, keeping the winding most of the piece
+    has). A piece that cannot be wound one way (shared_same_way: a twist, as on a Moebius band) leaves a
+    rim whose walk does not close; those edges are walked either way instead (undirected_loops, loops_mixed),
+    each cap triangle still running against its own rim edge. Returns (keep after, loops: lists of directed
+    welded edges, weld ids, a record, the triangles flipped)."""
+    min_piece = PIECE_MIN if min_piece is None else min_piece
+    v, f = np.asarray(v, float), np.asarray(f, np.int64)
+    iv = weld(v)
+    F = iv[f]
+    alive = np.asarray(keep, bool) & (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 2] != F[:, 0])
+    rec = {"triangles_in": int(np.asarray(keep).sum()), "degenerate_dropped": int((np.asarray(keep, bool) & ~alive).sum())}
+
+    def counts():
+        faces = np.nonzero(alive)[0]
+        he, owner, key = half_edges(F, faces)
+        u, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+        return faces, he, owner, key, u, inv, cnt
+    faces, he, owner, key, u, inv, cnt = counts()
+    rec["edges_over_two_before"] = int((cnt > 2).sum())
+    rec["open_edges_before"] = int((cnt == 1).sum())
+    fan_dropped = 0
+    for _ in range(6):
+        over = np.nonzero(cnt > 2)[0]
+        if not len(over):
+            break
+        lab = pieces_of(F, faces)
+        size = np.bincount(lab)
+        pos = np.full(len(F), -1, np.int64)
+        pos[faces] = np.arange(len(faces))
+        o = np.argsort(inv, kind="stable")
+        starts = np.r_[0, np.cumsum(cnt)[:-1]]
+        drop = set()
+        for e in over:
+            rows = o[starts[e]:starts[e] + cnt[e]]
+            tri = owner[rows]
+            dirn = he[rows, 0] < he[rows, 1]
+            score = [(bool(seen[t]), int(size[lab[pos[t]]]), -int(t)) for t in tri]
+            order = sorted(range(len(tri)), key=lambda k: score[k], reverse=True)
+            first = order[0]
+            mate = next((k for k in order[1:] if dirn[k] != dirn[first]), order[1])
+            drop.update(int(tri[k]) for k in order if k not in (first, mate))
+        drop = np.array(sorted(drop), np.int64)
+        alive[drop] = False
+        fan_dropped += len(drop)
+        faces, he, owner, key, u, inv, cnt = counts()
+    rec["fan_dropped"] = fan_dropped
+    lab = pieces_of(F, faces)
+    size = np.bincount(lab) if len(lab) else np.zeros(0, np.int64)
+    open_tri = np.zeros(len(F), bool)
+    open_tri[owner[cnt[inv] == 1]] = True
+    pos = np.full(len(F), -1, np.int64)
+    pos[faces] = np.arange(len(faces))
+    has_open = np.bincount(lab, weights=open_tri[faces].astype(float), minlength=len(size)) > 0
+    keep_piece = (size >= min_piece * max(len(faces), 1)) | ~has_open
+    if len(size):
+        keep_piece[np.argmax(size)] = True
+    gone = faces[~keep_piece[lab]]
+    alive[gone] = False
+    rec.update(pieces=int(len(size)), pieces_dropped=int((~keep_piece).sum()), piece_triangles_dropped=int(len(gone)))
+    # winding: across each edge two triangles share, they must run it opposite ways; a piece is made to
+    # agree with itself, keeping the winding most of its triangles already have
+    flip = np.zeros(len(F), bool)
+    faces, he, owner, key, u, inv, cnt = counts()
+    o = np.argsort(key, kind="stable")
+    ks = key[o]
+    _, st, c2 = np.unique(ks, return_index=True, return_counts=True)
+    two = st[c2 == 2]
+    ra, rb = o[two], o[two + 1]
+    A, B = owner[ra], owner[rb]
+    same = he[ra, 0] == he[rb, 0]
+    nbr = {}
+    for a_, b_, s_ in zip(A.tolist(), B.tolist(), same.tolist()):
+        nbr.setdefault(a_, []).append((b_, s_))
+        nbr.setdefault(b_, []).append((a_, s_))
+    seen_f = np.zeros(len(F), bool)
+    for f0 in faces.tolist():
+        if seen_f[f0]:
+            continue
+        comp, stack = [f0], [f0]
+        seen_f[f0] = True
+        while stack:
+            x = stack.pop()
+            for y, s_ in nbr.get(x, ()):
+                if not seen_f[y]:
+                    seen_f[y] = True
+                    flip[y] = flip[x] ^ s_
+                    comp.append(y)
+                    stack.append(y)
+        if flip[comp].sum() * 2 > len(comp):
+            flip[comp] = ~flip[comp]
+    rec["flipped"] = int(flip.sum())
+    F = np.where(flip[:, None], F[:, ::-1], F)
+    faces, he, owner, key, u, inv, cnt = counts()
+    # rims: the open edges, walked against their triangles' direction (each cap edge runs its rim edge the
+    # other way)
+    rec["shared_same_way"] = int((cnt == 2).sum()) - int(_opposite_pairs(he, key))
+    bnd = cnt[inv] == 1
+    rev = he[bnd][:, ::-1]
+    succ = {}
+    for a, b in rev.tolist():
+        succ.setdefault(a, []).append(b)
+    loops, short, unclosed, left = [], 0, 0, []
+    while succ:
+        a0 = next(iter(succ))
+        loop, a, closed = [a0], a0, False
+        while True:
+            nxt = succ[a].pop()
+            if not succ[a]:
+                del succ[a]
+            if nxt == a0:
+                closed = True
+                break
+            loop.append(nxt)
+            a = nxt
+            if a not in succ:
+                break
+        if not closed:                     # the triangles beside it disagree on their winding (a piece that
+            unclosed += 1                  # cannot be wound one way): its edges go to the undirected pass
+            left += list(zip(loop[:-1], loop[1:]))
+            continue
+        for sub in simple_loops(loop):     # a loop through a vertex twice (two rims touching) is two loops
+            if len(sub) >= 3:
+                loops.append(list(zip(sub, sub[1:] + sub[:1])))
+            else:
+                short += 1
+    mixed, stuck = undirected_loops(left)  # walked either way, each cap edge still against its own rim edge
+    for lp in mixed:
+        if len(lp) >= 3:
+            loops.append(lp)
+        else:
+            short += 1
+    dropped = np.asarray(keep, bool) & ~alive
+    rec.update(triangles_out=int(alive.sum()), dropped_seen=int((dropped & np.asarray(seen, bool)).sum()),
+               loops_closed=len(loops), loops_short=short, walks_unclosed=unclosed,
+               loops_mixed=sum(1 for lp in mixed if len(lp) >= 3), edges_unclosed=stuck,
+               cap_triangles=int(sum(len(x) for x in loops)))
+    rec["open_edges_left"] = int((cnt == 1).sum()) - int(sum(len(x) for x in loops))
+    return alive, loops, iv, rec, flip
+
+
+def simple_loops(loop):
+    """A closed walk split at every vertex it visits twice into loops that visit each vertex once."""
+    out, stack, at = [], [], {}
+    for x in loop:
+        if x in at:
+            k = at[x]
+            out.append(stack[k:])
+            for y in stack[k + 1:]:
+                at.pop(y, None)
+            stack = stack[:k + 1]
+        else:
+            at[x] = len(stack)
+            stack.append(x)
+    out.append(stack)
+    return [lp for lp in out if lp]
+
+
+def _opposite_pairs(he, key):
+    """Edges two triangles share that they run opposite ways."""
+    o = np.argsort(key, kind="stable")
+    ks = key[o]
+    _, st, c2 = np.unique(ks, return_index=True, return_counts=True)
+    two = st[c2 == 2]
+    return int((he[o[two], 0] != he[o[two + 1], 0]).sum())
+
+
+def undirected_loops(edges):
+    """Rim edges whose directed walk did not close (a piece wound both ways meets the rim at a vertex with two
+    edges in and none out), as loops walked along the edges either way: every vertex of a rim on an
+    edge-manifold surface has an even number of rim edges, so each walk returns to its start; it is split
+    where it visits a vertex twice. Each edge keeps its own direction (its cap triangle runs against the
+    triangle beside it). (loops: lists of directed edges, edges left on a walk that did not close)."""
+    adj = {}
+    for k, (a, b) in enumerate(edges):
+        adj.setdefault(a, []).append(k)
+        adj.setdefault(b, []).append(k)
+    used = [False] * len(edges)
+    loops, stuck = [], 0
+    for k0 in range(len(edges)):
+        if used[k0]:
+            continue
+        start = edges[k0][0]
+        at, walk, verts = start, [], [start]
+        while True:
+            nxt = next((k for k in adj.get(at, ()) if not used[k]), None)
+            if nxt is None:
+                break
+            used[nxt] = True
+            a, b = edges[nxt]
+            at = b if at == a else a
+            walk.append(edges[nxt])
+            verts.append(at)
+            if at == start:
+                break
+        if at != start or not walk:
+            stuck += len(walk)
+            continue
+        pos, stack_v, stack_e = {}, [], []    # split at repeated vertices into simple loops
+        for v_, e_ in zip(verts[:-1], walk):
+            if v_ in pos:
+                i = pos[v_]
+                loops.append(stack_e[i:])
+                for y in stack_v[i + 1:]:
+                    pos.pop(y, None)
+                stack_v, stack_e = stack_v[:i + 1], stack_e[:i]
+            else:
+                pos[v_] = len(stack_v)
+                stack_v.append(v_)
+            stack_e.append(e_)
+        loops.append(stack_e)
+    return [lp for lp in loops if lp], stuck
+
+
+def manifold_counts(v, f):
+    """(edges with more than two triangles, open edges, pieces, the largest piece's share) by welded
+    positions."""
+    F = weld(v)[np.asarray(f, np.int64)]
+    faces = np.arange(len(F))
+    if not len(F):
+        return 0, 0, 0, 0.0
+    _, _, key = half_edges(F, faces)
+    _, cnt = np.unique(key, return_counts=True)
+    lab = pieces_of(F, faces)
+    size = np.bincount(lab)
+    return int((cnt > 2).sum()), int((cnt == 1).sum()), int(len(size)), float(size.max() / len(F))
+
+
 # ----------------------------------------------------------------------------- GLB write
 
 class Refused(Exception):
@@ -435,10 +710,13 @@ def image_hashes(js, binc):
     return out
 
 
-def write_stripped(src, dst, keep):
+def write_stripped(src, dst, keep, extra=None, flip=None):
     """Copy the GLB at src to dst keeping only the triangles where keep is true. Vertex attributes are cut
     to the vertices still used and the indices renumbered; every other buffer view (images) is copied
-    byte for byte and nothing else in the JSON changes but accessors, buffer views and the buffer length."""
+    byte for byte and nothing else in the JSON changes but accessors, buffer views and the buffer length.
+    extra (tris, rows): triangles added after the kept ones, indexing the file's vertices, or
+    nv + j for the j-th new vertex, whose attribute values rows {attribute: (k, ...) array} give. flip: the
+    triangles written with their winding reversed."""
     mvtex = _mvtex()
     js, binc = _read(src)
     prim = js["meshes"][0]["primitives"][0]
@@ -447,9 +725,16 @@ def write_stripped(src, dst, keep):
     keep = np.asarray(keep, bool)
     if keep.shape != (len(idx),):
         raise ValueError(f"keep has {keep.shape} entries for {len(idx)} triangles")
+    nv = int(acc[prim["attributes"]["POSITION"]]["count"])
     kf = idx[keep]
+    if flip is not None:
+        kf = np.where(np.asarray(flip, bool)[keep][:, None], kf[:, ::-1], kf)
+    rows = {}
+    if extra is not None and len(extra[0]):
+        kf = np.vstack([kf, np.asarray(extra[0], np.int64).reshape(-1, 3)])
+        rows = extra[1]
     used = np.unique(kf)
-    remap = np.full(int(idx.max()) + 1 if idx.size else 1, -1, np.int64)
+    remap = np.full(max(int(kf.max()) + 1 if kf.size else 1, nv), -1, np.int64)
     remap[used] = np.arange(used.size)
     views = js.setdefault("bufferViews", [])
     datas = [bytes(binc[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv["byteLength"]]) for bv in views]
@@ -472,8 +757,13 @@ def write_stripped(src, dst, keep):
         if ai in done:
             continue
         arr = np.asarray(mvtex._accessor(js, binc, ai))
-        if arr.shape[0] < remap.size:
-            raise Refused(f"attribute {name} has {arr.shape[0]} entries for index {remap.size - 1}")
+        if arr.shape[0] < nv:
+            raise Refused(f"attribute {name} has {arr.shape[0]} entries for {nv} vertices")
+        arr = arr[:nv]
+        if remap.size > nv:
+            add = np.asarray(rows[name], arr.dtype).reshape((remap.size - nv,) + arr.shape[1:]) if name in rows \
+                else np.repeat(arr[:1], remap.size - nv, axis=0)
+            arr = np.concatenate([arr, add])
         put(ai, arr[used], 34962)
         done[ai] = name
     ct = acc[prim["indices"]]["componentType"]
@@ -517,8 +807,41 @@ def write_stripped(src, dst, keep):
 
 # ----------------------------------------------------------------------------- run
 
-def strip(src, dst, views=512, size=256):
-    """Classify, write dst and measure it. Returns the gate/1 report."""
+def caps(src, loops, iv):
+    """The fan triangles closing each loop (a list of directed welded edges; file vertex indices; nv + j is
+    the j-th new vertex, one at each loop's centre) and the new vertices' attribute rows: POSITION the
+    centre, NORMAL the loop's own normal, every other attribute copied from the loop's first vertex."""
+    mvtex = _mvtex()
+    js, binc = _read(src)
+    prim = js["meshes"][0]["primitives"][0]
+    attrs = {k: np.asarray(mvtex._accessor(js, binc, i)) for k, i in prim["attributes"].items()}
+    pos = attrs["POSITION"].astype(np.float64)
+    nv = len(pos)
+    rep = np.full(int(iv.max()) + 1, -1, np.int64)
+    rep[iv[::-1]] = np.arange(len(iv))[::-1]
+    tris, rows = [], {k: [] for k in attrs}
+    for j, loop in enumerate(loops):
+        E = rep[np.asarray(loop, np.int64).reshape(-1, 2)]
+        ids = np.unique(E)
+        c = pos[ids].mean(0)
+        nrm = np.cross(pos[E[:, 0]] - c, pos[E[:, 1]] - c).sum(0)
+        nrm = nrm / max(np.linalg.norm(nrm), 1e-20)
+        for k in attrs:
+            if k == "POSITION":
+                rows[k].append(c)
+            elif k == "NORMAL":
+                rows[k].append(nrm)
+            else:
+                rows[k].append(attrs[k][E[0, 0]])
+        for a, b in E:
+            tris.append((a, b, nv + j))
+    return np.array(tris, np.int64).reshape(-1, 3), {k: np.array(r) for k, r in rows.items() if len(r)}
+
+
+def strip(src, dst, views=512, size=256, manifold=False):
+    """Classify, write dst and measure it. Returns the gate/1 report. manifold: then repair what was written
+    (manifold_repair) and write dst again; the shell gates keep reading the strip, the `manifold` record
+    reads the repaired file."""
     mvtex = _mvtex()
     t0 = time.time()
     js, binc = _read(src)
@@ -568,10 +891,32 @@ def strip(src, dst, views=512, size=256):
         report_only("shell.uv_freed_share", round(freed, 4)),
         report_only("shell.unresolved_share", round(float((label == 0).mean()), 4)),
     ]
+    mrec = None
+    if manifold:
+        before = manifold_counts(after.v, after.f)
+        alive, loops, iv, mrec, flip = manifold_repair(v, f, keep, seen)
+        extra = caps(src, loops, iv)
+        write_stripped(src, dst, alive, extra, flip)
+        rep = mvtex.load_glb(dst)
+        e2, op, pc, big = manifold_counts(rep.v, rep.f)
+        rious, rmatch = [], []
+        alive_idx = np.nonzero(alive)[0]
+        for d in check_dirs():
+            b = ortho_ids(v, f, d, center, radius, csize)
+            a = ortho_ids(rep.v, rep.f, d, center, radius, csize)
+            a_orig = np.where((a >= 0) & (a < len(alive_idx)), alive_idx[np.clip(a, 0, max(len(alive_idx) - 1, 0))], -1)
+            mb, ma = b >= 0, a >= 0
+            rious.append(float((mb & ma).sum() / max((mb | ma).sum(), 1)))
+            rmatch.append(float((a_orig[mb] == b[mb]).sum() / max(mb.sum(), 1)))
+        mrec.update(before={"edges_over_two": before[0], "open_edges": before[1], "pieces": before[2],
+                            "largest_share": round(before[3], 4)},
+                    after={"edges_over_two": e2, "open_edges": op, "pieces": pc, "largest_share": round(big, 4)},
+                    silhouette_iou_min=round(min(rious), 5), view_match_min=round(min(rmatch), 5),
+                    triangles_written=int(len(rep.f)))
     ok = all(g["pass"] for g in gates)
     return {
         "schema": "gate/1", "tool": "shell_strip", "pass": ok, "verdict": "green" if ok else "failed",
-        "gates": gates, "input": os.path.abspath(src), "output": os.path.abspath(dst),
+        "gates": gates, "input": os.path.abspath(src), "output": os.path.abspath(dst), "manifold": mrec,
         "triangles_before": nf, "triangles_after": int(keep.sum()),
         "vertices_before": nv_before, "vertices_after": int(len(after.v)),
         "seen": int(seen.sum()), "inner": int((label == INNER).sum()), "unresolved": int((label == 0).sum()),
@@ -808,6 +1153,65 @@ def selftest():
     check("well: every outer triangle kept", (l4[:n_out] != INNER).all(), int((l4[:n_out] == INNER).sum()))
     check("well: >= 95% of the inner shell removed", (l4[n_out:] == INNER).mean() >= 0.95,
           round(float((l4[n_out:] == INNER).mean()), 3))
+    # 4b. manifold repair: a closed box with a quad cut out (a rim), a flap on one edge (a fan) and a far
+    #     open sliver (a fragment), plus a closed bead (kept however small)
+    Vb, Fb = grid_box([-0.5, -0.5, -0.3], [0.5, 0.5, 0.3], n=6)
+    cut = np.array([0, 1])
+    e = Fb[5][:2]
+    Vx = np.vstack([Vb, [[0.0, 0.0, 2.0]], [[3, 3, 3], [3.01, 3, 3], [3, 3.01, 3]]])
+    Vbead, Fbead = grid_box([2.0, 2.0, 2.0], [2.004, 2.004, 2.004], n=1)
+    Vx = np.vstack([Vx, Vbead])
+    nb = len(Vb)
+    Fb = Fb.copy()
+    Fb[30] = Fb[30][::-1]                                # one triangle wound the wrong way
+    Fx = np.vstack([Fb, [[e[0], e[1], nb]], [[nb + 1, nb + 2, nb + 3]], Fbead + nb + 4])
+    keep_x = np.ones(len(Fx), bool)
+    keep_x[cut] = False
+    seen_x = np.ones(len(Fx), bool)
+    seen_x[len(Fb)] = False                              # the flap is unseen
+    alive, loops, ivx, mr, flx = manifold_repair(Vx, Fx, keep_x, seen_x)
+    Fw = ivx[np.where(flx[:, None], Fx[:, ::-1], Fx)[alive]]
+    caps_w = [(a, b, -1 - j) for j, lp in enumerate(loops) for a, b in lp]
+    allf = np.vstack([Fw, np.array(caps_w).reshape(-1, 3)]) if caps_w else Fw
+    he = np.concatenate([allf[:, [0, 1]], allf[:, [1, 2]], allf[:, [2, 0]]])
+    key = np.sort(he, 1)
+    _, cnt = np.unique(key[:, 0] * 10 ** 6 + key[:, 1], return_counts=True)
+    _, dcnt = np.unique(he[:, 0] * 10 ** 6 + he[:, 1], return_counts=True)
+    check("manifold: the flap dropped, the sliver dropped, the bead and the box kept, the wrong-way triangle "
+          "flipped, the cut rim closed: every edge two faces, each direction once", flx[30] and flx.sum() == 1
+          and not alive[len(Fb)] and not alive[len(Fb) + 1]
+          and alive[len(Fb) + 2:].all() and alive[2:len(Fb)].all() and len(loops) == 1 and (cnt == 2).all()
+          and (dcnt == 1).all() and mr["edges_over_two_before"] == 1,
+          {k: mr[k] for k in ("edges_over_two_before", "fan_dropped", "pieces_dropped", "loops_closed")})
+    check("simple_loops: a figure-eight walk through one vertex twice splits into two loops",
+          sorted(map(tuple, simple_loops([1, 2, 3, 1, 4, 5]))) == [(1, 2, 3), (1, 4, 5)]
+          and simple_loops([1, 2, 3]) == [[1, 2, 3]], simple_loops([1, 2, 3, 1, 4, 5]))
+    ul, us = undirected_loops([(1, 2), (3, 2), (3, 4), (1, 4), (1, 5), (6, 5), (6, 1)])
+    check("undirected_loops: a rim wound both ways closes, split at the vertex it visits twice, every edge "
+          "kept as it runs", us == 0 and sorted(len(x) for x in ul) == [3, 4]
+          and sorted(e for x in ul for e in x) == sorted([(1, 2), (3, 2), (3, 4), (1, 4), (1, 5), (6, 5), (6, 1)]),
+          (ul, us))
+    # a Moebius band (a strip of quads joined with a half twist) with its rim: it cannot be wound one way,
+    # its directed rim walk does not close, the undirected pass closes it: every edge two faces
+    nq = 8
+    ring = [(math.cos(2 * math.pi * k / nq), math.sin(2 * math.pi * k / nq)) for k in range(nq)]
+    Vm = np.array([[x, y, z] for x, y in ring for z in (-0.2, 0.2)], float)
+    Fm = []
+    for k in range(nq):
+        a, b = 2 * k, 2 * k + 1
+        c, d = ((2 * k + 2, 2 * k + 3) if k < nq - 1 else (1, 0))        # the last quad joins with a twist
+        Fm += [[a, c, b], [b, c, d]]
+    Fm = np.array(Fm, np.int64)
+    am, lm_, ivm, rm, flm = manifold_repair(Vm, Fm, np.ones(len(Fm), bool), np.ones(len(Fm), bool))
+    Fwm = ivm[np.where(flm[:, None], Fm[:, ::-1], Fm)[am]]
+    capm = [(a, b, -1 - j) for j, lp in enumerate(lm_) for a, b in lp]
+    allm = np.vstack([Fwm, np.array(capm).reshape(-1, 3)]) if capm else Fwm
+    km = np.sort(np.concatenate([allm[:, [0, 1]], allm[:, [1, 2]], allm[:, [2, 0]]]), 1)
+    _, cm_ = np.unique(km[:, 0] * 10 ** 6 + km[:, 1], return_counts=True)
+    check("manifold: a Moebius band's rim (a twist: no winding agrees) closes, every edge two faces",
+          rm["shared_same_way"] >= 1 and rm["walks_unclosed"] >= 1 and rm["open_edges_left"] == 0
+          and (cm_ == 2).all(), {k: rm[k] for k in ("shared_same_way", "walks_unclosed", "loops_mixed",
+                                                    "open_edges_left")})
     # 5. end to end on an image-to-3D-shaped GLB: gates, byte-identical images, attributes cut together
     with tempfile.TemporaryDirectory() as td:
         src, dst = os.path.join(td, "in.glb"), os.path.join(td, "out.glb")
@@ -863,6 +1267,18 @@ def selftest():
               code == 2 and not gb["shell.seen_kept"]["pass"] and not gb["shell.silhouette_iou_min"]["pass"]
               and not gb["shell.view_match_min"]["pass"] and gb["shell.view_match_min"]["margin"] < 0,
               [code] + [gb[n]["value"] for n in ("shell.seen_kept", "shell.silhouette_iou_min", "shell.view_match_min")])
+        # 5c. --manifold on a GLB with a cut-out rim, a flap on one edge and a far sliver: written manifold
+        srcw, dstw = os.path.join(td, "torn.glb"), os.path.join(td, "torn_m.glb")
+        Vt_, Ft_ = Vx[:nb + 4], Fx[:len(Fb) + 2][keep_x[:len(Fb) + 2]]
+        pixal_like_glb(Vt_, Ft_, box_uv(Vt_), srcw)
+        repw = strip(srcw, dstw, views=48, size=160, manifold=True)
+        mw = repw.get("manifold") or {}
+        b_, a_ = mw.get("before", {}), mw.get("after", {})
+        check("manifold glb: a torn box (an edge over two faces, an open rim) is written with neither, one piece, "
+              "the box's outline kept; the shell gates still read the strip",
+              b_.get("edges_over_two", 0) >= 1 and b_.get("open_edges", 0) > 0 and a_.get("edges_over_two") == 0
+              and a_.get("open_edges") == 0 and a_.get("pieces") == 1 and mw.get("triangles_written", 0) > 0
+              and "shell.seen_kept" in {g["name"] for g in repw["gates"]}, {"before": b_, "after": a_})
         # 6. nothing to strip: a single box comes back whole
         src2, dst2 = os.path.join(td, "one.glb"), os.path.join(td, "one_out.glb")
         pixal_like_glb(Vo, Fo, box_uv(Vo), src2)
@@ -916,6 +1332,8 @@ def parser():
     p.add_argument("--views", type=_positive(8), default=512, help="strip view directions (default 512)")
     p.add_argument("--size", type=_positive(64), default=256, help="strip render size in px (default 256)")
     p.add_argument("--report", help="write the gate/1 report here too")
+    p.add_argument("--manifold", action="store_true",
+                   help="then make OUT manifold: drop fans and fragments, close open rims (report: manifold)")
     p.add_argument("--selftest", action="store_true")
     return p
 
@@ -942,7 +1360,7 @@ def main(argv=None):
     if os.path.abspath(a.mesh) == os.path.abspath(a.out):
         p.error("--out must not be the input")
     try:
-        rep = strip(a.mesh, a.out, a.views, a.size)
+        rep = strip(a.mesh, a.out, a.views, a.size, a.manifold)
     except Refused as e:
         rep = refused_report(a.mesh, str(e))
     text = json.dumps(rep, indent=1)

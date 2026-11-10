@@ -15,6 +15,7 @@ usage (host Python, numpy only; no pictures):
 options: [--spine-bones 3] [--fingers auto|fixed] [--adjust ADJUST.json] [--arm-angle 30,60]
          [--arm-ratios 0.42,0.75] [--no-window-gate] [--symmetry-max 0.02] [--mitten]
          [--smart NAME.smart.json] [--smart-tol 0.03] [--body human|skirt|chibi] [--finger-votes 1]
+         [--no-finger-snap]
 self-tests:
     python3 arp_markers.py --selftest                       (tube body, numpy only)
     blender -b --factory-startup -P arp_markers.py -- --selftest   (metaball runner, pictures)
@@ -23,7 +24,8 @@ The mesh must be prepared the way `blender-character-rig` -> import-and-survey.m
 facing -Y (its left on +X), soles on the ground, scale applied. Every height below is a fraction of
 H (top minus sole) unless it says "of the way" (ankle -> hip); every position is in world metres.
 
-How each marker is found (methods are reported per marker: measured, proportion, adjusted):
+How each marker is found (methods are reported per marker: measured, proportion, fixed, adjusted, ai, and for
+head_top measured_skull or ai_head_tip):
   crotch      the lowest slice above 0.2 H from which one part crosses the midline up to 0.6 H.
   hip         crotch + the leg's half-width just below it (at least 0.02 H: thick thighs meet a thigh's
               radius under the hip joints); X and Y from that leg part. Over a measured knee the thigh is
@@ -36,7 +38,10 @@ How each marker is found (methods are reported per marker: measured, proportion,
               else the narrowing between calf and thigh 35-70 % of the way up (>= 3 % narrower than
               both sides) at its lowest point; a narrowing at a hem (a girth step >= 10 % between
               neighbouring sections) is not used; else 52 % of the way (proportion). The notes
-              name the cue per side.
+              name the cue per side. On every route a hem in VALLEY_BAND (up to 0.70) where the section
+              steps out going up is shorts over the knee: no cue above it is used (a pocket, a fold), one
+              under it still is; with none, the 52 % knee sits on the shin's centre line (shin_knee: the
+              sections from SHIN_FROM up to SHIN_CLEAR under the hem), not on the shorts' section.
   ball, toe_tip, heel   the foot's vertices below the ankle: the front-most point is the toe tip,
               the rearmost the heel, the ball 70 % of the way from heel to toe.
   shoulder    the arm part's centroids below the armpit lie on the arm's axis; the shoulder is that
@@ -46,9 +51,12 @@ How each marker is found (methods are reported per marker: measured, proportion,
               of shoulder -> hand_tip; the wrist moves to a narrowing of the arm within 0.66-0.84
               when there is one, and the elbow keeps 0.42 / 0.75 of shoulder -> wrist (so does it
               when the AI places the wrist): the forearm keeps its length wherever the wrist lands.
-  neck        the narrowest central slice between the shoulders and 0.95 H; head_top the highest
-              vertex; chin the lowest slice above the neck whose front reaches a quarter of the way
-              from the neck's front to the face's; head_base between neck and chin.
+  neck        the narrowest central slice between the shoulders and 0.95 H, under the head's widest cut
+              (skull_top); head_top the highest vertex, or under hair standing off the skull (the mesh
+              rising over SKULL_SPARE x H past a dome of the head's radius above the skull's highest
+              cut) that cut's top (measured_skull); chin the lowest slice above the neck whose front
+              reaches a quarter of the way from the neck's front to the face's, on the skin there (the
+              front-most vertex near the midline); head_base between neck and chin.
   pelvis, spine points, neck_base   on the midline, at mid-depth of the torso slice (+10 % of the
               depth toward the back); the spine from pelvis to neck_base split evenly.
   fingers     `auto`: the hand is cut across its length; where it splits into four parts for two
@@ -69,9 +77,7 @@ or outside SKIRT_KNEE_BAND is refused. The report adds body and `skirt` (skirt_b
 skirt_region turns into the skirt's own skin for the bind, deform_gate and secondary_chains.
 --body chibi (a big head, a third of H or more, on short limbs; chosen at G0): its own windows
 (CHIBI_WINDOWS) and these rules, the gates' limits unchanged. The crotch is searched from 0.10 H; the hip
-is the crotch + the leg's half-width just under it, with no floor or cap; a hem in VALLEY_BAND where the leg's
-section steps out going up is shorts over the knee, and no knee cue above it is used (the cloth's pocket or fold,
-not a kneecap); the ankle is the highest cut
+is the crotch + the leg's half-width just under it, with no floor or cap; the ankle is the highest cut
 under the shin's narrowest whose depth reaches CHIBI_FOOT_DEPTH x the shin's (where a big shoe starts); the
 arm is followed down to 0.2 H and its shoulder sits where its axis crosses the torso's edge at the
 armpit (a thick arm joins there, not SHOULDER_OUT of its radius outside), the wrist is a narrowing within
@@ -103,8 +109,16 @@ is true and a note says why, and the markers are the slices' alone):
               follow (method "ai"), so contract_bones and hand_frames do too, and so does a
               proportion elbow (0.42 / 0.75 of shoulder -> the new wrist). A finger the AI did
               not fit (the add-on's four-finger hand has no index) keeps the fixed shape.
-              fingers {mode "ai", count, names, slices {mode, reason}}. An adjusted wrist or finger
+              Each AI finger joint then goes onto its finger's section centre (snap_centre: the plane
+              through it square to the chain, the smallest loop around it, across only; a loop wider
+              than SNAP_WIDTH x the hand's length, the palm or fused fingers, leaves it; the references
+              follow joint to joint); --no-finger-snap keeps the AI's points.
+              fingers {mode "ai", count, names, slices {mode, reason}, snap}. An adjusted wrist or finger
               joint keeps the person's position.
+  head_top    a cap or a helmet reads like a skull in the cuts: when the AI's head_tip lies under the
+              slices' head_top and agrees (within --smart-tol), smart.body_markers passed and no
+              person adjusted head_top, the AI's height and depth are taken on the midline (method
+              ai_head_tip, smart.used.head_tip).
   face        when smart.facial and smart.go passed: every facial and ear reference goes into
               arp_refs, .r included (Go! projects each side of the face on its own, so its two
               sides differ by up to a few centimetres), and `facial` is true; the pipeline turns
@@ -192,6 +206,7 @@ HAND = {
     "Little": [(0.49, 0.19, 0.0), (0.62, 0.20, -0.01), (0.705, 0.21, -0.02), (0.78, 0.21, -0.035)],
 }
 HAND_REF = 0.37          # Auto-Rig Pro's hand reference bone, wrist toward the knuckles, x L
+MARKER_RADIUS = 0.007    # x H: a marker's sphere in the pictures
 WINDOWS = {"ankle": (0.02, 0.13), "knee": (0.22, 0.36), "hip": (0.42, 0.60),
            "shoulder": (0.72, 0.88), "neck": (0.78, 0.93)}
 LIMB_RATIO = (0.5, 2.0)    # upper over lower segment of each arm and leg: neither twice the other
@@ -211,6 +226,10 @@ CHIBI_WRIST_BAND = (0.52, 0.80)   # of shoulder -> hand_tip: a narrowing here is
 CHIBI_NECK_REACH = 0.15           # x H above the shoulder: the neck's narrowest cut lies under the head
 CHIBI_FOOT_DEPTH = 1.3            # the ankle: where the leg's depth reaches this x the shin's (a big shoe)
 CHIBI_ARM_FROM = 0.2              # x H: short arms are followed down to here
+# the skull's top under hair standing off it (spikes, a tuft): read from the head's horizontal cuts
+HEAD_DROP = 0.6       # going down from the top, two cuts in a row under this x the largest so far: past the head
+SKULL_AREA = 0.25     # the skull's highest cut: one part over the head's footprint, at least this x the head's widest
+SKULL_SPARE = 0.02    # x H: the mesh rising more than this over what a dome would add above that cut is hair
 
 
 class Refused(Exception):
@@ -233,6 +252,57 @@ def mirror(p):
 
 def _central(cut, mid):
     return M.torso_of(cut["parts"], mid)
+
+
+def _overlaps(p, q) -> bool:
+    return p["x"][0] < q["x"][1] and p["x"][1] > q["x"][0] and p["y"][0] < q["y"][1] and p["y"][1] > q["y"][0]
+
+
+def skull_top(prof, top_z) -> dict:
+    """The head read from its horizontal cuts, going down from the highest one with a central part: the head's
+    widest cut (`peak`, where the area has fallen under HEAD_DROP x the largest so far for two cuts in a row),
+    then the skull's highest cut (`skull`): its central part is the only part over the widest cut's footprint
+    and holds at least SKULL_AREA x its area. Above that cut a dome of the widest cut's radius R rises
+    R (1 - sqrt(1 - a)) more (a: the cut's share of the widest area). When the mesh rises over SKULL_SPARE x H
+    past that, hair stands off the skull (spikes, a tuft) and the skull ends at the next cut up, or where the
+    dome would (the lower); else the top is the mesh's highest point. {top_z, y, method measured|measured_skull,
+    peak_z, spare_h} or {} when the cuts give no head."""
+    H, mid, cuts = prof["height"], prof["midline_x"], prof["cuts"]
+    rows = [(c, _central(c, mid)) for c in cuts]
+    have = [i for i, (_, p) in enumerate(rows) if p is not None]
+    if not have:
+        return {}
+    i, best, low = have[-1], None, 0
+    while i >= 0:
+        p = rows[i][1]
+        a = p["area"] if p is not None else 0.0
+        if best is None or a > best[1]["area"]:
+            best, low = (i, p), 0
+        elif a < HEAD_DROP * best[1]["area"]:
+            low += 1
+            if low >= 2:
+                break
+        else:
+            low = 0
+        i -= 1
+    pi, peak = best
+    k = next((j for j in range(have[-1], pi - 1, -1) if rows[j][1] is not None
+              and rows[j][1]["area"] >= SKULL_AREA * peak["area"]
+              and not any(q is not rows[j][1] and _overlaps(q, peak) for q in rows[j][0]["parts"])), None)
+    if k is None:
+        return {}
+    c, p = rows[k]
+    R = math.sqrt(peak["area"] / math.pi)
+    rise = R * (1 - math.sqrt(max(0.0, 1 - p["area"] / peak["area"])))
+    spare = (top_z - c["z"] - rise) / H
+    out = {"peak_z": rows[pi][0]["z"], "skull_z": c["z"], "spare_h": round(spare, 4),
+           "y": (p["y"][0] + p["y"][1]) / 2}
+    if spare > SKULL_SPARE:
+        nxt = cuts[k + 1]["z"] if k + 1 < len(cuts) else top_z
+        out.update(top_z=min(c["z"] + rise, nxt), method="measured_skull")
+    else:
+        out.update(top_z=top_z, method="measured")
+    return out
 
 
 def _leg_part(cut, mid, s):
@@ -438,7 +508,7 @@ def _until(idx, g, top):
     return out
 
 
-def knee_on_leg(V, F, hip, ankle, cont=False, avoid_z=None, band=None, garment=False):
+def knee_on_leg(V, F, hip, ankle, cont=False, avoid_z=None, band=None, garment=True, info=None):
     """(t along ankle -> hip, cue) of the knee, or (None, why). Two cues, in this order:
     kneecap  a bulge rising >= SWELL_MIN above the shin below and narrowing >= DIP_MIN above it
              (not a pinch under a hem), its rise FRONT_SHARE x more in front than at the back
@@ -448,8 +518,9 @@ def knee_on_leg(V, F, hip, ankle, cont=False, avoid_z=None, band=None, garment=F
     Where a hem cuts a side short, that side is compared only up to the hem. avoid_z (lo, hi), world z:
     a cue there is not used (the skirt route: a skirt's hem pinches the leg under its lip); band (lo, hi):
     a cue outside that share of the way is not used (the skirt route: a boot top sits under a covered knee).
-    garment (the chibi route): a hem inside VALLEY_BAND where the section steps out going up is shorts over the
-    knee; above it the leg is not seen (a pocket or a fold is the cloth's), so no cue above it is used."""
+    garment (every route): a hem inside VALLEY_BAND (up to 0.70 of the way) where the section steps out going up is
+    shorts over the knee; above it the leg is not seen (a pocket or a fold is the cloth's), so no cue above it is
+    used, while a cue under it still is. info (a dict): gets `covered`, that hem's share of the way, or None."""
     rows = [r for r in leg_sections(V, F, hip, ankle, cont=cont) if r is not None]
     if len(rows) < 20:
         return None, "too few leg sections along the hip -> ankle line"
@@ -469,6 +540,8 @@ def knee_on_leg(V, F, hip, ankle, cont=False, avoid_z=None, band=None, garment=F
         if out:
             covered = out[0]
             clear &= t < covered
+    if info is not None:
+        info["covered"] = covered
 
     def side(i, sgn):
         """Indices on one side of i within SPAN, stopping at a hem."""
@@ -509,6 +582,24 @@ def knee_on_leg(V, F, hip, ankle, cont=False, avoid_z=None, band=None, garment=F
     if covered is not None:
         return None, f"no kneecap and no narrowing under the shorts' hem at {covered:.3f} (above it the cloth)"
     return None, "no kneecap and no narrowing between calf and thigh" + (" (a hem there)" if hems else "")
+
+
+SHIN_FROM = 0.10     # of the way ankle -> hip: the shin's sections read for its centre line start here ...
+SHIN_CLEAR = 0.03    # ... and end this far under a shorts' hem
+
+
+def shin_knee(V, F, hip, ankle, hem_t, kt):
+    """{centre} of the knee at kt of the way ankle -> hip on the shin's centre line: a line fitted through the
+    centres of the leg's sections from SHIN_FROM up to SHIN_CLEAR under the hem at hem_t (the bare shin under
+    shorts), or None when fewer than five sections are there."""
+    st = np.round(np.arange(SHIN_FROM, hem_t - SHIN_CLEAR + 1e-9, 0.01), 3)
+    rows = [r for r in leg_sections(V, F, hip, ankle, st) if r is not None]
+    if len(rows) < 5:
+        return None
+    t = np.array([r["t"] for r in rows])
+    C = np.array([r["centre"] for r in rows])
+    fit = [np.polyfit(t, C[:, i], 1) for i in range(3)]
+    return {"centre": np.array([np.polyval(f, kt) for f in fit])}
 
 
 def cut_loops(V, F):
@@ -711,7 +802,8 @@ def measure_side(V, F, prof, s, crotch_h, ankle_h, arm_ratios, notes, skirt=None
         half = 0.5 * float(np.ptp(p["x"])) / H
         hip_h = crotch_h + (half if chibi else max(HIP_ABOVE_CROTCH, half))
         out["hip"], how["hip"] = np.array([p["cx"], p["cy"], z0 + hip_h * H]), "measured"
-        kt, cue = knee_on_leg(V, F, out["hip"], out["ankle"], garment=chibi)
+        cover = {}
+        kt, cue = knee_on_leg(V, F, out["hip"], out["ankle"], info=cover)
     else:
         out["hip"], how["hip"], kt, cue = skirt_hip(V, F, prof, s, skirt, out["ankle"])
     tag = "L" if s > 0 else "R"
@@ -722,9 +814,15 @@ def measure_side(V, F, prof, s, crotch_h, ankle_h, arm_ratios, notes, skirt=None
     else:
         notes.append(f"{tag} knee: {cue} at {kt:.3f} of ankle -> hip")
         how["knee"] = "measured"
-    if skirt is None:
+    sec = None
+    if skirt is None and how["knee"] == "proportion" and cover.get("covered"):
+        # shorts over the knee: the knee on the shin's own centre line (the sections under the hem), not the cloth's
+        sec = shin_knee(V, F, out["hip"], out["ankle"], cover["covered"], kt)
+        if sec is not None:
+            notes.append(f"{tag} knee: on the shin's centre line under the shorts' hem")
+    if skirt is None and sec is None:
         sec = leg_sections(V, F, out["hip"], out["ankle"], [kt])[0]
-    else:   # the station's own loop, chosen up the leg (a single section would take the skirt around it)
+    elif skirt is not None:   # the station's own loop, chosen up the leg (a single section would take the skirt around it)
         secs = [r for r in leg_sections(V, F, out["hip"], out["ankle"], cont=True) if r is not None]
         sec = min(secs, key=lambda r: abs(r["t"] - kt)) if secs else None
         sec = sec if sec is not None and abs(sec["t"] - kt) <= 0.02 else None
@@ -1046,7 +1144,10 @@ def measure(V, F, opts) -> dict:
     lm["pelvis"] = np.array([mid, mid_depth(hip[2]), hip[2]])
     shoulder_z = float(lm["shoulder.L"][2])
     top_z = float(V[:, 2].max())
+    skull = skull_top(prof, top_z)
     reach = (shoulder_z - z0 + CHIBI_NECK_REACH * H) if chibi else 0.95 * H
+    if skull and skull["peak_z"] - shoulder_z >= 0.02 * H:     # the neck lies under the head's widest cut
+        reach = min(reach, skull["peak_z"] - z0)
     rows = [c for c in prof["cuts"] if shoulder_z - z0 <= (c["h"] * H) <= reach and _central(c, mid)]
     if not rows:
         raise Refused("no central part above the shoulders")
@@ -1055,7 +1156,8 @@ def measure(V, F, opts) -> dict:
     neck_part = _central(neck_cut, mid)
     lm["neck"] = np.array([mid, (neck_part["y"][0] + neck_part["y"][1]) / 2, neck_cut["z"]])
     how["neck"] = "measured"
-    head_rows = [c for c in prof["cuts"] if neck_cut["z"] < c["z"] < top_z and _central(c, mid)]
+    head_z = skull["top_z"] if skull else top_z
+    head_rows = [c for c in prof["cuts"] if neck_cut["z"] < c["z"] < head_z and _central(c, mid)]
     fronts = [_central(c, mid)["y"][0] for c in head_rows]
     chin_z = None
     if fronts:
@@ -1063,19 +1165,29 @@ def measure(V, F, opts) -> dict:
         chin = next((c for c, f in zip(head_rows, fronts) if f <= target), None)
         if chin is not None:
             chin_z = chin["z"]
-            lm["chin"] = np.array([mid, _central(chin, mid)["y"][0], chin_z])
+            # on the skin: the front-most vertex near the midline at that height (the cut's box is a cell wider)
+            near = V[(np.abs(V[:, 2] - chin_z) < 0.005 * H) & (np.abs(V[:, 0] - mid) < 0.02 * H)]
+            front = float(near[:, 1].min()) if len(near) else _central(chin, mid)["y"][0]
+            lm["chin"] = np.array([mid, max(front, _central(chin, mid)["y"][0]), chin_z])
             how["chin"] = "measured"
     neck_z = float(lm["neck"][2])
     base_z = neck_z + (0.35 * (chin_z - neck_z) if chin_z and chin_z > neck_z else 0.02 * H)
     if chibi:   # the head sits on the shoulders: the gap up to the neck's narrowest split in thirds
         base_z = shoulder_z + (2 / 3) * (neck_z - shoulder_z)
     lm["head_base"] = np.array([mid, mid_depth(base_z), base_z])
-    top_part = central_at(top_z - 0.06 * H)
-    lm["head_top"] = np.array([mid, (top_part["y"][0] + top_part["y"][1]) / 2 if top_part else lm["neck"][1], top_z])
+    if skull and skull["method"] == "measured_skull":     # hair standing off the skull: its top under the hair
+        lm["head_top"] = np.array([mid, skull["y"], skull["top_z"]])
+        notes.append(f"head_top: the skull's top at {(skull['top_z'] - z0) / H:.3f} H, under hair rising "
+                     f"{skull['spare_h']:.3f} H past a dome")
+    else:
+        top_part = central_at(top_z - 0.06 * H)
+        lm["head_top"] = np.array([mid, (top_part["y"][0] + top_part["y"][1]) / 2 if top_part else lm["neck"][1], top_z])
     nb_z = shoulder_z + (neck_z - shoulder_z) / 3 if chibi else max(shoulder_z, neck_z - 0.03 * H)
     lm["neck_base"] = np.array([mid, mid_depth(nb_z), nb_z])
     for name in ("pelvis", "head_base", "head_top", "neck_base"):
         how[name] = "measured"
+    if skull:
+        how["head_top"] = skull["method"]
     n = opts["spine_bones"] + 1
     for i in range(1, n):
         zi = hip[2] + (nb_z - hip[2]) * i / n
@@ -1413,7 +1525,53 @@ def smart_agreement(lm: dict, H: float, z0: float, smart: dict, tol: float) -> d
     return rows
 
 
-def _merge_fingers(V, m: dict, smart: dict, adjusted: set, arm_ratios=(0.42, 0.75)) -> tuple[dict, str | None]:
+SNAP_REACH = 0.2    # x the hand's length: the triangles cut around a finger joint lie this close to it
+SNAP_WIDTH = 0.12   # x the hand's length: a loop wider than this is the palm, a thumb's root or fingers fused
+
+
+def snap_centre(V, F, chain, L, weld=None) -> tuple[list, list]:
+    """A finger's joints (knuckle .. tip) moved onto the centre of the finger's own cross section: per joint the
+    mesh is cut by the plane through it square to the chain there, and the joint goes to the centroid of the
+    smallest loop around it, across the finger only (never along it). A joint with no loop around it, or one
+    wider than SNAP_WIDTH x L (the palm, fingers fused), stays. (joints, moves in metres or None per joint)."""
+    pts = [np.asarray(p, dtype=float) for p in chain]
+    if weld is None:    # split normals and UV seams duplicate vertices: edges joined by position
+        weld = np.unique(np.round(V / (1e-6 * L)), axis=0, return_inverse=True)[1].reshape(-1)
+    out, moves = [], []
+    for j, p in enumerate(pts):
+        d = _unit(pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)])
+        e1 = _unit(np.cross(d, [0.0, 0.0, 1.0]) if abs(d[2]) < 0.9 else np.cross(d, [1.0, 0.0, 0.0]))
+        R = np.array([e1, np.cross(d, e1), d])
+        near = np.linalg.norm(V - p, axis=1) < SNAP_REACH * L
+        keep = near[F].all(axis=1)
+        best = None
+        if keep.sum() >= 4:
+            f = F[keep]
+            fw = weld[f]
+            n = len(V)
+            a, b = fw[:, [0, 1, 2]], fw[:, [1, 2, 0]]
+            for P in _loops((((V - p) @ R.T)[f], np.minimum(a, b) * n + np.maximum(a, b)), 0.0):
+                h = _hull(P)
+                if len(h) < 3 or not _inside(h, (0.0, 0.0)):
+                    continue
+                area = 0.5 * abs(float(h[:, 0] @ np.roll(h[:, 1], -1) - h[:, 1] @ np.roll(h[:, 0], -1)))
+                if best is None or area < best[0]:
+                    best = (area, h)
+        if best is None or float(np.max(np.ptp(best[1], axis=0))) > SNAP_WIDTH * L:
+            out.append(p)
+            moves.append(None)
+            continue
+        h = best[1]
+        nxt = np.roll(h, -1, axis=0)
+        cr = h[:, 0] * nxt[:, 1] - nxt[:, 0] * h[:, 1]
+        c = ((h + nxt) * cr[:, None]).sum(axis=0) / (3 * cr.sum()) if abs(cr.sum()) > 1e-12 else h.mean(axis=0)
+        q = p + c[0] * R[0] + c[1] * R[1]
+        out.append(q)
+        moves.append(float(np.linalg.norm(q - p)))
+    return out, moves
+
+
+def _merge_fingers(V, m: dict, smart: dict, adjusted: set, arm_ratios=(0.42, 0.75), F=None) -> tuple[dict, str | None]:
     """Go!'s hand and finger references onto the landmarks; {ref: smart ref} taken, or a reason. A proportion
     elbow follows the AI's wrist (elbow_from_wrist)."""
     refs, lm, how = smart["refs"], m["landmarks"], m["methods"]
@@ -1439,27 +1597,39 @@ def _merge_fingers(V, m: dict, smart: dict, adjusted: set, arm_ratios=(0.42, 0.7
             for j, p in enumerate(pts):
                 if f"{f.lower()}{j}{side}" not in adjusted:
                     lm[f"{f.lower()}{j}{side}"] = p
+    L = m["frames"][".L"][3]
+    weld = np.unique(np.round(V / (1e-6 * L)), axis=0, return_inverse=True)[1].reshape(-1) if F is not None else None
+    snap = {"snapped": 0, "joints": 0, "max_move_m": 0.0}
     for a in present:
         low = CONTRACT_FINGER[a].lower()
         if any(f"{low}{j}{side}" in adjusted for j in range(4) for side in (".L", ".R")):
             continue
         r1, r2, r3 = (refs[f"{a}{j}_ref.l"] for j in (1, 2, 3))
-        for j, p in enumerate((r1["head"], r1["tail"], r2["tail"], r3["tail"])):
+        chain = [r1["head"], r1["tail"], r2["tail"], r3["tail"]]
+        if F is not None:     # each joint onto its finger's cross-section centre: repeated AI reads agree
+            chain, moves = snap_centre(V, F, chain, L, weld)
+            done = [d for d in moves if d is not None]
+            snap["joints"] += len(moves)
+            snap["snapped"] += len(done)
+            snap["max_move_m"] = round(max([snap["max_move_m"]] + done), 5)
+        for j, p in enumerate(chain):
             lm[f"{low}{j}.L"], lm[f"{low}{j}.R"] = p.copy(), mirror(p)
             how[f"{low}{j}.L"] = how[f"{low}{j}.R"] = "ai"
-        for j in (1, 2, 3):
-            take[f"{a}{j}_ref.l"] = refs[f"{a}{j}_ref.l"]
+        for j in (1, 2, 3):     # the chain stays joined: each reference from joint j-1 to joint j
+            take[f"{a}{j}_ref.l"] = dict(refs[f"{a}{j}_ref.l"], head=chain[j - 1].copy(), tail=chain[j].copy())
         if a != "thumb":
-            take[f"{a}1_base_ref.l"] = refs[f"{a}1_base_ref.l"]
+            take[f"{a}1_base_ref.l"] = dict(refs[f"{a}1_base_ref.l"], tail=chain[0].copy())
+    if F is not None:
+        m["finger_snap"] = snap
     return take, None
 
 
-def merge_smart(V, m: dict, smart: dict, opts: dict, adjusted: set) -> tuple[dict, dict]:
+def merge_smart(V, m: dict, smart: dict, opts: dict, adjusted: set, F=None) -> tuple[dict, dict]:
     """(the Go! references taken {name: ref}, the `smart` record). Body markers are only compared."""
     H, z0, g = m["height"], m["ground_z"], smart["gates"]
     rows = smart_agreement(m["landmarks"], H, z0, smart, opts.get("smart_tol", 0.03))
     record = {"file": str(opts.get("smart_file")), "pass": smart["pass"], "gates": g, "agreement": rows,
-              "used": {"window": False, "fingers": False, "facial": False}, "notes": []}
+              "used": {"window": False, "fingers": False, "facial": False, "head_tip": False}, "notes": []}
     median = float(np.median([r["distance_h"] for r in rows.values()])) if rows else 0.0
     if median > SMART_FRAME_MAX:          # another mesh or frame: nothing taken, the slices alone
         record["rejected"] = True
@@ -1467,6 +1637,16 @@ def merge_smart(V, m: dict, smart: dict, opts: dict, adjusted: set) -> tuple[dic
                                f"{SMART_FRAME_MAX} H): another mesh, or another frame; nothing taken")
         return {}, record
     take = {}
+    head = rows.get("head_top")
+    if head and head["agrees"] and head["dz_h"] < 0 and g.get("smart.body_markers") is True \
+            and "head_top" not in adjusted:
+        # a cap or a helmet reads like a skull in the cuts: the AI's head tip, lower and agreeing, is the skull's
+        a = smart["body"]["head_tip"]
+        m["landmarks"]["head_top"] = np.array([m["midline_x"], float(a[1]), float(a[2])])
+        m["methods"]["head_top"] = "ai_head_tip"
+        record["used"]["head_tip"] = True
+        record["notes"].append(f"head_top: the AI's head tip, {-head['dz_h']:.3f} H under the slices' and within "
+                               f"--smart-tol of it (a cap or a helmet over the skull)")
     go = g.get("smart.go") is True and bool(smart["refs"])
     if not rows:
         record["notes"].append("no AI body markers: the window gate is the slices' alone")
@@ -1478,13 +1658,15 @@ def merge_smart(V, m: dict, smart: dict, opts: dict, adjusted: set) -> tuple[dic
         record["notes"].append("smart.fingers did not pass: the fixed hand stays")
     else:
         got, why = _merge_fingers(V, m, smart, adjusted, opts.get("arm_ratios") or (
-            CHIBI_ARM_RATIOS if opts.get("body") == "chibi" else (0.42, 0.75)))
+            CHIBI_ARM_RATIOS if opts.get("body") == "chibi" else (0.42, 0.75)),
+            F=F if opts.get("finger_snap", True) else None)
         if why:
             record["notes"].append(why + ": the fixed hand stays")
         else:
             take.update(got)
             names = [a for a in ARP_FINGERS if f"{a}1_ref.l" in got]
-            m["fingers"] = {"mode": "ai", "count": smart["count"], "names": names, "slices": m["fingers"]}
+            m["fingers"] = {"mode": "ai", "count": smart["count"], "names": names, "slices": m["fingers"],
+                            **({"snap": m["finger_snap"]} if "finger_snap" in m else {})}
             record["used"]["fingers"] = True
             if len(names) < len(FINGERS):
                 record["notes"].append(f"the AI fitted {names}: the other fingers keep the fixed shape")
@@ -1527,7 +1709,7 @@ def build_report(V, F, opts) -> dict:
                 m["methods"][twin] = "adjusted"
     respine(lm, m["methods"], ends, opts["spine_bones"])
     taken, record = ({}, None) if smart is None else \
-        merge_smart(V, m, smart, opts, {n for n in (opts.get("adjust") or {})})
+        merge_smart(V, m, smart, opts, {n for n in (opts.get("adjust") or {})}, F=F)
     upper = lm["elbow.L"] - lm["shoulder.L"]
     arm_angle = math.degrees(math.atan2(-upper[2], math.hypot(upper[0], upper[1])))
     samples, _ = M.surface_samples(V, F, 20000)
@@ -1639,6 +1821,8 @@ def parser():
     p.add_argument("--smart-tol", type=float, default=0.03, help="x H: smart_agreement's agrees, and how far out of its window the AI may confirm a landmark")
     p.add_argument("--finger-votes", type=_votes, default=FINGER_VOTES,
                    help="readings of the hand the finger read votes over (default 1, the single reading; try 5)")
+    p.add_argument("--no-finger-snap", dest="finger_snap", action="store_false",
+                   help="keep the AI's finger joints where it put them (default: each onto its finger's section centre)")
     p.add_argument("--selftest", action="store_true")
     return p
 
@@ -1661,7 +1845,8 @@ def _opts(args) -> dict:
             "arm_angle": args.arm_angle, "arm_ratios": args.arm_ratios,
             "symmetry_max": args.symmetry_max, "no_window_gate": args.no_window_gate,
             "mitten": args.mitten, "body": args.body, "smart": read_smart(args.smart) if args.smart else None,
-            "smart_file": args.smart, "smart_tol": args.smart_tol, "finger_votes": args.finger_votes}
+            "smart_file": args.smart, "smart_tol": args.smart_tol, "finger_votes": args.finger_votes,
+            "finger_snap": args.finger_snap}
 
 
 CHAINS = [("pelvis", "spine1"), ("spine1", "spine2"), ("spine2", "spine3"), ("spine3", "neck_base"),
@@ -1705,7 +1890,7 @@ def run_blender(args) -> tuple[int, dict]:
         lm = report["landmarks"]
         shown = {k: v for k, v in lm.items() if not any(k.startswith(f.lower()) for f in FINGERS)}
         shown.update({k: v for k, v in lm.items() if k.endswith("3.L") or k.endswith("3.R")})
-        files = A.render_views(args.preview_dir, "markers_", shown, CHAINS)
+        files = A.render_views(args.preview_dir, "markers_", shown, CHAINS, radius=MARKER_RADIUS * report["height"])
         report["previews"] = files
         ok = all(os.path.getsize(p) > 0 for p in files.values() if os.path.exists(p)) and \
             all(os.path.exists(p) for p in files.values())
@@ -1784,7 +1969,8 @@ def _smart_doc(rep: dict, shoulder_z=None, go=True, facial=True, shift=0.0, four
         refs = {n: v for n, v in refs.items() if not n.startswith("index")}
     def num(v):
         return [round(float(c), 5) for c in v]
-    gates = [{"name": "smart.fingers", "value": 5, "pass": True}, {"name": "smart.go", "value": go, "pass": go},
+    gates = [{"name": "smart.body_markers", "value": 11, "pass": True},
+             {"name": "smart.fingers", "value": 5, "pass": True}, {"name": "smart.go", "value": go, "pass": go},
              {"name": "smart.facial", "value": 48, "pass": facial}]
     return {"schema": SMART_SCHEMA, "tool": "arp_smart", "height": rep["height"],
             "body_markers": {k: num(v) for k, v in body.items()},
@@ -1977,14 +2163,23 @@ def selftest_knee(ok, opts) -> None:
     rep = build_report(v, f, dict(opts, no_window_gate=True))
     ok("knee, a hem over a straight leg: proportion", rep["methods"]["knee.L"] == "proportion"
        and rep["landmarks"]["knee.L"][2] < 0.56)
-    # shorts over the knee: the pocket above the hem reads as a kneecap, except on the chibi route (garment)
+    # shorts over the knee: the pocket above the hem would read as a kneecap; every route takes no cue above the hem
     hip, ank = np.array([0.11, 0.0, 0.90]), np.array([0.11, 0.0, 0.10])
     v, f = _leg_body(SHORTS_KNEE)
-    t_open, cue_open = knee_on_leg(v, f, hip, ank)
-    t_shut, cue_shut = knee_on_leg(v, f, hip, ank, garment=True)
-    ok("knee, shorts over the knee: the pocket above the hem is a kneecap on the default route, the chibi route "
-       "(garment) takes no cue above the hem", cue_open == "kneecap" and 0.52 < t_open < 0.60 and t_shut is None
-       and "shorts' hem" in cue_shut)
+    t_open, cue_open = knee_on_leg(v, f, hip, ank, garment=False)
+    info = {}
+    t_shut, cue_shut = knee_on_leg(v, f, hip, ank, info=info)
+    ok("knee, shorts over the knee: the pocket above the hem is a kneecap only with the hem rule off; by default "
+       "(every route) no cue above the hem is taken", cue_open == "kneecap" and 0.52 < t_open < 0.60
+       and t_shut is None and "shorts' hem" in cue_shut and abs(info["covered"] - 0.41) < 0.02)
+    rep_s = build_report(v, f, dict(opts, no_window_gate=True))
+    kn, hp_s, an_s = (np.array(rep_s["landmarks"][k]) for k in ("knee.L", "hip.L", "ankle.L"))
+    knee_on_leg(v, f, hp_s, an_s, info=info)
+    sh = shin_knee(v, f, hp_s, an_s, info["covered"], KNEE_PROPORTION)
+    ok("knee, shorts over the knee (default route): proportion height on the shin's centre line, not the shorts'",
+       rep_s["methods"]["knee.L"] == "proportion" and sh is not None and np.allclose(kn, sh["centre"], atol=1e-4)
+       and abs(kn[0] - 0.11) < 0.005 and abs(kn[1]) < 0.01
+       and any("shin's centre line" in n for n in rep_s["notes"]))
     v, f = _leg_body(CALF_HEM)          # its hem at 0.60 lies in the band: the valley under it is still read
     t_hem, cue_hem = knee_on_leg(v, f, hip, ank, garment=True)
     ok("knee, garment: a valley under the hem is still the knee", cue_hem == "valley"
@@ -2129,6 +2324,68 @@ def selftest_held_prop(ok, opts) -> None:
         M.MIDLINE_SHIFT = saved
     ok("the midline from the feet when a wide part on one side pulls the extent under 0.4 H off them (with the rule "
        "off it is off by more than 0.05 H)", abs(prof["midline_x"]) < 0.01 and abs(off) > 0.05 * prof["height"])
+
+
+def selftest_head(ok, opts, v, f, rep) -> None:
+    """The head: hair spikes over the skull, the AI's head tip under a cap, the chin on the skin."""
+    lm, H, z0 = rep["landmarks"], rep["height"], rep["ground_z"]
+    ok("head: a flat-topped head with nothing on it keeps the mesh's top, method measured",
+       rep["methods"]["head_top"] == "measured" and abs(lm["head_top"][2] - float(v[:, 2].max())) < 1e-9)
+    spikes = [M.tube((x, y - 0.01, 1.69), (1.2 * x, 1.2 * y - 0.01, 1.82), 0.008)
+              for x, y in ((0, 0), (0.05, 0), (-0.05, 0), (0, 0.05), (0, -0.05), (0.035, 0.035), (-0.035, -0.035))]
+    vs, fs = M.assemble([(v, f)] + spikes)
+    sp = build_report(vs, fs, dict(opts, no_window_gate=True))
+    Hs = sp["height"]
+    ok("head: hair spikes over a skull at 1.70 m: head_top on the skull (within 0.01 H), method measured_skull, "
+       "the neck under the head", sp["methods"]["head_top"] == "measured_skull"
+       and abs(sp["landmarks"]["head_top"][2] - 1.70) <= 0.01 * Hs + 1e-6
+       and abs(sp["landmarks"]["neck"][2] - lm["neck"][2]) < 0.02 * Hs
+       and any(n.startswith("head_top: the skull") for n in sp["notes"]))
+    near = v[(np.abs(v[:, 2] - lm["chin"][2]) < 0.005 * H) & (np.abs(v[:, 0] - rep["midline_x"]) < 0.02 * H)]
+    ok("head: the chin on the skin (the front-most vertex there), not the cut's box a cell in front",
+       len(near) and abs(lm["chin"][1] - float(near[:, 1].min())) < 1e-9)
+    top = np.array(lm["head_top"])
+
+    def tip(dz, adjust=None, **kw):
+        d = _smart_doc(rep, **kw)
+        d["body_markers"]["head_tip"] = [float(top[0]), float(top[1]) - 0.01, float(top[2] + dz)]
+        return build_report(v, f, dict(opts, smart=read_smart_doc(d), adjust=adjust))
+    lower = tip(-0.03)
+    ok("head: the AI's head tip 0.03 m under the slices' (a cap) and agreeing: taken, method ai_head_tip, the head "
+       "reference follows", lower["methods"]["head_top"] == "ai_head_tip" and lower["smart"]["used"]["head_tip"]
+       and abs(lower["landmarks"]["head_top"][2] - (top[2] - 0.03)) < 1e-6
+       and lower["landmarks"]["head_top"][0] == rep["landmarks"]["head_top"][0]
+       and abs(lower["arp_refs"]["head_ref.x"]["tail"][2] - (top[2] - 0.03)) < 1e-6)
+    far, high = tip(-0.12 * H), tip(0.02)
+    adj = tip(-0.03, adjust={"head_top": lm["head_top"]})
+    ok("head: the AI's head tip too far under (not agreeing), above the slices', or a person's head_top: not taken",
+       far["methods"]["head_top"] == "measured" and not far["smart"]["used"]["head_tip"]
+       and high["methods"]["head_top"] == "measured" and adj["methods"]["head_top"] == "adjusted")
+    rej = tip(-0.03, shift=0.4)
+    ok("head: a rejected smart file gives no head tip", rej["methods"]["head_top"] == "measured")
+
+
+def selftest_snap(ok) -> None:
+    """The AI's finger joints onto the finger's section centre: across only; the palm and a mitten keep them."""
+    L = 0.18
+    pieces = [M.tube((0.0, 0, 0), (0.09, 0, 0), 0.0, rx=0.045, ry=0.012)]
+    for y in (-0.0285, -0.0095, 0.0095, 0.0285):
+        pieces.append(M.tube((0.08, y, 0), (0.17, y, 0), 0.0072, n=16, rings=12))
+    v, f = M.assemble(pieces)
+    chain = [np.array([0.10, -0.0095 + 0.003, 0.002]), np.array([0.12, -0.0095 - 0.002, -0.002]),
+             np.array([0.14, -0.0095 + 0.003, 0.001]), np.array([0.16, -0.0095 + 0.002, 0.0])]
+    got, moves = snap_centre(v, f, chain, L)
+    ok("snap: AI joints 2-3 mm off a finger's axis go onto it (within 0.5 mm), moved across the chain only",
+       all(mv is not None and mv < 0.005 for mv in moves)
+       and all(abs(g[1] + 0.0095) < 5e-4 and abs(g[2]) < 5e-4 and abs(g[0] - c[0]) < 1.5e-3 for g, c in zip(got, chain)))
+    palm, pm = snap_centre(v, f, [np.array([0.04, 0.01, 0.0]), np.array([0.07, 0.01, 0.0])], L)
+    ok("snap: a joint in the palm (a loop wider than a finger) stays", pm == [None, None]
+       and all(np.allclose(a, b) for a, b in zip(palm, [[0.04, 0.01, 0.0], [0.07, 0.01, 0.0]])))
+    vm, fm = M.assemble([M.tube((0.0, 0, 0), (0.18, 0, 0), 0.0, rx=0.04, ry=0.012)])
+    mit, mm = snap_centre(vm, fm, chain, L)
+    ok("snap: a mitten keeps the AI's joints", mm == [None] * 4 and all(np.allclose(a, b) for a, b in zip(mit, chain)))
+    off, om = snap_centre(v, f, [np.array([0.12, 0.05, 0.03]), np.array([0.14, 0.05, 0.03])], L)
+    ok("snap: a joint outside every loop stays", om == [None, None])
 
 
 def selftest_vote(ok, frame) -> None:
@@ -2299,6 +2556,8 @@ def selftest_host() -> tuple[int, list, int]:
     fan = [np.array(lm[f"{n}0.L"]) for n in ("index", "little")]
     ok("fixed hand: index and little knuckles apart", np.linalg.norm(fan[0] - fan[1]) > 0.01)
     selftest_smart(ok, v, f, opts, rep)
+    selftest_head(ok, opts, v, f, rep)
+    selftest_snap(ok)
     selftest_knee(ok, opts)
     selftest_hip(ok, opts)
     selftest_skirt(ok, opts)

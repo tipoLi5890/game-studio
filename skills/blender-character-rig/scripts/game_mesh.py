@@ -11,7 +11,8 @@ usage:
     python3 game_mesh.py SHOWCASE.glb|SHOWCASE.blend --out DIR --target-tris N [--tex-px 2048]
             [--name NAME] [--object NAME] [--body human|skirt|chibi] [--symmetry]
             [--autoremesher PATH] [--timeout S] [--voxel 0.005] [--tips 0.005] [--cage 0.02] [--ray 0.10]
-            [--margin-px 4] [--ao-samples 32] [--seed 0] [--blender PATH]
+            [--margin-px 4] [--ao-samples 32] [--seed 0] [--hand-density 4] [--hair-density 2] [--strip]
+            [--blender PATH]
     blender -b --factory-startup -P game_mesh.py -- SHOWCASE ... (the same, inside Blender)
     python3 game_mesh.py --selftest                                  (the gate maths, numpy only)
     blender -b --factory-startup -P game_mesh.py -- --selftest-blender  (the whole route on a synthetic figure)
@@ -21,7 +22,9 @@ Run with python3 it starts Blender itself (--blender, $BLENDER, `blender` on PAT
 input      a .glb (every mesh in it, joined) or a .blend (--object, else its only mesh object, appended
            into an empty scene; the file is never opened for writing). The game mesh is made in the
            showcase's own frame (world transforms applied), so both line up; S6 normalises as usual.
-route      1 voxel remesh of a copy at --voxel x H (H the height; default 0.005), pieces under
+route      0 with --strip (a .glb): shell_strip.py --manifold on it first (the host's python3, or
+             $GAME_MESH_PYTHON), and steps 1-2 run on the stripped mesh; the bake still reads the showcase;
+           1 voxel remesh of a copy at --voxel x H (H the height; default 0.005), pieces under
              MIN_PIECE of its vertices dropped (specks); then the cavity filled (fill_cavity: an
              inward-facing inner shell joined to the skin at the hems survives the remesh as the inside
              of a thin hollow wall; openings up to about 2 x FILL_CLOSE voxels are closed) and remeshed
@@ -29,7 +32,13 @@ route      1 voxel remesh of a copy at --voxel x H (H the height; default 0.005)
              the fill closes wider, FILL_CLOSE + 1 up to FILL_CLOSE_MAX, and keeps the first reach that
              gives one piece and a solid (voxel.close, voxel.close_tries); if none does, the first fill
              stays and the legs stay their own pieces (game.one_surface says so);
-           2 retopology to --target-tris: with --autoremesher PATH (the binary or its macOS .app),
+           2 retopology to --target-tris, with a region budget: the surface is grown round each hand
+             (HAND_R x H round the farthest point sideways on each side) and the hair (the top HAIR_FRAC of
+             the height; landmarks) by the square
+             root of --hand-density / --hair-density (faces per area there, times the rest; 1 off), the
+             growth fading out one to one past them (warp), the retopology runs on the grown surface, and each
+             of its vertices goes back to the same point of the same voxel triangle (unwarp): one surface, the
+             hands and hair at a finer edge, the budget unchanged (regions: the faces in each); with --autoremesher PATH (the binary or its macOS .app),
              AutoRemesher on an OBJ of that surface, --target-quads target/2, under --timeout seconds
              (default 600) with QT_QPA_PLATFORM=offscreen; a timeout, a crash, no output or a result
              over the budget falls back to QuadriFlow and the reason is recorded (retopo.fallback).
@@ -52,18 +61,31 @@ route      1 voxel remesh of a copy at --voxel x H (H the height; default 0.005)
              distance, so a longer ray changes only texels that would otherwise miss: those under a
              closed hem). The base colour is baked with the showcase's metallic held at 0 (Cycles' Diffuse
              colour is base colour x (1 - metallic)); it is baked once more with no margin to find the
-             missed texels. That is pass 1. When it misses texels, pass 2 bakes again through a cage
-             (aimed_cage): a face whose centre lies more than CAGE_AIM x H off the showcase (a floor the
-             fill closed across a hem, whose normal rays run up the leg opening) aims all its rays at the
-             nearest showcase point; the other faces keep pass 1's rays. Pass 2 fills only the texels
-             pass 1 missed, base colour and occlusion from its bake, the normal flat (its ray meets a wall
-             at an angle, whose normal would shade the floor as that wall), and the margin nearer a texel
-             it filled than a pass-1 hit grows from the filled texels (fill_margin; pass 1's grew from
-             black there, a dark seam); every texel pass 1 hit keeps its bytes
-             (bake.first_pass_hit_changed counts any that did not, per map). Roughness and
-             metallic are not carried: the game material reads 0.7, 0.
+             missed texels. Roughness and metallic are baked too when the showcase reads them from a map
+             (ROUGHNESS, and metallic as an EMIT bake: MetalEmit), else the game material reads 0.7, 0. That is
+             pass 1. When it misses texels, pass 2 bakes again, on a
+             copy holding only the UV islands with such a texel (part_copy; bake.pass2.faces of faces_all),
+             through a cage (aim_plan, aimed_cage): a face
+             whose centre lies more than CAGE_AIM x H off the showcase (a floor the fill closed across a hem,
+             whose normal rays run up the leg opening) is aimed, aimed faces sharing edges form a patch, and the
+             patch aims one way: out from its centre through each face at the outer wall the floor closes (the
+             garment), where that ray meets a front face within --ray; else at the nearest showcase point
+             (aimed_outer, aimed_nearest). The other faces keep pass 1's rays. Pass 2 fills only the texels
+             pass 1 missed, every map from its bake but the normal, which is flat (its ray meets a wall at an
+             angle, whose normal would shade the floor as that wall); a recovered floor texel then moves
+             toward the colour of the hem ring beside its patch (the patch's outer neighbours, pass 1's colour,
+             inverse-distance weighted) by its delta E to it over RING_DE, at most all the way: a leg's colour
+             goes, the garment's own shading mostly stays (pass2.recovered_ring_de_pass2 and recovered_ring_de,
+             before and after); the margin nearer a texel it wrote than a pass-1 hit grows from the written texels
+             (fill_margin; pass 1's grew from black or the leg there, a seam); every texel pass 1 hit keeps
+             its bytes, a floor texel whose pass-1 ray ran up the opening and met a leg included
+             (bake.first_pass_hit_changed counts, per map over every pass-1 hit, any that did not: 0).
+             bake.miss_causes says why each texel neither pass reached
+             stayed empty, by the ray Blender cast for it (miss_causes).
 gates      game.tris            the triangle count in [TRIS_FLOOR x target, target]
-           game.one_surface     loose pieces of the game mesh, <= 1
+           game.one_surface     loose pieces of the game mesh, <= 1 (the retopology's specks, pieces under
+                                MIN_PIECE of the vertices and under SPECK_SIZE x H across, are deleted
+                                first: game.specks_dropped; a detached finger or ear stays and fails)
            game.solid           enclosed volume / the volume of a SOLID_VOXEL x H voxel remesh of the
                                 game mesh (which fills a thin hollow wall), >= SOLID_MIN: a hollow
                                 shell (the inner shell kept as the inside of the wall) reads its
@@ -86,15 +108,21 @@ gates      game.tris            the triangle count in [TRIS_FLOOR x target, targ
                                 showcase and the game mesh, same 8 cameras, over the pixels both cover
                                 (2 px in from either edge), <= BAKE_DELTA_MAX
            game.mesh_check      character-autorig mesh_check.py --body on the written GLB passes
+           Report only: game.outer_share (the share of the area whose outward ray meets no face within
+           OUTER_PROBE x H: the budget spent on the outside), close_up_iou (head, each hand).
            Joints stay a picture: the deformation test of reference/game-mesh.md, after this run.
 outputs    DIR/<name>_game.glb (uncompressed), DIR/<name>_game.blend (the game mesh alone, maps linked),
            DIR/textures/<name>_{BaseColor,Normal,Occlusion}.png, DIR/<name>_game_vs_showcase.png
            (rows: showcase textured, game textured, showcase clay, game clay; columns front, three
            quarter, side, back), DIR/<name>_bake_miss.png (UV space: grey where pass 1 hit, blue where only
            pass 2 did, red where neither),
-           DIR/views/{front,three_quarter,side,back}.png (one view each: showcase | game, textured over
-           clay), DIR/prereview.spec.json (codex-visual prereview.py's S5 sheet: those four views and the
-           bake_miss picture, paths relative to DIR, with stage, subject and require),
+           DIR/views/{front,three_quarter,side,back}.png (one view each: showcase | game, rows textured,
+           clay, wire: a black Wireframe-modifier copy over the clay), DIR/detail/{head,hands,wire_joints}.png
+           (close-ups from the front, showcase | game: the head textured, clay and wire; each hand textured
+           and wire; an elbow and a knee in wire), DIR/prereview.spec.json (codex-visual prereview.py's S5
+           spec: sheet views, the four views; sheet detail, the close-ups and bake_miss; paths relative to DIR,
+           with stage, subject and require), DIR/textures/<name>_{Roughness,Metallic}.png when baked,
+           DIR/<name>_stripped.glb and <name>.strip.json with --strip,
            DIR/mesh_check.json, DIR/game_mesh.json.
 
 Report: gate/1 (schemas/gate-1.json), every numeric gate with its margin. Exit codes: 0 every gate
@@ -135,6 +163,8 @@ FILL_CLOSE_MAX = 4        # when the first fill leaves pieces apart (legs up a h
 SOLID_MIN = 0.9           # game.solid: enclosed volume / the volume of a coarse remesh of the same mesh
 SOLID_VOXEL = 0.02        # that coarse remesh's voxel, fraction of the height: it fills any thin hollow wall
 MIN_PIECE = 0.01          # voxel pieces under this share of the vertices are specks, dropped
+SPECK_SIZE = 0.03         # ... on the game mesh only when their box diagonal is also under this (x H): a
+                          # finger or an ear is wider, a QuadriFlow speck a handful of faces
 UV_ANGLE = 45             # Smart UV Project's angle limit, degrees
 PRE_DECIMATE = 4          # QuadriFlow input: this many times the target triangles (it cancels past ~6)
 QF_ATTEMPTS = 3
@@ -148,6 +178,21 @@ TIP_MAX_EDGE = 3.0        # a pull longer than this many local edge lengths is r
 CAGE_AIM = 0.002          # bake pass 2: a face whose centre lies farther than this (x H) from the showcase aims
                           # its rays at the nearest showcase point (a hem floor the fill closes sits several
                           # times this off; a texel the normal rays hit typically well under it)
+HAND_DENSITY = 4.0        # region budget defaults: faces per area at the hands, the head, times the rest
+HAIR_DENSITY = 2.0
+RING_DE = 15.0            # a recovered hem-floor texel moves toward the hem ring's colour beside it by its delta E
+                          # to it over this, at most all the way: a garment's own shading (well under it) stays,
+                          # a leg's colour (skin against cloth: well over it) goes
+HEAD_FRAC = 0.15          # landmarks: the head is the top this share of the height (chibi: CHIBI_HEAD_FRAC)
+HAIR_FRAC = 0.15          # the hair region: the top this share of the height, every body
+CHIBI_HEAD_FRAC = 0.4
+KNEE_FRAC = 0.28          # the knee's height over the height (chibi: CHIBI_KNEE_FRAC)
+CHIBI_KNEE_FRAC = 0.12
+HAND_R = 0.08             # a hand: the surface within this (x H) of the farthest point sideways
+WARP_TAIL = 2.0           # region budget: the growth fades over this many (scale - 1) region radii
+OUTER_PROBE = 0.02        # game.outer_share probe: an outward ray meeting the mesh within this (x H) is inside
+CROP_PX = 384             # close-up pictures
+WIRE_EDGE = 0.06          # wire picture: line thickness over the mesh's mean edge length
 BODIES = ("human", "skirt", "chibi")
 
 
@@ -185,6 +230,13 @@ def parser():
     p.add_argument("--margin-px", type=int, default=4, help="UV island and bake margin in texels")
     p.add_argument("--ao-samples", type=int, default=32)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--hand-density", type=float, default=HAND_DENSITY,
+                   help=f"region budget: faces per area at each hand, times the rest (default {HAND_DENSITY:g}; 1 off)")
+    p.add_argument("--hair-density", type=float, default=HAIR_DENSITY,
+                   help=f"region budget: faces per area at the head and hair, times the rest (default {HAIR_DENSITY:g}; 1 off)")
+    p.add_argument("--strip", action="store_true",
+                   help="strip the inner shell first (shell_strip.py, a .glb showcase), then the route on the "
+                        "stripped mesh; the bake still reads the showcase")
     p.add_argument("--blender", help="the Blender executable, when run with python3")
     return p
 
@@ -205,6 +257,10 @@ def check_args(a):
         return "--tips must be 0 (off) or a fraction of the height in (0, 0.5)"
     if a.timeout <= 0:
         return "--timeout must be positive"
+    if not 1 <= a.hand_density <= 6.25 or not 1 <= a.hair_density <= 6.25:
+        return "--hand-density and --hair-density must be in [1, 6.25] (1 off)"
+    if a.strip and os.path.splitext(a.showcase)[1].lower() != ".glb":
+        return "--strip reads a .glb showcase"
     if a.margin_px < 0 or a.ao_samples < 1:
         return "--margin-px must be 0 or more and --ao-samples 1 or more"
     if not os.path.isfile(a.showcase):
@@ -422,8 +478,8 @@ def bake_miss(UV, F, alpha, px):
 
 
 def fill_missed(first, second, hit1, hit2):
-    """Bake pass 2 into pass 1: texels pass 1 missed and pass 2 hit take pass 2's value, every other texel keeps
-    pass 1's bytes. (merged pixels, the texels taken)."""
+    """Bake pass 2 into pass 1: texels pass 1 missed and pass 2 hit take pass 2's value; every texel pass 1 hit
+    keeps pass 1's bytes. (merged pixels, the texels taken)."""
     take = ~hit1 & hit2
     merged = first.copy()
     merged[take] = second[take]
@@ -451,6 +507,205 @@ def fill_margin(pix, real, take, keep, steps):
     out = pix.copy()
     out[write] = val[write]
     return out, write
+
+
+def raster_ids(T, w, h):
+    """Which triangle covers each texel centre, and where: T (n, 3, 2) in pixel units. (ids (h, w), -1 where
+    none; barycentric weights (h, w, 3)). A centre on an edge counts; where triangles overlap, the last wins."""
+    np = _np()
+    T = np.asarray(T, float)
+    ids = np.full((h, w), -1, np.int64)
+    bary = np.zeros((h, w, 3))
+    if not len(T):
+        return ids, bary
+    a, b, c = T[:, 0], T[:, 1], T[:, 2]
+    area2 = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    keep = np.nonzero(np.abs(area2) > 1e-12)[0]
+    lo = np.clip(np.floor(T.min(1) - 0.5).astype(np.int64) + 1, 0, [w, h])
+    hi = np.clip(np.floor(T.max(1) - 0.5).astype(np.int64), -1, [w - 1, h - 1])
+    span = np.maximum(hi - lo + 1, 0).max(1)
+    todo = np.zeros(len(T), bool)
+    todo[keep] = (hi[keep, 0] >= lo[keep, 0]) & (hi[keep, 1] >= lo[keep, 1])
+    for k in (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1 << 20):
+        sel = np.nonzero(todo & (span <= k))[0]
+        todo[sel] = False
+        if not len(sel):
+            continue
+        kk = min(k, max(w, h))
+        gx, gy = np.meshgrid(np.arange(kk), np.arange(kk))
+        gx, gy = gx.reshape(-1), gy.reshape(-1)
+        step = max(1, int(2e6 // (kk * kk)))
+        for c0 in range(0, len(sel), step):
+            s = sel[c0:c0 + step]
+            px, py = lo[s, 0][:, None] + gx[None], lo[s, 1][:, None] + gy[None]
+            fx, fy = px + 0.5, py + 0.5
+            ia = 1.0 / area2[s][:, None]
+            w0 = ((b[s, 0, None] - fx) * (c[s, 1, None] - fy) - (b[s, 1, None] - fy) * (c[s, 0, None] - fx)) * ia
+            w1 = ((c[s, 0, None] - fx) * (a[s, 1, None] - fy) - (c[s, 1, None] - fy) * (a[s, 0, None] - fx)) * ia
+            w2 = 1 - w0 - w1
+            ins = (w0 >= -1e-9) & (w1 >= -1e-9) & (w2 >= -1e-9) & (px <= hi[s, 0][:, None]) & (py <= hi[s, 1][:, None])
+            ti, si = np.nonzero(ins)
+            ids[py[ti, si], px[ti, si]] = s[ti]
+            bary[py[ti, si], px[ti, si]] = np.stack([w0[ti, si], w1[ti, si], w2[ti, si]], 1)
+    return ids, bary
+
+
+def uv_islands(F, UVc, tol=1e-6):
+    """UV island of each triangle: triangles sharing an edge (the same two vertices of F) whose two corners
+    carry the same UVs on both sides belong to one island. F (n, 3) vertex indices, UVc (n, 3, 2)."""
+    np = _np()
+    F, UVc = np.asarray(F, np.int64), np.asarray(UVc, float)
+    n = len(F)
+    parent = np.arange(n)
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    first = {}
+    q = np.round(UVc / tol).astype(np.int64)
+    for t in range(n):
+        for k in range(3):
+            i, j = F[t, k], F[t, (k + 1) % 3]
+            ui, uj = tuple(q[t, k]), tuple(q[t, (k + 1) % 3])
+            key, uv = ((i, j), (ui, uj)) if i < j else ((j, i), (uj, ui))
+            other = first.get(key)
+            if other is None:
+                first[key] = (t, uv)
+            elif other[1] == uv:
+                ra, rb = find(t), find(other[0])
+                if ra != rb:
+                    parent[ra] = rb
+    roots = np.array([find(t) for t in range(n)])
+    return np.unique(roots, return_inverse=True)[1].reshape(-1)
+
+
+def face_patches(n, pairs):
+    """Connected patches of n faces joined by `pairs` (m, 2): a label per face."""
+    np = _np()
+    parent = np.arange(n)
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for a, b in np.asarray(pairs, np.int64).reshape(-1, 2):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+    return np.unique([find(i) for i in range(n)], return_inverse=True)[1].reshape(-1)
+
+
+def outward_dirs(C, N, members):
+    """The way each face of one hem-floor patch aims (the outer wall the floor closes): from the patch's
+    area centre out through the face centre, flattened onto the face. C (n, 3) face centres, N (n, 3) unit
+    face normals, members the patch's face indices. (dirs (k, 3) unit or nan where the face sits on the
+    centre)."""
+    np = _np()
+    c0 = C[members].mean(0)
+    r = C[members] - c0
+    r -= N[members] * (r * N[members]).sum(1, keepdims=True)
+    ln = np.linalg.norm(r, axis=1, keepdims=True)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(ln > 1e-9, r / ln, np.nan)
+
+
+def idw(P, Q, colours, k=6):
+    """Inverse-distance-squared mean of the colours at the k points of Q nearest each point of P (numpy
+    only: Blender's Python has no scipy)."""
+    np = _np()
+    P, Q, colours = np.asarray(P, float), np.asarray(Q, float), np.asarray(colours, float)
+    k = min(k, len(Q))
+    out = np.empty((len(P), colours.shape[1]))
+    step = max(1, int(4e6 // max(1, len(Q))))
+    for c0 in range(0, len(P), step):
+        d = np.linalg.norm(P[c0:c0 + step, None] - Q[None], axis=2)
+        i = np.argpartition(d, k - 1, axis=1)[:, :k] if k < len(Q) else np.broadcast_to(np.arange(len(Q)), d.shape)
+        dk = np.take_along_axis(d, i, 1)
+        wt = 1.0 / np.maximum(dk, 1e-9) ** 2
+        out[c0:c0 + step] = (colours[i] * wt[..., None]).sum(1) / wt.sum(1, keepdims=True)
+    return out
+
+
+def ring_blend(pass2, ring, limit=None):
+    """Recovered hem-floor texels mixed toward the hem ring's colour next to each: by w = delta E / limit
+    (RING_DE), at most 1: (1 - w) pass 2 + w ring. A texel near the ring's colour keeps most of its own."""
+    np = _np()
+    w = np.clip(delta_e(pass2, ring) / (RING_DE if limit is None else limit), 0, 1)[..., None]
+    return (1 - w) * pass2 + w * ring
+
+
+def delta_e(a, b):
+    """CIE76 delta E of sRGB arrays (..., 3) in 0..1."""
+    np = _np()
+    return np.linalg.norm(srgb_to_lab(a) - srgb_to_lab(b), axis=-1)
+
+
+def landmarks(V, H, body="human"):
+    """Rough spots for the close-up pictures and the region budget, from a figure standing on z, facing -y,
+    arms out: the head (top HEAD_FRAC of the height, chibi CHIBI_HEAD_FRAC), each hand (the farthest point
+    sideways on each side, when it sits between 0.25 and 0.85 H: an arm, not a skirt or a cape), an elbow
+    (the surface point nearest 60% of the way from that fingertip to the shoulder) and a knee (the leg's slab at
+    KNEE_FRAC of the height, chibi CHIBI_KNEE_FRAC). Every value is a point; a missing one is None."""
+    np = _np()
+    V = np.asarray(V, float)
+    z0, top = float(V[:, 2].min()), float(V[:, 2].max())
+    cx = float((V[:, 0].min() + V[:, 0].max()) / 2)
+    hf = CHIBI_HEAD_FRAC if body == "chibi" else HEAD_FRAC
+    head = V[V[:, 2] > top - hf * H]
+    hc = head.mean(0)
+    hair = V[V[:, 2] > top - HAIR_FRAC * H]
+    rc = hair.mean(0)
+    out = {"head": [float(hc[0]), float(hc[1]), float(top - 0.5 * hf * H)], "head_size": hf * H,
+           "hair": rc.tolist(), "hair_radius": float(np.linalg.norm(hair - rc, axis=1).max()) if len(hair) else None,
+           "hands": [], "elbows": [], "knees": []}
+    kz = z0 + (CHIBI_KNEE_FRAC if body == "chibi" else KNEE_FRAC) * H
+    for s in (1, -1):
+        side = V[s * (V[:, 0] - cx) > 0]
+        hand = elbow = knee = None
+        if len(side):
+            tip = side[np.argmax(s * (side[:, 0] - cx))]
+            if z0 + 0.25 * H < tip[2] < z0 + 0.85 * H:
+                near = side[np.linalg.norm(side - tip, axis=1) < HAND_R * H]
+                hand = near.mean(0).tolist()
+                shoulder = np.array([cx + s * 0.1 * H, hc[1], top - (0.5 * hf + 0.12) * H])
+                aim = tip + 0.6 * (shoulder - tip)
+                elbow = side[np.argmin(np.linalg.norm(side - aim, axis=1))].tolist()
+            slab = side[np.abs(side[:, 2] - kz) < 0.02 * H]
+            if len(slab):
+                knee = slab.mean(0).tolist()
+        out["hands"].append(hand)
+        out["elbows"].append(elbow)
+        out["knees"].append(knee)
+    return out
+
+
+def warp_radial(rho, r, s):
+    """The region budget's radial map: distances up to r grow s times; past r the shift (s - 1) r fades out
+    over WARP_TAIL x (s - 1) r with a smoothstep, its slope never under 1 - 1.5 / WARP_TAIL, so the map
+    stays one to one."""
+    np = _np()
+    rho = np.asarray(rho, float)
+    L = max(WARP_TAIL * (s - 1) * r, 1e-12)
+    u = np.clip((rho - r) / L, 0, 1)
+    q = 1 - 3 * u ** 2 + 2 * u ** 3
+    return np.where(rho <= r, s * rho, rho + (s - 1) * r * q)
+
+
+def warp(V, regions):
+    """Grow each region (centre, radius, scale[, kind]) of the surface in place, one after the other: QuadriFlow on
+    the grown surface spends about scale^2 times the faces per area there."""
+    np = _np()
+    W = np.asarray(V, float).copy()
+    for c, r, s, *_ in regions:
+        d = W - np.asarray(c, float)
+        rho = np.linalg.norm(d, axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            f = np.where(rho > 0, warp_radial(rho, r, s) / np.maximum(rho, 1e-30), s)
+        W = np.asarray(c, float) + d * f[:, None]
+    return W
 
 
 def lost_tips(d, E, floor, least):
@@ -608,12 +863,31 @@ def pieces(me):
     return cnt, inv
 
 
-def drop_specks(obj):
-    """Delete the pieces under MIN_PIECE of the vertices (the voxel remesh's specks). Returns
-    (pieces dropped, vertices dropped, vertex counts of the pieces kept)."""
+def drop_specks(obj, max_size=None, info=None):
+    """Delete the pieces under MIN_PIECE of the vertices (the voxel remesh's specks). max_size: only a
+    piece whose box diagonal is under it is a speck (a detached finger or ear is kept, so
+    game.one_surface fails on it); info (a dict) gets size_max, the largest dropped piece's diagonal,
+    and kept_small, the pieces under MIN_PIECE kept for their size. Returns (pieces dropped, vertices
+    dropped, vertex counts of the pieces kept)."""
     import bmesh
+    np = _np()
     cnt, inv = pieces(obj.data)
     keep = cnt >= MIN_PIECE * cnt.sum()
+    if max_size is not None or info is not None:
+        V = np.empty(len(obj.data.vertices) * 3)
+        obj.data.vertices.foreach_get("co", V)
+        V = V.reshape(-1, 3)
+        lo = np.full((len(cnt), 3), np.inf)
+        hi = np.full((len(cnt), 3), -np.inf)
+        np.minimum.at(lo, inv, V)
+        np.maximum.at(hi, inv, V)
+        diag = np.linalg.norm(hi - lo, axis=1)
+        small = ~keep
+        if max_size is not None:
+            keep |= diag >= max_size
+        if info is not None:
+            info["size_max"] = float(diag[~keep].max()) if (~keep).any() else 0.0
+            info["kept_small"] = int((small & keep).sum())
     if keep.all():
         return 0, 0, sorted(cnt.tolist(), reverse=True)
     bm = bmesh.new()
@@ -1061,36 +1335,225 @@ def drop_object(obj):
     bpy.data.meshes.remove(me)
 
 
-def aimed_cage(show, game, extrude, aim):
-    """Bake pass 2's cage: the game mesh's faces, each on its own corners, moved extrude out along the vertex
-    normals (pass 1's rays), or, for a face whose centre lies farther than aim from the showcase, moved as one
-    back from the nearest showcase point, so all its rays run parallel at that point (a hem floor the fill
-    closed, whose normal rays run up the leg opening; per vertex, two corners aiming at opposite walls would
-    leave the rays between them running up it again). It moves back half the centre's distance at most: no
-    surface lies that near, so the first hit is not the back of a wall behind the face. (cage, faces aimed)."""
+def loop_tris(obj):
+    """Blender's own triangulation (the one a bake uses): vertices, triangles, per-corner UVs and each
+    triangle's polygon. (V, F, UVc, P)"""
+    np = _np()
+    me = obj.data
+    me.calc_loop_triangles()
+    n = len(me.loop_triangles)
+    V = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", V)
+    F = np.empty(n * 3, np.int64)
+    me.loop_triangles.foreach_get("vertices", F)
+    L = np.empty(n * 3, np.int64)
+    me.loop_triangles.foreach_get("loops", L)
+    P = np.empty(n, np.int64)
+    me.loop_triangles.foreach_get("polygon_index", P)
+    UVc = None
+    if me.uv_layers.active is not None:
+        uv = np.empty(len(me.loops) * 2)
+        me.uv_layers.active.data.foreach_get("uv", uv)
+        UVc = uv.reshape(-1, 2)[L].reshape(-1, 3, 2)
+    return V.reshape(-1, 3), F.reshape(-1, 3), UVc, P
+
+
+def poly_arrays(me):
+    """Polygon centres, unit normals and areas, and the pairs of polygons sharing an edge."""
+    np = _np()
+    n = len(me.polygons)
+    C, N, A = np.empty(n * 3), np.empty(n * 3), np.empty(n)
+    me.polygons.foreach_get("center", C)
+    me.polygons.foreach_get("normal", N)
+    me.polygons.foreach_get("area", A)
+    owner = {}
+    pairs = []
+    for p in me.polygons:
+        for ek in p.edge_keys:
+            o = owner.setdefault(ek, p.index)
+            if o != p.index:
+                pairs.append((o, p.index))
+    return C.reshape(-1, 3), N.reshape(-1, 3), A, np.array(pairs, np.int64).reshape(-1, 2)
+
+
+def aim_plan(show, game, extrude, aim, reach):
+    """Bake pass 2's rays, per polygon of the game mesh. A polygon whose centre lies farther than aim from
+    the showcase (a floor the fill closed across a hem, whose normal rays run up the leg opening) is aimed;
+    aimed polygons sharing edges form a patch, and the whole patch aims one way: out from its centre through
+    each face, flattened onto it, at the outer wall the floor closes (the garment), when that ray meets a
+    front face of the showcase within reach; else at the nearest showcase point (per face, as before). The
+    cage backs off half the centre's distance to the showcase at most, so the first hit is never behind it.
+    The hem ring of a patch: the polygons not aimed that share an edge with it, on its outer side. Returns
+    a dict of per-polygon arrays (aimed, dir, back, patch) and the ring polygons of each patch."""
     import bpy
+    from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     np = _np()
     bvh = BVHTree.FromObject(show, bpy.context.evaluated_depsgraph_get())
-    me = game.data
-    V = np.array([v.co[:] for v in me.vertices], float)
-    N = np.array([v.normal[:] for v in me.vertices], float)
+    C, N, _, pairs = poly_arrays(game.data)
+    n = len(C)
+    dist, near = np.full(n, np.inf), np.zeros((n, 3))
+    for i in range(n):
+        q, _, _, d = bvh.find_nearest(Vector(C[i]))
+        if q is not None:
+            dist[i], near[i] = d, q[:]
+    aimed = np.isfinite(dist) & (dist > aim)
+    dirs, back = np.zeros((n, 3)), np.zeros(n)
+    patch = np.full(n, -1, np.int64)
+    outer = np.zeros(n, bool)
+    rings = []
+    idx = np.nonzero(aimed)[0]
+    if len(idx):
+        local = {int(p): k for k, p in enumerate(idx)}
+        sub = [(local[a], local[b]) for a, b in pairs if a in local and b in local]
+        lab = face_patches(len(idx), sub)
+        patch[idx] = lab
+        for k in range(int(lab.max()) + 1):
+            members = idx[lab == k]
+            od = outward_dirs(C, N, members)
+            for f, d in zip(members, od):
+                if np.isfinite(d).all():
+                    hit = bvh.ray_cast(Vector(C[f]), Vector(d), reach)
+                    if hit[0] is not None and hit[1].dot(Vector(d)) < 0:
+                        dirs[f], outer[f] = d, True
+                        continue
+                dirs[f] = (near[f] - C[f]) / dist[f]
+            c0 = C[members].mean(0)
+            nb = np.unique(np.r_[pairs[np.isin(pairs[:, 0], members) & ~aimed[pairs[:, 1]], 1],
+                                 pairs[np.isin(pairs[:, 1], members) & ~aimed[pairs[:, 0]], 0]])
+            if len(nb):
+                rad = np.linalg.norm(C[nb] - c0, axis=1)
+                nb = nb[rad >= np.linalg.norm(C[members] - c0, axis=1).mean()]
+            rings.append(nb)
+        back[idx] = np.minimum(extrude, dist[idx] / 2)
+    return {"aimed": aimed, "dir": dirs, "back": back, "patch": patch, "outer": outer, "rings": rings,
+            "centre": C, "normal": N}
+
+
+def aimed_cage(part, plan, normals, extrude):
+    """Bake pass 2's cage for `part` (a copy of the game mesh holding some of its polygons, with the
+    attributes gm_pid and gm_vid naming the game mesh's polygon and vertex): each face on its own corners,
+    moved extrude out along the game mesh's vertex normals (pass 1's rays), or, for an aimed polygon, moved
+    back along its planned ray, so all its rays run parallel (per vertex, two corners aiming at opposite
+    walls would leave the rays between them running up the opening again). (cage, faces aimed)."""
+    import bpy
+    np = _np()
+    me = part.data
+    V = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", V)
+    V = V.reshape(-1, 3)
+    pid = np.empty(len(me.polygons), np.int64)
+    me.attributes["gm_pid"].data.foreach_get("value", pid)
+    vid = np.empty(len(me.vertices), np.int64)
+    me.attributes["gm_vid"].data.foreach_get("value", vid)
     verts, faces, aimed = [], [], 0
     for p in me.polygons:
         idx = list(p.vertices)
-        q, _, _, d = bvh.find_nearest(p.center)
-        if q is not None and d > aim:
-            pts = V[idx] + np.array((p.center - q)[:]) / d * min(extrude, d / 2)
+        g = pid[p.index]
+        if plan["aimed"][g]:
+            pts = V[idx] - plan["dir"][g] * plan["back"][g]
             aimed += 1
         else:
-            pts = V[idx] + N[idx] * extrude
+            pts = V[idx] + normals[vid[idx]] * extrude
         faces.append(list(range(len(verts), len(verts) + len(idx))))
         verts.extend(pts.tolist())
-    cm = bpy.data.meshes.new(f"{game.name}_cage")
+    cm = bpy.data.meshes.new(f"{part.name}_cage")
     cm.from_pydata(verts, [], faces)
-    cage = bpy.data.objects.new(f"{game.name}_cage", cm)
+    cage = bpy.data.objects.new(f"{part.name}_cage", cm)
     bpy.context.scene.collection.objects.link(cage)
     return cage, aimed
+
+
+def part_copy(game, keep_polys, name):
+    """A copy of the game mesh holding only keep_polys, each polygon and vertex naming its original
+    (attributes gm_pid, gm_vid): bake pass 2 runs on the UV islands that missed only."""
+    import bmesh
+    np = _np()
+    c = duplicate(game, name)
+    me = c.data
+    for key, dom, n in (("gm_pid", 'FACE', len(me.polygons)), ("gm_vid", 'POINT', len(me.vertices))):
+        if key in me.attributes:
+            me.attributes.remove(me.attributes[key])
+        me.attributes.new(key, 'INT', dom).data.foreach_set("value", np.arange(n))
+    keep = np.zeros(len(me.polygons), bool)
+    keep[np.asarray(keep_polys, np.int64)] = True
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if not keep[f.index]], context='FACES')
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    return c
+
+
+def miss_causes(show, plan, polymap, points, missed, edge, extrude, reach, normals=None):
+    """Why each texel neither bake pass reached stayed empty, by the ray Blender cast for it (the planned
+    one for an aimed polygon, else along minus the interpolated vertex normal, `normals` (h, w, 3), from
+    extrude out; the face normal without it): `edge` (within 2 texels of an island's
+    border, where Blender's and this raster's coverage differ), `no_face`, `no_hit`, `beyond` (the first hit
+    past reach from the ray's start), `back_face` (the first hit faces away), `hit` (a front face within
+    reach: not explained by the ray)."""
+    import bpy
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    np = _np()
+    bvh = BVHTree.FromObject(show, bpy.context.evaluated_depsgraph_get())
+    out = {k: 0 for k in ("edge", "no_face", "no_hit", "beyond", "back_face", "hit")}
+    ys, xs = np.nonzero(missed)
+    for y, x in zip(ys, xs):
+        if edge[y, x]:
+            out["edge"] += 1
+            continue
+        f = polymap[y, x]
+        if f < 0:
+            out["no_face"] += 1
+            continue
+        p = points[y, x]
+        if plan is not None and plan["aimed"][f]:
+            d = plan["dir"][f]
+            o = p - d * plan["back"][f]
+        else:
+            d = -(normals[y, x] if normals is not None else plan["normal"][f])
+            o = p - d * extrude
+        hit = bvh.ray_cast(Vector(o), Vector(d))
+        if hit[0] is None:
+            out["no_hit"] += 1
+        elif hit[3] > reach:
+            out["beyond"] += 1
+        elif hit[1].dot(Vector(d)) > 0:
+            out["back_face"] += 1
+        else:
+            out["hit"] += 1
+    return out
+
+
+def outer_share(game, H):
+    """game.outer_share (report only): the share of the game mesh's surface area whose outward ray (from
+    just off each face's centre, along its normal) meets the mesh again within OUTER_PROBE x H: what the
+    budget spends where nobody sees it is 1 minus this."""
+    import bmesh
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    np = _np()
+    bm = bmesh.new()
+    bm.from_mesh(game.data)
+    bvh = BVHTree.FromBMesh(bm)
+    bm.free()
+    C, N, A, _ = poly_arrays(game.data)
+    out = np.ones(len(C), bool)
+    for i in range(len(C)):
+        o, d, left = Vector(C[i]), Vector(N[i]), OUTER_PROBE * H
+        for _ in range(4):                  # a quad that is not flat can stand over its own centre: go on past it
+            hit = bvh.ray_cast(o + d * 1e-6 * H, d, left)
+            if hit[0] is None:
+                break
+            if hit[2] != i:
+                out[i] = False
+                break
+            left -= (hit[0] - o).length
+            o = hit[0]
+    return float(A[out].sum() / A.sum()) if A.sum() > 0 else None
 
 
 class NoMetal:
@@ -1121,6 +1584,54 @@ class NoMetal:
         return False
 
 
+class MetalEmit:
+    """Cycles has no metallic bake: inside this block every material of obj with a Principled BSDF emits
+    its metallic value (the link into Metallic, else its value) and an EMIT bake reads it."""
+
+    def __init__(self, obj):
+        self.obj, self.saved = obj, []
+
+    def __enter__(self):
+        for mat in {m for m in self.obj.data.materials if m is not None and m.use_nodes}:
+            nt = mat.node_tree
+            bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+            outp = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None) or \
+                next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+            if bsdf is None or outp is None:
+                continue
+            em = nt.nodes.new("ShaderNodeEmission")
+            em.inputs["Strength"].default_value = 1.0
+            sock = bsdf.inputs["Metallic"]
+            if sock.links:
+                nt.links.new(sock.links[0].from_socket, em.inputs["Color"])
+            else:
+                v = float(sock.default_value)
+                em.inputs["Color"].default_value = (v, v, v, 1.0)
+            surf = outp.inputs["Surface"]
+            old = surf.links[0].from_socket if surf.links else None
+            nt.links.new(em.outputs["Emission"], surf)
+            self.saved.append((nt, em, surf, old))
+        return self
+
+    def __exit__(self, *exc):
+        for nt, em, surf, old in self.saved:
+            nt.nodes.remove(em)
+            if old is not None:
+                nt.links.new(old, surf)
+        return False
+
+
+def rough_metal_linked(obj):
+    """Whether the showcase's roughness or metallic comes from a map (then both are baked)."""
+    for mat in obj.data.materials:
+        if mat is None or not mat.use_nodes:
+            continue
+        for n in mat.node_tree.nodes:
+            if n.type == 'BSDF_PRINCIPLED' and (n.inputs["Roughness"].links or n.inputs["Metallic"].links):
+                return True
+    return False
+
+
 def base_colour_node(obj):
     """The image node feeding the Principled BSDF's Base Color, else the first image node."""
     for mat in obj.data.materials:
@@ -1138,7 +1649,7 @@ def base_colour_node(obj):
     return None, None
 
 
-def game_material(name, bc, nm, ao):
+def game_material(name, bc, nm, ao, rough=None, metal=None):
     import bpy
     import ship_merge
     mat = bpy.data.materials.new(name)
@@ -1161,6 +1672,14 @@ def game_material(name, bc, nm, ao):
     grp.node_tree = ship_merge.gltf_output_group()
     nt.links.new(sep.outputs["Red"], grp.inputs["Occlusion"])
     bsdf.inputs["Roughness"].default_value = 0.7
+    for img, sock, ch in ((rough, "Roughness", "Green"), (metal, "Metallic", "Blue")):
+        if img is None:
+            continue
+        tn = nt.nodes.new("ShaderNodeTexImage")       # one channel each: the glTF exporter packs them
+        tn.image = img
+        sp = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(tn.outputs["Color"], sp.inputs["Color"])
+        nt.links.new(sp.outputs[ch], bsdf.inputs[sock])
     nt.nodes.active = t
     return mat
 
@@ -1178,6 +1697,7 @@ class Views:
         self.height = float(hi[2] - lo[2])
         reach = float(np.sqrt(((V[:, :2] - (lo[:2] + hi[:2]) / 2) ** 2).sum(1)).max())
         self.scale = 1.08 * max(self.height, 2 * reach)
+        self.px, self.shot = px, 0
         scene = bpy.context.scene
         scene.render.engine = 'BLENDER_WORKBENCH'
         scene.render.resolution_x = scene.render.resolution_y = px
@@ -1196,20 +1716,29 @@ class Views:
         scene.camera = self.cam
         self.tmp = tempfile.mkdtemp(prefix="game_mesh_")
 
-    def shoot(self, obj, others, az, mode):
-        """RGBA frame (h, w, 4), top row first, of obj alone: mode 'texture' (flat, unshaded) or 'clay'."""
+    def shoot(self, objs, az, mode, focus=None):
+        """RGBA frame (h, w, 4), top row first, of objs alone: mode 'texture' (flat, unshaded), 'clay', or
+        'wire' (each object's own colour, lit: a black wire copy over the clay). focus (centre, ortho side)
+        frames a close-up at CROP_PX."""
         import bpy
         from mathutils import Matrix, Vector
         scene = bpy.context.scene
-        for o in others:
-            o.hide_render = True
-        obj.hide_render = False
+        objs = list(objs)
+        for o in scene.objects:
+            if o.type == 'MESH':
+                o.hide_render = o not in objs
         sh = scene.display.shading
         if mode == "texture":
             sh.light, sh.color_type = 'FLAT', 'TEXTURE'
+        elif mode == "wire":
+            sh.light, sh.color_type = 'STUDIO', 'OBJECT'
         else:
             sh.light, sh.color_type = 'STUDIO', 'SINGLE'
             sh.single_color = (0.8, 0.8, 0.78)
+        centre, side, px = (self.centre, self.scale, self.px) if focus is None else \
+            (Vector(focus[0]), focus[1], CROP_PX)
+        self.cam.data.ortho_scale = side
+        scene.render.resolution_x = scene.render.resolution_y = px
         a = math.radians(az)
         d = Vector((math.sin(a), math.cos(a), 0.0))      # the way the camera looks
         z = -d
@@ -1217,8 +1746,9 @@ class Views:
         y = z.cross(x)
         self.cam.matrix_world = Matrix(((x[0], y[0], z[0], 0), (x[1], y[1], z[1], 0), (x[2], y[2], z[2], 0),
                                         (0, 0, 0, 1)))
-        self.cam.location = self.centre - d * 5 * self.scale
-        path = os.path.join(self.tmp, f"v{az}_{mode}.png")
+        self.cam.location = centre - d * 5 * self.scale
+        self.shot += 1
+        path = os.path.join(self.tmp, f"v{self.shot}.png")
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
         img = bpy.data.images.load(path)
@@ -1230,6 +1760,28 @@ class Views:
         import bpy
         bpy.data.objects.remove(self.cam, do_unlink=True)
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def wire_copy(obj, name):
+    """A black wireframe copy of obj (a Wireframe modifier, lines WIRE_EDGE x its mean edge length, offset
+    outward) for the wire pictures; obj itself turns clay grey for them (Workbench, colour by object)."""
+    np = _np()
+    V, F, _ = mesh_arrays(obj)
+    T = V[F]
+    edge = float(np.linalg.norm(T - np.roll(T, 1, axis=1), axis=2).mean())
+    c = obj.copy()
+    c.data = obj.data
+    c.name = name
+    import bpy
+    bpy.context.scene.collection.objects.link(c)
+    m = c.modifiers.new("wire", "WIREFRAME")
+    m.thickness = WIRE_EDGE * edge
+    m.offset = 1.0
+    m.use_even_offset = True
+    m.use_replace = True
+    c.color = (0.02, 0.02, 0.02, 1.0)
+    obj.color = (0.8, 0.8, 0.78, 1.0)
+    return c
 
 
 def save_sheet(rows, path):
@@ -1252,13 +1804,23 @@ def save_sheet(rows, path):
     bpy.data.images.remove(img)
 
 
-def prereview_spec(name):
-    """The S5 pre-review spec written beside the outputs: contact_sheet's items spec (paths relative to
-    the output folder, no schema stamp) with the stage, subject and report prereview.py reads."""
-    items = [{"image": f"views/{label}.png", "label": label} for _, label in VIEW_LABELS]
-    items.append({"image": f"{name}_bake_miss.png", "label": "bake_miss"})
-    return {"title": f"{name} S5: showcase | game, textured over clay; bake_miss in UV space", "cols": 3,
-            "cell": 640, "items": items, "stage": "S5", "subject": f"{name}_game.glb", "require": ["game_mesh.json"]}
+DETAIL = (("head", "showcase | game"), ("hands", "showcase | game"), ("wire_joints", "showcase | game"),
+          ("bake_miss", "grey 1st, blue 2nd pass, red miss"))
+
+
+def prereview_spec(name, details=None):
+    """The S5 pre-review spec written beside the outputs (contact_sheet's sheets spec, paths relative to the
+    output folder, no schema stamp) with the stage, subject and report prereview.py reads: sheet `views`
+    (front, three_quarter, side, back: rows textured, clay, wire; showcase | game) and sheet `detail` (the
+    close-ups this run could frame, and bake_miss)."""
+    views = [{"image": f"views/{label}.png", "label": label, "note": "showcase | game"} for _, label in VIEW_LABELS]
+    have = set(details) if details is not None else {k for k, _ in DETAIL}
+    detail = [{"image": f"{name}_bake_miss.png" if k == "bake_miss" else f"detail/{k}.png", "label": k, "note": note}
+              for k, note in DETAIL if k in have or k == "bake_miss"]
+    return {"title": f"{name} S5: showcase | game", "stage": "S5", "subject": f"{name}_game.glb",
+            "require": ["game_mesh.json"],
+            "sheets": [{"name": "views", "cols": 4, "cell": [512, 768], "items": views},
+                       {"name": "detail", "cols": 4, "cell": [512, 768], "items": detail}]}
 
 
 def run_mesh_check(glb, body, out_json):
@@ -1287,6 +1849,211 @@ def run_mesh_check(glb, body, out_json):
     return doc, None
 
 
+def ring_colours(first, sel, hit1, polymap, points, plan):
+    """The colour of the hem ring beside each texel of sel (an aimed polygon's): the pass-1 colour of each
+    ring polygon of its patch, inverse-distance weighted from the polygon's centre to the texel's point.
+    ((k, 3) in the order of np.nonzero(sel), nan where the patch has no ring pass 1 hit)."""
+    np = _np()
+    out = np.full((int(sel.sum()), 3), np.nan)
+    if not len(out):
+        return out
+    sp = plan["patch"][np.maximum(polymap, 0)][sel]
+    P = points(sel)
+    for k, ring in enumerate(plan["rings"]):
+        m = sp == k
+        if not m.any() or not len(ring):
+            continue
+        rm = hit1 & np.isin(polymap, ring)
+        if not rm.any():
+            continue
+        u, inv = np.unique(polymap[rm], return_inverse=True)
+        cnt = np.bincount(inv)
+        col = np.stack([np.bincount(inv, first[rm][:, c]) / cnt for c in range(3)], 1)
+        out[m] = idw(P[m], plan["centre"][u], col)
+    return out
+
+
+def blend_ring(merged, first, take, hit1, polymap, points, plan):
+    """Texels pass 2 wrote on a hem floor mixed toward the colour of the hem ring beside their patch
+    (ring_colours, ring_blend), so a floor reads as the garment it closes and its faces do not change colour
+    at their edges. (pixels, record: recovered_ring_de before (_pass2) and after the blend, the texels
+    blended)."""
+    np = _np()
+    out = merged.copy()
+    sel = take & (polymap >= 0) & plan["aimed"][np.maximum(polymap, 0)]
+    rec = {"ring_de_limit": RING_DE, "ring_texels": 0, "recovered_ring_de_pass2": None, "recovered_ring_de": None}
+    if not sel.any():
+        return out, rec
+    ring = ring_colours(first, sel, hit1, polymap, points, plan)
+    okr = np.isfinite(ring).all(1)
+    rows = out[sel]
+    before = rows[:, :3].copy()
+    after = before.copy()
+    after[okr] = ring_blend(before[okr], ring[okr])
+    rows[:, :3] = after
+    out[sel] = rows
+    if okr.any():
+        rec["ring_texels"] = int(okr.sum())
+        rec["recovered_ring_de_pass2"] = r4(delta_e(before[okr], ring[okr]).mean())
+        rec["recovered_ring_de"] = r4(delta_e(after[okr], ring[okr]).mean())
+    return out, rec
+
+
+def hand_frame(V, hand, H):
+    """A hand close-up's centre: the middle of the front-view box (x, z) of the showcase points within the
+    crop's half side (1.3 x HAND_R x H) of the hand landmark, at their mean depth. The landmark leans to the
+    fingertips (it is the mean round the farthest point sideways), so a crop round it leaves the wrist out and
+    empty space past the tips."""
+    np = _np()
+    V, h = np.asarray(V, float), np.asarray(hand, float)
+    near = V[np.linalg.norm(V - h, axis=1) < 1.3 * HAND_R * H]
+    if not len(near):
+        return h.tolist()
+    lo, hi = near.min(0), near.max(0)
+    return [float((lo[0] + hi[0]) / 2), float(near[:, 1].mean()), float((lo[2] + hi[2]) / 2)]
+
+
+def close_ups(views, show, game, sw, gw, lm, H, folder, V=None):
+    """The detail pictures for the pre-review, each showcase | game from the front: head (textured, clay,
+    wire), hands (each hand textured and wire), wire_joints (an elbow and a knee). Returns ({label: path},
+    {head, hands: silhouette IoU of each crop})."""
+    np = _np()
+    os.makedirs(folder, exist_ok=True)
+    pngs, ious = {}, {}
+
+    def pair(mode, focus):
+        objs = ([show], [game]) if mode != "wire" else ([show, sw], [game, gw])
+        return [views.shoot(objs[0], 0, mode, focus), views.shoot(objs[1], 0, mode, focus)]
+
+    def crop_iou(frames):
+        return r4(iou(frames[0][..., 3] > 0.5, frames[1][..., 3] > 0.5))
+
+    head = (lm["head"], 1.35 * lm["head_size"])
+    rows = [pair("texture", head), pair("clay", head), pair("wire", head)]
+    ious["head"] = crop_iou(rows[0])
+    pngs["head"] = os.path.join(folder, "head.png")
+    save_sheet(rows, pngs["head"])
+    hands = [h for h in lm["hands"] if h is not None]
+    if hands:
+        rows, ious["hands"] = [], []
+        for h in hands:
+            focus = (hand_frame(V, h, H) if V is not None else h, 2.6 * HAND_R * H)
+            t = pair("texture", focus)
+            ious["hands"].append(crop_iou(t))
+            rows += [t, pair("wire", focus)]
+        pngs["hands"] = os.path.join(folder, "hands.png")
+        save_sheet(rows, pngs["hands"])
+    joints = [p for p in (next((e for e in lm["elbows"] if e is not None), None),
+                          next((k for k in lm["knees"] if k is not None), None)) if p is not None]
+    if joints:
+        pngs["wire_joints"] = os.path.join(folder, "wire_joints.png")
+        save_sheet([pair("wire", (p, 0.2 * H)) for p in joints], pngs["wire_joints"])
+    return pngs, ious
+
+
+SHELL_STRIP = os.path.join(HERE, "shell_strip.py")
+
+
+def run_strip(showcase, out, name):
+    """--strip: shell_strip.py --manifold on the showcase GLB, run by the host's python3 (it needs Pillow and
+    scipy, which Blender's Python lacks). (stripped GLB or None, its report)."""
+    py = os.environ.get("GAME_MESH_PYTHON") or shutil.which("python3") or shutil.which("python")
+    dst, rpt = os.path.join(out, f"{name}_stripped.glb"), os.path.join(out, f"{name}.strip.json")
+    for p_ in (dst, rpt):
+        if os.path.exists(p_):
+            os.remove(p_)
+    if not py:
+        return None, {"error": "no python3 on PATH for shell_strip.py (set GAME_MESH_PYTHON)"}
+    res = subprocess.run([py, SHELL_STRIP, showcase, "--out", dst, "--report", rpt, "--manifold"],
+                         capture_output=True, text=True, timeout=3600)
+    try:
+        with open(rpt, encoding="utf-8") as handle:
+            doc = json.load(handle)
+    except (OSError, ValueError):
+        return None, {"error": f"shell_strip.py exit {res.returncode}: {(res.stderr or '').strip()[-300:]}"}
+    rec = {"exit": res.returncode, "pass": doc.get("pass"), "report": rpt,
+           "gates": {g["name"]: g.get("value") for g in doc.get("gates", [])},
+           "manifold": doc.get("manifold")}
+    return (dst if os.path.isfile(dst) else None), rec
+
+
+def load_extra(path):
+    """A GLB's meshes joined into one object in the open scene, world transforms applied."""
+    import bpy
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in new if o.type == 'MESH']
+    for o in meshes:
+        if o.data.users > 1:
+            o.data = o.data.copy()
+        bake_world(o)
+    for o in new:
+        if o not in meshes:
+            bpy.data.objects.remove(o, do_unlink=True)
+    if len(meshes) > 1:
+        only(*meshes, active=meshes[0])
+        bpy.ops.object.join()
+    return meshes[0]
+
+
+def region_list(lm, H, hand_density, hair_density):
+    """The region budget: (centre, radius, scale, kind) for each hand found (HAND_R x H round it) and the
+    hair (the top HAIR_FRAC of the height, round its centre), scale the square root of the area density."""
+    regions = []
+    if hand_density > 1:
+        regions += [(h, HAND_R * H, math.sqrt(hand_density), "hand") for h in lm["hands"] if h is not None]
+    if hair_density > 1 and lm.get("hair_radius"):
+        regions.append((lm["hair"], lm["hair_radius"], math.sqrt(hair_density), "hair"))
+    return regions
+
+
+def unwarp(game, Vw, V, F):
+    """Carry each retopology vertex from the grown surface back: its nearest point there, as a point of a
+    triangle (barycentric), is the same point of the same triangle of the surface."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    np = _np()
+    bvh = BVHTree.FromPolygons(Vw.tolist(), F.tolist())
+    me = game.data
+    G = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", G)
+    G = G.reshape(-1, 3)
+    out = G.copy()
+    for i, p in enumerate(G):
+        loc, _, fi, _ = bvh.find_nearest(Vector(p))
+        if loc is None:
+            continue
+        a, b, c = Vw[F[fi]]
+        v0, v1, v2 = b - a, c - a, np.array(loc[:]) - a
+        d00, d01, d11, d20, d21 = v0 @ v0, v0 @ v1, v1 @ v1, v2 @ v0, v2 @ v1
+        den = d00 * d11 - d01 * d01
+        if abs(den) < 1e-30:
+            out[i] = V[F[fi]].mean(0)
+            continue
+        w1 = (d11 * d20 - d01 * d21) / den
+        w2 = (d00 * d21 - d01 * d20) / den
+        out[i] = (1 - w1 - w2) * V[F[fi][0]] + w1 * V[F[fi][1]] + w2 * V[F[fi][2]]
+    me.vertices.foreach_set("co", out.reshape(-1))
+    me.update()
+
+
+def region_record(lm, game, H, hand_density, hair_density):
+    """Each region (grown or not) and the game faces whose centres lie in it."""
+    np = _np()
+    rec = {"hand_density": hand_density, "hair_density": hair_density, "regions": []}
+    C = None
+    if game is not None:
+        C, _, _, _ = poly_arrays(game.data)
+    for c, r, sc, kind in region_list(lm, H, max(hand_density, 1.01), max(hair_density, 1.01)):
+        sc = math.sqrt(hand_density if kind == "hand" else hair_density)
+        e = {"kind": kind, "centre": [r4(x) for x in c], "radius": r4(r / H), "scale": r4(sc)}
+        if C is not None:
+            e["faces"] = int((np.linalg.norm(C - np.asarray(c), axis=1) < r).sum())
+        rec["regions"].append(e)
+    return rec
+
+
 def run(a, stop_after_retopo=False):
     """The route. Returns (exit code, gate/1 report)."""
     import bpy
@@ -1307,9 +2074,18 @@ def run(a, stop_after_retopo=False):
     info = {"name": name, "showcase": os.path.abspath(a.showcase), "height": r4(H), "target_tris": T,
             "tex_px": a.tex_px, "showcase_tris": int(len(Fs)), "blender": bpy.app.version_string}
 
-    # 1 one closed surface
+    # 1 one closed surface (of the stripped mesh, with --strip)
     t0 = time.time()
-    surf = duplicate(show, f"{name}_surface")
+    source = show
+    if a.strip:
+        stripped, info["strip"] = run_strip(os.path.abspath(a.showcase), out, name)
+        if stripped is None:
+            return 2, report_doc([gate("game.tris", None, [int(TRIS_FLOOR * T), T], "range",
+                                       why="--strip: shell_strip.py wrote no mesh (strip)")], **info, seconds=secs)
+        source = load_extra(stripped)
+    surf = duplicate(source, f"{name}_surface")
+    if source is not show:
+        drop_object(source)
     surf.data.materials.clear()
     surf.data.remesh_voxel_size = a.voxel * H
     only(surf, active=surf)
@@ -1325,17 +2101,26 @@ def run(a, stop_after_retopo=False):
         info["voxel"]["close_tries"] = closes
     secs["voxel"] = round(time.time() - t0, 1)
 
-    # 2 retopology
+    # 2 retopology (on the surface grown at the hands and the head: the region budget)
     t0 = time.time()
+    Vsf, Fsf, _ = mesh_arrays(surf)
+    lm = landmarks(Vsf, H, a.body)
+    regions = region_list(lm, H, a.hand_density, a.hair_density)
+    src = surf
+    if regions:
+        src = duplicate(surf, f"{name}_grown")
+        Vw = warp(Vsf, regions)
+        src.data.vertices.foreach_set("co", Vw.reshape(-1))
+        src.data.update()
     game, retopo = None, {}
     if a.autoremesher:
         work = tempfile.mkdtemp(prefix="game_mesh_ar_")
         try:
-            game, retopo = autoremesher(a.autoremesher, surf, T, a.timeout, work)
+            game, retopo = autoremesher(a.autoremesher, src, T, a.timeout, work)
         finally:
             shutil.rmtree(work, ignore_errors=True)
     if game is None:
-        game = duplicate(surf, f"{name}_game")
+        game = duplicate(src, f"{name}_game")
         ok, rec = quadriflow(game, T, a.symmetry, a.seed)
         if retopo:
             rec["autoremesher"] = retopo
@@ -1346,6 +2131,11 @@ def run(a, stop_after_retopo=False):
             game = None
     else:
         game.name = game.data.name = f"{name}_game"
+    if regions:
+        if game is not None:
+            unwarp(game, Vw, Vsf, Fsf)
+        bpy.data.objects.remove(src, do_unlink=True)
+    info["regions"] = region_record(lm, game, H, a.hand_density, a.hair_density)
     secs["retopo"] = round(time.time() - t0, 1)
     info["retopo"] = retopo
     gates = []
@@ -1362,19 +2152,24 @@ def run(a, stop_after_retopo=False):
         return 0, report_doc([gate("game.tris", tri_count(game.data), [int(TRIS_FLOOR * T), T], "range")],
                              **info, seconds=secs)
 
-    # loose bits QuadriFlow or AutoRemesher left: wire edges and lone vertices
+    # loose bits QuadriFlow or AutoRemesher left: wire edges, lone vertices, and pieces under MIN_PIECE of the
+    # vertices (specks)
     import bmesh
     bm = bmesh.new()
     bm.from_mesh(game.data)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
     bm.to_mesh(game.data)
     bm.free()
+    sinfo = {}                              # a few faces QuadriFlow left apart (collapsed onto themselves);
+    specks = drop_specks(game, SPECK_SIZE * H, sinfo)[:2]   # a detached finger or ear is not one
     game.data.materials.clear()
     for p in game.data.polygons:
         p.use_smooth = True
     tris = tri_count(game.data)
     cnt, _ = pieces(game.data)
     info["game"] = {"tris": tris, "faces": len(game.data.polygons), "pieces": int(len(cnt)),
+                    "specks_dropped": {"pieces": specks[0], "vertices": specks[1],
+                                       "size_max": r4(sinfo["size_max"] / H), "kept_small": sinfo["kept_small"]},
                     "non_manifold_edges": non_manifold_edges(game.data)}
     gates.append(gate("game.tris", tris, [int(TRIS_FLOOR * T), T], "range"))
     gates.append(gate("game.one_surface", int(len(cnt)), 1, "<="))
@@ -1447,15 +2242,19 @@ def run(a, stop_after_retopo=False):
     tmp_mat.use_nodes = True
     game.data.materials.append(tmp_mat)
 
-    def bake_into(kind, img, margin, samples, **extra):
-        if kind != 'DIFFUSE':
-            return bake(show, game, kind, img, margin, samples, **extra)
-        with NoMetal(show):
-            return bake(show, game, kind, img, margin, samples, **extra)
+    def bake_into(kind, img, margin, samples, target=None, **extra):
+        target = game if target is None else target
+        if kind == 'DIFFUSE':
+            with NoMetal(show):
+                return bake(show, target, kind, img, margin, samples, **extra)
+        if kind == 'EMIT':
+            with MetalEmit(show):
+                return bake(show, target, kind, img, margin, samples, **extra)
+        return bake(show, target, kind, img, margin, samples, **extra)
 
-    def probe_alpha(key):
+    def probe_alpha(key, target=None):
         img = bpy.data.images.new(f"{name}_{key}", px, px, alpha=True)
-        bake_secs[key] = bake_into('DIFFUSE', img, 0, 1, pass_filter={'COLOR'})
+        bake_secs[key] = bake_into('DIFFUSE', img, 0, 1, target=target, pass_filter={'COLOR'})
         alpha = image_pixels(img)[..., 3].copy()
         bpy.data.images.remove(img)
         return alpha
@@ -1465,11 +2264,14 @@ def run(a, stop_after_retopo=False):
         scene.render.bake.cage_object = cage
 
     # pass 1 along the normals, every map, as if there were no pass 2 (the cage does not exist yet: an AO ray
-    # would meet it); pass 2 (the aimed cage, hidden from the render) only where pass 1 missed and some face is
-    # off the showcase
-    kinds = (("BaseColor", 'DIFFUSE', 'sRGB', 4, {"pass_filter": {'COLOR'}}),
+    # would meet it); pass 2 (the aimed cage, hidden from the render) only on the UV islands where pass 1
+    # missed, and only when some face there is off the showcase
+    rm = rough_metal_linked(show)
+    kinds = [("BaseColor", 'DIFFUSE', 'sRGB', 4, {"pass_filter": {'COLOR'}}),
              ("Normal", 'NORMAL', 'Non-Color', 4, {"normal_space": 'TANGENT'}),
-             ("Occlusion", 'AO', 'Non-Color', a.ao_samples, {}))
+             ("Occlusion", 'AO', 'Non-Color', a.ao_samples, {})]
+    if rm:
+        kinds += [("Roughness", 'ROUGHNESS', 'Non-Color', 4, {}), ("Metallic", 'EMIT', 'Non-Color', 4, {})]
     bake_secs, maps, changed = {}, {}, {}
 
     def save(img, path):
@@ -1484,14 +2286,40 @@ def run(a, stop_after_retopo=False):
         maps[key].colorspace_settings.name = space
         bake_secs[key] = bake_into(kind, maps[key], a.margin_px, samples, **extra)
         save(maps[key], os.path.join(out, "textures", f"{name}_{key}.png"))
+        changed[key] = 0            # pass 2 below writes only texels pass 1 missed
+    Vt, Ft, UVt, Pt = loop_tris(game)
+    tid, bary = raster_ids(UVt * px, px, px)
+    polymap = np.where(tid >= 0, Pt[np.maximum(tid, 0)], -1)
+
+    def points(mask):
+        t = tid[mask]
+        return (bary[mask][:, :, None] * Vt[Ft[t]]).sum(1)
+
+    VN = np.array([v.normal[:] for v in game.data.vertices])
+
+    def normals(mask):          # the interpolated vertex normal Blender casts pass 1's ray along
+        nn = (bary[mask][:, :, None] * VN[Ft[tid[mask]]]).sum(1)
+        return nn / np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-12)
+
     aimed, alpha2, ring = 0, np.zeros_like(alpha1), np.zeros(alpha1.shape, bool)
+    hit1 = alpha1 >= 0.5
+    plan = aim_plan(show, game, a.cage * H, CAGE_AIM * H, a.ray * H)
+    p2 = {}
     if missed1.any():
-        cage, aimed = aimed_cage(show, game, a.cage * H, CAGE_AIM * H)
-        cage.hide_render = True
-        if aimed:
+        isl = uv_islands(Ft, UVt)
+        hit_isl = np.unique(isl[tid[missed1 & (tid >= 0)]])
+        keep = np.unique(Pt[np.isin(isl, hit_isl)])
+        p2.update({"islands": int(len(hit_isl)), "islands_all": int(isl.max() + 1) if len(isl) else 0,
+                   "faces": int(len(keep)), "faces_all": len(game.data.polygons),
+                   "floor_patches": len(plan["rings"]), "aimed_outer": int((plan["outer"] & plan["aimed"]).sum()),
+                   "aimed_nearest": int((~plan["outer"] & plan["aimed"]).sum())})
+        if plan["aimed"][keep].any():
+            part = part_copy(game, keep, f"{name}_pass2")
+            cage, aimed = aimed_cage(part, plan, VN, a.cage * H)
+            cage.hide_render = True
             cage_on(cage)
-            alpha2 = probe_alpha("miss_2")
-            hit1, hit2 = alpha1 >= 0.5, alpha2 >= 0.5
+            alpha2 = probe_alpha("miss_2", target=part)
+            hit2 = alpha2 >= 0.5
             for key, kind, space, samples, extra in kinds:
                 first = image_pixels(maps[key])
                 if kind == 'NORMAL':        # an aimed ray meets its wall at an angle: that wall's normal would
@@ -1499,17 +2327,29 @@ def run(a, stop_after_retopo=False):
                 else:                       # as the wall; the floor reads flat, the game surface's own normal
                     two = bpy.data.images.new(f"{name}_{key}_2", px, px, alpha=False)
                     two.colorspace_settings.name = space
-                    bake_secs[f"{key}_2"] = bake_into(kind, two, 0, samples, **extra)
+                    bake_secs[f"{key}_2"] = bake_into(kind, two, 0, samples, target=part, **extra)
                     second = image_pixels(two)
                     bpy.data.images.remove(two)
                 merged, take = fill_missed(first, second, hit1, hit2)
+                if key == "BaseColor":
+                    merged, rb = blend_ring(merged, first, take & (polymap >= 0), hit1, polymap, points, plan)
+                    p2.update(rb)
                 merged, ring = fill_margin(merged, hit1 | take, take, missed1 & ~hit2, a.margin_px)
                 maps[key].pixels.foreach_set(merged.reshape(-1))
-                changed[key] = int((image_pixels(maps[key]) != first).any(-1)[hit1].sum())
+                diff = (image_pixels(maps[key]) != first).any(-1)
+                changed[key] = int(diff[hit1].sum())        # every texel pass 1 hit: 0
                 maps[key].save()
             cage_on(None)
-        drop_object(cage)
+            drop_object(cage)
+            drop_object(part)
     miss, _, missed = bake_miss(UVflat, Fc, np.maximum(alpha1, alpha2), px)
+    causes = None
+    if missed.any():
+        pts, nrm = np.zeros(missed.shape + (3,)), np.zeros(missed.shape + (3,))
+        ok_m = missed & (tid >= 0)
+        pts[ok_m] = points(ok_m)
+        nrm[ok_m] = normals(ok_m)
+        causes = miss_causes(show, plan, polymap, pts, missed, ~erode(tid >= 0, 2), a.cage * H, a.ray * H, nrm)
     pic = np.ones((px, px, 4), np.float32)     # white outside, grey hit, blue hit by pass 2 only, red: neither
     pic[alpha1 >= 0.5, :3] = 0.7
     pic[(alpha1 < 0.5) & (alpha2 >= 0.5), :3] = (0.2, 0.5, 1.0)
@@ -1522,32 +2362,37 @@ def run(a, stop_after_retopo=False):
     gates.append(gate("game.bake_miss", r4(miss), BAKE_MISS_MAX, "<=", texels=inside))
     game.data.materials.clear()
     bpy.data.materials.remove(tmp_mat)
-    game.data.materials.append(game_material(f"{name}_game", maps["BaseColor"], maps["Normal"], maps["Occlusion"]))
+    game.data.materials.append(game_material(f"{name}_game", maps["BaseColor"], maps["Normal"], maps["Occlusion"],
+                                             maps.get("Roughness"), maps.get("Metallic")))
     info["bake"] = {"cage_extrusion": r4(a.cage * H), "max_ray_distance": r4(a.ray * H), "margin_px": a.margin_px,
                     "ao_samples": a.ao_samples, "first_pass_miss": r4(first_miss), "cage_aim": CAGE_AIM,
                     "aimed_faces": aimed, "recovered_texels": int((missed1 & ~missed).sum()),
                     "recovered_margin_texels": int(ring.sum()), "first_pass_hit_changed": changed,
+                    "pass2": p2, "miss_causes": causes, "rough_metal": rm,
                     "seconds": {k: round(v, 1) for k, v in bake_secs.items()}}
     secs["bake"] = round(time.time() - t0, 1)
+    del tid, bary, polymap
 
-    # 5 the same cameras: silhouettes, colour, the approval sheet
+    # 5 the same cameras: silhouettes, colour, the approval sheet, the close-ups
     t0 = time.time()
     mat_s, node_s = base_colour_node(show)
     if node_s is not None:
         mat_s.node_tree.nodes.active = node_s
     views = Views(show, VIEW_PX)
-    per_view, de_sum, de_n, tex, clay = {}, 0.0, 0, {}, {}
-    view_pngs = {}
+    per_view, de_sum, de_n, tex, clay, wire = {}, 0.0, 0, {}, {}, {}
+    view_pngs, detail_pngs = {}, {}
+    sw, gw = wire_copy(show, "showcase_wire"), wire_copy(game, "game_wire")
     try:
         for az in AZIMUTHS:
-            fs = views.shoot(show, [game], az, "texture")
-            fg = views.shoot(game, [show], az, "texture")
+            fs = views.shoot([show], az, "texture")
+            fg = views.shoot([game], az, "texture")
             i, s, n = view_compare(fs, fg)
             per_view[str(az)] = {"iou": r4(i), "delta_e": r4(s / n) if n else None}
             de_sum, de_n = de_sum + s, de_n + n
             if az in SHEET_AZ:
                 tex[az] = (fs, fg)
-                clay[az] = (views.shoot(show, [game], az, "clay"), views.shoot(game, [show], az, "clay"))
+                clay[az] = (views.shoot([show], az, "clay"), views.shoot([game], az, "clay"))
+                wire[az] = (views.shoot([show, sw], az, "wire"), views.shoot([game, gw], az, "wire"))
         rows = [[tex[az][0] for az in SHEET_AZ], [tex[az][1] for az in SHEET_AZ],
                 [clay[az][0] for az in SHEET_AZ], [clay[az][1] for az in SHEET_AZ]]
         sheet = os.path.join(out, f"{name}_game_vs_showcase.png")
@@ -1555,13 +2400,19 @@ def run(a, stop_after_retopo=False):
         os.makedirs(os.path.join(out, "views"), exist_ok=True)
         for az, label in VIEW_LABELS:               # one view each for the pre-review: showcase | game
             view_pngs[label] = os.path.join(out, "views", f"{label}.png")
-            save_sheet([list(tex[az]), list(clay[az])], view_pngs[label])
+            save_sheet([list(tex[az]), list(clay[az]), list(wire[az])], view_pngs[label])
+        detail_pngs, crop_iou = close_ups(views, show, game, sw, gw, landmarks(Vs, H, a.body), H,
+                                          os.path.join(out, "detail"), V=Vs)
     finally:
         views.close()
+        for o in (sw, gw):
+            bpy.data.objects.remove(o, do_unlink=True)
     worst = min(per_view, key=lambda k: per_view[k]["iou"])
     gates.append(gate("game.silhouette_iou_min", per_view[worst]["iou"], IOU_MIN, ">=", view=int(worst)))
     gates.append(gate("game.bake_delta", r4(de_sum / de_n) if de_n else None, BAKE_DELTA_MAX, "<="))
     info["views"] = per_view
+    info["close_up_iou"] = crop_iou
+    info["game"]["outer_share"] = r4(outer_share(game, H))
     secs["views"] = round(time.time() - t0, 1)
 
     # 6 write, then mesh_check on the written GLB
@@ -1594,9 +2445,9 @@ def run(a, stop_after_retopo=False):
     secs["total"] = round(time.time() - t_all, 1)
     spec_path = os.path.join(out, "prereview.spec.json")
     with open(spec_path, "w", encoding="utf-8") as handle:
-        json.dump(prereview_spec(name), handle, indent=1)
+        json.dump(prereview_spec(name, detail_pngs), handle, indent=1)
     info["outputs"] = {"glb": glb, "blend": blend, "sheet": sheet, "mesh_check": mc_path, "bake_miss": miss_png,
-                       "maps": map_paths, "views": view_pngs, "prereview_spec": spec_path}
+                       "maps": map_paths, "views": view_pngs, "detail": detail_pngs, "prereview_spec": spec_path}
     doc = report_doc(gates, **info, seconds=secs)
     return (0 if doc["pass"] else 2), doc
 
@@ -1726,12 +2577,89 @@ def selftest():
     ok("lost_tips: nothing past the limit reads no tip", lost_tips(d, E, 0.003, 0.06) == [] and
        lost_tips(np.zeros(7), E, 0.003, 0.006) == [])
     sp = prereview_spec("Runner")
-    ok("prereview spec: S5, the four views and bake_miss in order, paths relative, the report required",
-       [i["label"] for i in sp["items"]] == ["front", "three_quarter", "side", "back", "bake_miss"]
-       and [i["image"] for i in sp["items"]] == ["views/front.png", "views/three_quarter.png", "views/side.png",
-                                                  "views/back.png", "Runner_bake_miss.png"]
+    sh = {x["name"]: x for x in sp.get("sheets", [])}
+    labels = [i["label"] for x in sp.get("sheets", []) for i in x["items"]]
+    ok("prereview spec: S5, sheet views (the four views, rows textured, clay, wire, showcase | game) and sheet "
+       "detail (head, hands, wire_joints, bake_miss), labels unique, paths relative, the report required",
+       list(sh) == ["views", "detail"]
+       and [i["label"] for i in sh["views"]["items"]] == ["front", "three_quarter", "side", "back"]
+       and [i["label"] for i in sh["detail"]["items"]] == ["head", "hands", "wire_joints", "bake_miss"]
+       and [i["image"] for i in sh["views"]["items"]] == ["views/front.png", "views/three_quarter.png",
+                                                          "views/side.png", "views/back.png"]
+       and sh["detail"]["items"][-1]["image"] == "Runner_bake_miss.png"
+       and all(i.get("note") for x in sp["sheets"] for i in x["items"]) and len(set(labels)) == len(labels)
+       and not any(os.path.isabs(i["image"]) for x in sp["sheets"] for i in x["items"])
        and sp["stage"] == "S5" and sp["subject"] == "Runner_game.glb" and sp["require"] == ["game_mesh.json"]
-       and "schema" not in sp and isinstance(sp["cols"], int) and isinstance(sp["cell"], int))
+       and "schema" not in sp and "items" not in sp
+       and all(isinstance(x["cols"], int) and len(x["cell"]) == 2 for x in sp["sheets"]))
+    sp2 = prereview_spec("Runner", {"head": "x", "wire_joints": "y"})
+    ok("prereview spec: a close-up the run could not frame (no hand found) is left out, bake_miss always kept",
+       [i["label"] for i in sp2["sheets"][1]["items"]] == ["head", "wire_joints", "bake_miss"])
+
+    # raster_ids: every covered centre maps back to itself through its barycentrics
+    Tq = np.array([[[1, 1], [30, 2], [5, 40]], [[30, 2], [35, 35], [5, 40]]], float)
+    ids, bw = raster_ids(Tq, 64, 64)
+    yy, xx = np.nonzero(ids >= 0)
+    back = (bw[ids >= 0][:, :, None] * Tq[ids[ids >= 0]]).sum(1)
+    ok("raster_ids: the cover equals raster_count's, and barycentrics give each texel centre back",
+       (ids >= 0).sum() == (raster_count(Tq, 64, 64, strict=False) >= 1).sum()
+       and np.abs(back - np.c_[xx + 0.5, yy + 0.5]).max() < 1e-9, int((ids >= 0).sum()))
+    Fi = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]])
+    UVi = np.array([[[0, 0], [1, 0], [1, 1]], [[0, 0], [1, 1], [0, 1]], [[0, 0], [1, 0], [0, 1]]], float)
+    UVs = UVi.copy()
+    UVs[1, 0] = [0.5, 0.5]
+    ok("uv_islands: an edge with the same UVs on both sides joins, a seam (or no shared edge) splits",
+       uv_islands(Fi, UVi).tolist() == [0, 0, 1] and len(set(uv_islands(Fi, UVs).tolist())) == 3)
+    ok("face_patches: pairs join faces into patches", face_patches(5, [(0, 1), (3, 4)]).tolist() == [0, 0, 1, 2, 2])
+    # a hem floor: a ring of faces round the z axis, normals down; every face aims out through itself
+    ang = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+    Cr = np.c_[0.1 * np.cos(ang), 0.1 * np.sin(ang), np.zeros(12)]
+    Nr = np.tile([0, 0, -1.0], (12, 1))
+    od = outward_dirs(Cr, Nr, np.arange(12))
+    ok("outward_dirs: a floor ring round a leg aims every face out, away from the leg, flat on the floor",
+       np.allclose(od, np.c_[np.cos(ang), np.sin(ang), np.zeros(12)]))
+    Q = np.array([[0, 0, 0], [1, 0, 0.0]])
+    cq = np.array([[1, 0, 0], [0, 0, 1.0]])
+    ok("idw: a point on a sample takes its colour; halfway between two, their mean",
+       np.allclose(idw(np.array([[0, 0, 0.0], [0.5, 0, 0]]), Q, cq, k=2), [[1, 0, 0], [0.5, 0, 0.5]], atol=1e-6))
+    skin, cloth, shade = np.array([0.85, 0.62, 0.5]), np.array([0.1, 0.1, 0.12]), np.array([0.13, 0.12, 0.14])
+    ok("ring_blend: a leg-coloured texel takes the ring's colour, a texel of the garment's own shading moves "
+       "by its delta E / RING_DE only, an equal one stays",
+       np.allclose(ring_blend(skin, cloth), cloth)
+       and 0 < float(delta_e(ring_blend(shade, cloth), shade)) < float(delta_e(shade, cloth))
+       and float(delta_e(ring_blend(shade, cloth), cloth)) > 0.5 * float(delta_e(shade, cloth))
+       and np.allclose(ring_blend(cloth, cloth), cloth))
+    rho = np.linspace(0, 6, 6001)
+    mono = all(np.diff(warp_radial(rho, 1.0, sc)).min() > 0 for sc in (1.5, 2.0, 2.5))
+    ok("warp: the radial growth is s x inside the region, one to one, and the identity past its tail",
+       mono and abs(warp_radial(np.array([0.5]), 1.0, 2.0)[0] - 1.0) < 1e-12
+       and abs(warp_radial(np.array([5.0]), 1.0, 2.0)[0] - 5.0) < 1e-12)
+    Wp = warp(np.array([[0, 0, 0.0], [0.05, 0, 0], [3, 0, 0]]), [((0, 0, 0), 0.1, 2.0, "hand")])
+    ok("warp: a point in the region moves s x out from its centre, a far point stays",
+       np.allclose(Wp, [[0, 0, 0], [0.1, 0, 0], [3, 0, 0]]))
+    # landmarks on a stick figure: torso, head, arms out and down, legs
+    rng = np.random.default_rng(0)
+
+    def rod(a, b, n=400):
+        t = rng.random(n)[:, None]
+        return np.asarray(a, float) + t * (np.asarray(b, float) - np.asarray(a, float)) + rng.normal(0, 0.01, (n, 3))
+    fig = np.vstack([rod((0, 0, 0.5), (0, 0, 1.3)), rod((0, 0, 1.35), (0, 0, 1.6)), rod((0.1, 0, 0), (0.1, 0, 0.5)),
+                     rod((-0.1, 0, 0), (-0.1, 0, 0.5)), rod((0.15, 0, 1.25), (0.6, 0, 0.85)),
+                     rod((-0.15, 0, 1.25), (-0.6, 0, 0.85))])
+    lmk = landmarks(fig, 1.6)
+    ok("landmarks: a hand at each arm's end, the head on top, a knee on each leg",
+       all(h is not None and abs(abs(h[0]) - 0.55) < 0.08 and 0.8 < h[2] < 0.95 for h in lmk["hands"])
+       and lmk["head"][2] > 1.4 and all(k is not None and abs(abs(k[0]) - 0.1) < 0.03 for k in lmk["knees"]),
+       (lmk["hands"], lmk["head"]))
+    wide = np.vstack([fig, rod((0.9, 0, 0.05), (0.9, 0, 0.15))])
+    ok("landmarks: the farthest point sideways down at the feet is no hand", landmarks(wide, 1.6)["hands"][0] is None)
+    hb = np.vstack([fig, rng.normal(0, 0.03, (300, 3)) + (0.62, 0, 0.82)])     # a mitten at the right arm's end
+    hl = landmarks(hb, 1.6)["hands"][0]
+    hf = hand_frame(hb, hl, 1.6)
+    near = hb[np.linalg.norm(hb - np.asarray(hl), axis=1) < 1.3 * HAND_R * 1.6]
+    mid = (near.min(0) + near.max(0)) / 2
+    ok("hand_frame: the close-up centres on the hand's front-view box (the landmark leans to the tips)",
+       abs(hf[0] - mid[0]) < 1e-9 and abs(hf[2] - mid[2]) < 1e-9 and hf[0] < hl[0], (hl, hf))
     ok("gate: a range reads its margin", gate("game.tris", 7600, [4000, 8000], "range")["margin"] == 0.2)
     gs = [gate("game.tris", 7600, [4000, 8000], "range"), gate("game.uv_overlap", 0.0, UV_OVERLAP_MAX, "<="),
           gate("game.silhouette_iou_min", 0.97, IOU_MIN, ">=")]
@@ -1847,10 +2775,11 @@ def _texture(obj):
     obj.data.materials.append(mat)
 
 
-def _hem(path, gap):
+def _hem(path, gap, lining=False):
     """A leg inside a trouser leg closed at the top, gap off the leg and open at the hem, the leg stopping
     inside: the wider close floors the gap at the hem, and that floor's normal rays run up the trouser leg
-    past max_ray_distance (a closed hem floor)."""
+    past max_ray_distance (a closed hem floor). lining: the underside of the trouser leg's top takes the leg's
+    colour, so with a --ray long enough to reach it pass 1 meets the leg's colour through the floor."""
     import bpy
     import bmesh
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1871,8 +2800,36 @@ def _hem(path, gap):
     bpy.ops.object.join()
     leg.data.remesh_voxel_size = 0.006
     bpy.ops.object.voxel_remesh()
-    _texture(leg)
+    only(leg, active=leg)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.01)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    rgh = bpy.data.images.new("HemRM", 8, 8, alpha=False)          # roughness in G, metallic in B
+    rgh.colorspace_settings.name = 'Non-Color'      # before the pixels: a generated image is made anew on a change
+    rgh.pixels.foreach_set([0.0, HEM_ROUGH, 0.0, 1.0] * 64)
+    rgh.pack()
+    for nm, colour in (("leg", HEM_LEG), ("cloth", HEM_CLOTH)):
+        mat = bpy.data.materials.new(nm)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        bsdf.inputs["Base Color"].default_value = (*[c ** 2.2 for c in colour], 1.0)
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = rgh
+        sp = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(t.outputs["Color"], sp.inputs["Color"])
+        nt.links.new(sp.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sp.outputs["Blue"], bsdf.inputs["Metallic"])
+        leg.data.materials.append(mat)
+    for poly in leg.data.polygons:            # the leg inside, the trouser leg (its wall and its top) round it
+        c = poly.center
+        under_top = lining and poly.normal.z < -0.5 and c.z > 0.72
+        poly.material_index = 0 if ((c.x ** 2 + c.y ** 2) ** 0.5 < 0.08 and c.z < 0.79) or under_top else 1
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=False)
+
+
+HEM_LEG, HEM_CLOTH, HEM_ROUGH = (0.85, 0.25, 0.2), (0.2, 0.3, 0.8), 0.6
 
 
 def _stub(path, body):
@@ -1886,6 +2843,8 @@ def selftest_blender():
     """The whole route on a synthetic figure, a finger the budget rounds off and the pull back, legs apart
     inside a skirt and the wider close, a planted bake fault, a closed hem floor bake pass 2 recovers, and
     AutoRemesher's failures."""
+    import bpy
+    import bmesh
     np = _np()
     failed = []
 
@@ -1923,17 +2882,46 @@ def selftest_blender():
                 spec = json.load(handle)
         except (OSError, ValueError):
             spec = {}
-        imgs = [i.get("image", "") for i in spec.get("items", [])]
-        ok("figure: the four view pictures and the S5 pre-review spec, its paths relative and on disk",
-           [i.get("label") for i in spec.get("items", [])] == ["front", "three_quarter", "side", "back", "bake_miss"]
-           and all(os.path.isfile(os.path.join(base, "views", f"{v}.png"))
-                   for v in ("front", "three_quarter", "side", "back"))
+        items = [i for sh in spec.get("sheets", []) for i in sh.get("items", [])]
+        imgs = [i.get("image", "") for i in items]
+        ok("figure: the view pictures, the close-ups and the S5 pre-review spec (sheets views and detail), its paths "
+           "relative and on disk",
+           [i.get("label") for i in items] == ["front", "three_quarter", "side", "back", "head", "hands",
+                                                "wire_joints", "bake_miss"]
            and all(i and not os.path.isabs(i) and os.path.isfile(os.path.join(base, i)) for i in imgs)
            and spec.get("stage") == "S5" and spec.get("subject") == "figure_game.glb"
            and spec.get("require") == ["game_mesh.json"] and os.path.isfile(os.path.join(base, "game_mesh.json")), imgs)
+        im = bpy.data.images.load(os.path.join(base, "views", "front.png"))
+        ok("figure: a view picture holds three rows (textured, clay, wire) of showcase | game",
+           im.size[1] > 2.9 * im.size[0] / 2, tuple(im.size))
+        bpy.data.images.remove(im)
+        reg = doc.get("regions", {}).get("regions", [])
+        ok("figure: the region budget found both hands and the head, and the hands hold faces",
+           sorted(r["kind"] for r in reg) == ["hair", "hand", "hand"] and all(r.get("faces", 0) > 0 for r in reg),
+           [(r["kind"], r.get("faces")) for r in reg])
+        ok("figure: the close-up IoUs and outer_share are recorded (the voxel route keeps nearly all faces outside)",
+           doc.get("close_up_iou", {}).get("head") is not None and (doc["game"].get("outer_share") or 0) > 0.9,
+           (doc.get("close_up_iou"), doc["game"].get("outer_share")))
         ok("figure: every numeric gate carries a margin",
            all("margin" in x for x in doc["gates"] if isinstance(x.get("value"), (int, float))))
         contract_sample("game_mesh", "figure", doc)
+
+        _, flat = run(args("flat", "--hand-density", "1", "--hair-density", "1"), stop_after_retopo=True)
+        _, grown = run(args("grown"), stop_after_retopo=True)
+
+        def hand_faces(d):
+            return sum(r.get("faces", 0) for r in d.get("regions", {}).get("regions", []) if r["kind"] == "hand")
+        ok("region budget: --hand-density 4 puts about twice the faces or more on the hands at the same budget",
+           hand_faces(grown) >= 2 * hand_faces(flat) > 0
+           and abs(grown["gates"][0]["value"] - flat["gates"][0]["value"]) < 0.2 * 3000,
+           (hand_faces(flat), hand_faces(grown), flat["gates"][0]["value"], grown["gates"][0]["value"]))
+
+        code, doc = run(args("strip", "--strip"))
+        st = doc.get("strip", {})
+        ok("--strip: shell_strip.py runs first (the inner shell off, made manifold) and the route passes on it",
+           code == 0 and st.get("exit") == 0 and (st.get("manifold") or {}).get("after", {}).get("edges_over_two") == 0
+           and os.path.isfile(os.path.join(tmp, "strip", "figure_stripped.glb")),
+           (code, st.get("exit"), (st.get("manifold") or {}).get("after"), st.get("error")))
 
         import bpy
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -2026,22 +3014,108 @@ def selftest_blender():
         b, outs = doc.get("bake", {}), doc.get("outputs", {})
         first, miss, texels = b.get("first_pass_miss"), g["game.bake_miss"]["value"], g["game.bake_miss"]["texels"]
         ok("hem floor: pass 1 misses it (over the bake_miss limit), pass 2 reaches most of it (under the limit), "
-           "every texel pass 1 hit unchanged in every map, the margin round the recovered texels refilled",
+           "every texel pass 1 hit unchanged in every map, the margin round the recovered texels "
+           "refilled",
            first is not None and first > BAKE_MISS_MAX >= miss and b.get("recovered_texels", 0) >= 0.5 * first * texels
-           and b.get("first_pass_hit_changed") == {"BaseColor": 0, "Normal": 0, "Occlusion": 0}
+           and set(b.get("first_pass_hit_changed", {})) >= {"BaseColor", "Normal", "Occlusion"}
+           and not any(b.get("first_pass_hit_changed", {"x": 1}).values())
            and b.get("recovered_margin_texels", 0) > 0,
            (first, miss, b.get("recovered_texels"), b.get("recovered_margin_texels"), b.get("first_pass_hit_changed")))
+        p2 = b.get("pass2") or {}
+        ok("hem floor: pass 2 bakes only the islands that missed, its floor aims at the outer wall (the trouser), "
+           "the recovered texels blend toward the hem ring (recovered_ring_de down), roughness and metallic baked",
+           0 < p2.get("faces", 0) < p2.get("faces_all", 0) and p2.get("aimed_outer", 0) > p2.get("aimed_nearest", 0)
+           and p2.get("recovered_ring_de") is not None
+           and p2["recovered_ring_de"] < p2["recovered_ring_de_pass2"]
+           and sorted(outs.get("maps", {})) == ["BaseColor", "Metallic", "Normal", "Occlusion", "Roughness"]
+           and b.get("first_pass_hit_changed", {}).get("Roughness") == 0, (p2, sorted(outs.get("maps", {}))))
+        with open(outs.get("glb"), "rb") as handle:
+            raw = handle.read()
+        jl = int.from_bytes(raw[12:16], "little")
+        mats = json.loads(raw[20:20 + jl]).get("materials", [])
+        ok("hem floor: the GLB carries a metallic-roughness map",
+           any("metallicRoughnessTexture" in m.get("pbrMetallicRoughness", {}) for m in mats), mats)
         pic = {}
         for key, path in (("miss", outs.get("bake_miss")), ("bc", outs.get("maps", {}).get("BaseColor")),
-                          ("nm", outs.get("maps", {}).get("Normal"))):
+                          ("nm", outs.get("maps", {}).get("Normal")), ("rough", outs.get("maps", {}).get("Roughness"))):
             im = bpy.data.images.load(path)
             pic[key] = image_pixels(im)[..., :3]
             bpy.data.images.remove(im)
         taken = (pic["miss"][..., 2] > 0.9) & (pic["miss"][..., 0] < 0.3)       # blue: pass 2 only
-        ok("hem floor: the texels pass 2 reached take the showcase's colour (not the black of a miss) and a flat "
-           "normal", taken.any() and pic["bc"][taken].mean() > 0.2
+        col = pic["bc"][taken] if taken.any() else np.zeros((1, 3))
+        d_leg, d_cloth = (np.linalg.norm(col - np.array(HEM_LEG), axis=1),
+                          np.linalg.norm(col - np.array(HEM_CLOTH), axis=1))
+        ok("hem floor: the texels pass 2 reached take the trouser's colour (the wall the floor closes, not the leg "
+           "and not the black of a miss) and a flat normal", taken.any() and (d_cloth < d_leg).mean() > 0.9
            and np.abs(pic["nm"][taken] - [0.5, 0.5, 1.0]).max() < 0.01,
-           (int(taken.sum()), r4(pic["bc"][taken].mean()) if taken.any() else None))
+           (int(taken.sum()), r4((d_cloth < d_leg).mean()) if taken.any() else None))
+        hit_t = (pic["miss"][..., 0] > 0.6) & (pic["miss"][..., 0] < 0.8)
+        ok("hem floor: the roughness map reads the showcase's roughness", hit_t.any()
+           and abs(float(np.median(pic["rough"][hit_t][:, 1])) - HEM_ROUGH) < 0.05,
+           r4(float(np.median(pic["rough"][hit_t][:, 1]))) if hit_t.any() else None)
+        legs0 = int(((np.linalg.norm(pic["bc"] - np.array(HEM_LEG), axis=-1) < 0.15) & hit_t).sum())
+        ok("hem floor: the report carries no overwrite (no floor_overwritten, no floor_hits)",
+           "floor_overwritten" not in b and "floor_hits" not in p2 and "overwritten_patches" not in p2,
+           (sorted(b), sorted(p2)))
+
+        kn = os.path.join(tmp, "lined.glb")
+        _hem(kn, 0.03, lining=True)
+        code, doc = run(parser().parse_args([kn, "--out", os.path.join(tmp, "lined"), "--target-tris", "3000",
+                                             "--tex-px", "512", "--ao-samples", "4", "--voxel", "0.006",
+                                             "--ray", "0.7"]))
+        b, outs = doc.get("bake", {}), doc.get("outputs", {})
+        pk = {}
+        for key, path in (("miss", outs.get("bake_miss")), ("bc", outs.get("maps", {}).get("BaseColor"))):
+            im = bpy.data.images.load(path)
+            pk[key] = image_pixels(im)[..., :3]
+            bpy.data.images.remove(im)
+        hit_k = (pk["miss"][..., 0] > 0.6) & (pk["miss"][..., 0] < 0.8)
+        legs1 = int(((np.linalg.norm(pk["bc"] - np.array(HEM_LEG), axis=-1) < 0.15) & hit_k).sum())
+        ok("hem floor, a leg-coloured lining up the opening and a ray that reaches it: pass 1 hits it through the "
+           "floor and those texels keep pass 1's bytes (more leg-coloured pass-1 hits than without the lining), "
+           "no pass-1 hit changes in any map",
+           legs1 > legs0 and set(b.get("first_pass_hit_changed", {})) >= {"BaseColor", "Normal", "Occlusion"}
+           and not any(b.get("first_pass_hit_changed", {"x": 1}).values()) and "floor_overwritten" not in b,
+           (legs0, legs1, b.get("first_pass_hit_changed")))
+
+        sp = bpy.data.meshes.new("specks")
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=32, radius=1.0)
+        n_big = len(bm.verts)
+        for off, segs in (((5, 0, 0), (3, 3)), ((-5, 0, 0), (8, 5))):   # a speck (under 1%) and a piece over it
+            r = bmesh.ops.create_uvsphere(bm, u_segments=segs[0], v_segments=segs[1], radius=0.1)
+            bmesh.ops.translate(bm, verts=r["verts"], vec=off)
+        bm.to_mesh(sp)
+        bm.free()
+        spo = bpy.data.objects.new("specks", sp)
+        bpy.context.scene.collection.objects.link(spo)
+        cnt0 = sorted(pieces(sp)[0].tolist())
+        d_p, d_v, kept_p = drop_specks(spo)
+        ok("specks: a piece under MIN_PIECE of the vertices is deleted and counted; a piece over it stays (two "
+           "pieces: game.one_surface would fail)", d_p == 1 and d_v == cnt0[0] and cnt0[0] < MIN_PIECE * sum(cnt0)
+           and cnt0[1] >= MIN_PIECE * sum(cnt0) and len(kept_p) == 2 and kept_p[0] == n_big, (cnt0, d_p, d_v, kept_p))
+        bpy.data.objects.remove(spo, do_unlink=True)
+        # a detached finger: under MIN_PIECE of the vertices but SPECK_SIZE x H long or more, so it is kept
+        # (game.one_surface fails on it); a collapsed speck beside it still goes
+        sp = bpy.data.meshes.new("finger")
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=32, radius=1.0)   # height 2
+        r = bmesh.ops.create_cone(bm, cap_ends=True, segments=4, radius1=0.012, radius2=0.008, depth=0.09)
+        bmesh.ops.translate(bm, verts=r["verts"], vec=(1.3, 0, 0))
+        r = bmesh.ops.create_uvsphere(bm, u_segments=3, v_segments=3, radius=0.002)
+        bmesh.ops.translate(bm, verts=r["verts"], vec=(-1.3, 0, 0))
+        bm.to_mesh(sp)
+        bm.free()
+        spo = bpy.data.objects.new("finger", sp)
+        bpy.context.scene.collection.objects.link(spo)
+        cnt1 = sorted(pieces(sp)[0].tolist())
+        sinfo = {}
+        d_p, d_v, kept_p = drop_specks(spo, SPECK_SIZE * 2.0, sinfo)
+        ok("specks: a detached finger (under MIN_PIECE of the vertices, longer than SPECK_SIZE x H) is kept, "
+           "so game.one_surface fails; the collapsed speck beside it is dropped",
+           len(cnt1) == 3 and cnt1[1] < MIN_PIECE * sum(cnt1) and d_p == 1 and len(kept_p) == 2
+           and sinfo["kept_small"] == 1 and sinfo["size_max"] < SPECK_SIZE * 2.0, (cnt1, d_p, d_v, kept_p, sinfo))
+        bpy.data.objects.remove(spo, do_unlink=True)
 
         if os.name == "posix":
             for case, body, want in (

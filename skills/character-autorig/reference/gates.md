@@ -45,8 +45,8 @@ fused limb: when the report carries `skirt_hint`, rig it on the skirt route.
 **The skirt route (`--body skirt`)** — a long coat, a skirt, a robe, or a cape or cloak bridging
 the legs from behind: one part across the midline from a hem at 0.22–0.42 H up, the legs apart
 under it. Chosen by a person (`autorig.py all --body skirt`); the default body reports
-`skirt_hint` (the hem's height, the hem at least 1.15 x the legs' span, or `behind: true` when a
-narrower part crosses the midline only behind the legs for 0.04 H over its hem: a cape) instead of
+`skirt_hint` (the hem's height, the hem at least 1.15 x the legs' span, and `behind: true` when the
+part crosses the midline only behind the legs for 0.04 H over its hem, wide or narrow: a cape) instead of
 reading the hem as a crotch. The human route never takes a cape: its hip would sit at the hem, and
 nothing gates the cape's tear (`deform.skirt_tear` is the skirt route's).
 
@@ -62,7 +62,9 @@ The markers then follow the legs inside the skirt (`reference/markers.md`), `aut
 the skirt off the thighs' seam, and the deform gate reads its tear (`deform.skirt_tear`, below).
 The bind moves the skirt's weight from the limbs to the thighs and keeps the rest of the bind's
 mix: a cape hung from the shoulders stays on them. Pinning its top to Hips would tear it where
-the chest turns in `torso_twist`; an arm's weight leaked onto it would tear it in `arms_up`.
+the chest turns in `torso_twist`; an arm's weight leaked onto it would tear it in `arms_up`. The
+hem's lowest ring that dips under the region (a coat's or a cape's centre back) joins it
+(`reference/arp-pipeline.md`).
 
 **The chibi route (`--body chibi`)** — a big head on short limbs, chosen by a person at G0. The
 bands follow the body type, the limits do not: the crotch is searched from 0.10 H, `legs_separated`
@@ -113,7 +115,7 @@ about twice its radius long meets the upper arm (two limbs of radius r touch r /
 angle) from the hinge, the whole forearm at 120°). Every limit stays; the rig exam's chibi base still
 catches each planted fault.
 
-**The outward-facing skin.** Both measures read the skin, not an inner shell behind it. Per
+**The outward-facing skin.** Every measure but the inner crossing reads the skin, not an inner shell behind it. Per
 triangle at rest: it *sees out* when a ray from it (its normal and six directions 70° around it)
 leaves the mesh, and it is *back to back* when a sheet facing the other way lies right behind it
 (within 0.01 H). Seeing out is skin, never overruled (folds and thin fingers see out). Back to back
@@ -176,6 +178,53 @@ in every sample; the share of those edges stretched past 3 x (`--tear-stretch`) 
 self-intersection stay green. A skirt blended across the thighs spreads its stretch (p99 near 1.5,
 no edge past 3). The leg joints' volume patches leave the skirt's skin out (it is not the knee's).
 
+**`deform.spike`**: per sample, on the outward skin's welded vertices, a spike is a vertex farther
+than 0.04 H from the mean of its edge neighbours and farther than 3 x its own offset at rest (a
+fingertip or a hair tip is pointed at rest and is not one). It is read by its sharpness, that
+offset over the vertex's mean rest edge length; the sharpest over every sample ≤ 5 (`--spike-max`),
+0 when there is none. A vertex bound to bones its neighbours do not follow leaves the surface as a
+needle or a long thin sheet: a hem strip left on the shoulders under a skirt bound to the thighs
+(`deep_squat`, 30 and up), the back of a coat hem dragged forward between the legs by a thigh
+(`deep_squat`, about 6), a crotch vertex partly on the other leg's bones (`leg_raise`, about 6), a
+sawtooth of torso and arm weights in an armpit (`arms_up`, 5 and up). A blended skin creases short or
+blunt (the rig exam's bodies read 0, a slight armpit notch about 3; a skirt's crease in `leg_raise`
+is sharp but stays under 0.04 H). The report's
+`spike.top` lists the sharpest vertices with their offset over H and the bone holding each most:
+look at that pose's render, then at the weights of those vertices and their neighbours.
+
+**Report-only readings** (pass true, `report_only`, no margin; they do not fail the report):
+
+- **`deform.stretch_p99`**: every outward edge of the whole skin, posed length over rest length;
+  the worst sample's p99, with `stretch` {max, the count past `--tear-stretch`, share, `top` (the
+  most stretched edges' vertices and their heaviest bone)}. A deep metaball armpit in `arms_up`
+  stretches as far as a torn one, so the whole skin's p99 does not tell a defect from a good bind;
+  the skirt and mitten tears read the same edges where a seam is the failure.
+- **`deform.inner_crossing`**: the inward-facing inner-shell triangles that cross an outward
+  triangle in the pose and did not at rest, over the inner triangles that moved (`inner_crossing`
+  {triangles, moved, share, top}). The measures above leave the inner shell out; this says when it
+  shows through the skin.
+- **`deform.tear`**: a seam torn open between two bones. Bone-boundary edges are outward edges whose
+  two ends have different heaviest deform bones. An edge between two different fingers is skipped:
+  fingers a generator fused at rest part as they curl, and that is the mesh, not the bind. Of the
+  edges that open wider than 0.02 H (`TEAR_OPEN`, posed length minus rest length), the value is the
+  largest stretch over every sample; it reads 0 when none opens that wide. `tear.top` names the most
+  stretched edges, each as [vertex, vertex, stretch, opening / H, rest / H, concentration, bone, bone].
+  The concentration is the edge's stretch over the median stretch of the other edges at its two
+  ends: a torn seam stretches one row of edges while the skin on either side keeps its length, and a
+  skin stretched whole spreads the stretch over its neighbours. The reading is null, with
+  `tear.reason`, when the weights do not line up with the mesh.
+  - It does not gate. Clean skin reads 0 only because no edge there opens past 0.02 H; an armpit
+    with mild facets can read 0 too, so the cut sits close to clean skin. Smoothing round the named
+    edges, the only repair at hand, does not bring every torn bind under a limit that passes clean
+    skin, and a pass would not mean clean skin (next item).
+  - It misses two kinds of damage. Shards whose two ends share a heaviest bone, on weights that jump
+    only in a lesser bone, are not bone-boundary edges. A fist's fingertips pushed through the palm
+    stretch nothing.
+  - Read `tear.top` against that pose's render. A named edge with a high concentration, at an
+    armpit or at the seat behind a thigh, is a seam the bind tore. Smoothing the skin round its two
+    vertices, as the spike rung does (`reference/arp-pipeline.md`), closes that edge; look again for
+    shards left beside it. The ladder does not run on this reading.
+
 **`deform.poses`**: every requested pose was applied. Under `--poses all` the fist may be skipped on a rig
 without finger bones; named in `--poses`, a skipped fist fails, and so does `jaw_open` when the map
 names no Jaw. `autorig.py` names `jaw_open` when the markers carry the face and the contract maps a
@@ -191,9 +240,11 @@ skin (vertices Hand and the finger bones hold ≥ 0.5 of), same limits. A mitten
 opens between them when only Middle bends (about 1 % of its edges past 3 x, the worst near 5 x);
 folded onto one chain it bends whole (no edge past 2 x).
 
-**Reading a failure.** The report names the pose and joint of the worst loss and the pose of the
-worst intersection ratio. `--render` writes a front and a side picture per pose of the gated mesh
-alone; look at that pose first.
+**Reading a failure.** The report names the pose and joint of the worst loss, the pose of the
+worst intersection ratio and the sharpest spike's vertices. `--render` writes a front and a side
+picture per pose of the gated mesh alone, every pose through one focus (the union box of all
+posed meshes, `render_focus`), so the figure keeps one scale across the pictures; `fist` and
+`mitten` add `hand`, the left hand close up, front and side side by side. Look at that pose first.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
@@ -207,6 +258,7 @@ alone; look at that pose first.
 | a whole limb moves with the wrong pose | weights on the wrong side's bone | rebind; check `markers.symmetry` and the sides gate of the contract |
 | `deform.cross_side_weight` fails | a limb's skin holds weight on the other side's limb bones | the repair ladder moves it to the mirrored bones past the band (`reference/arp-pipeline.md`); still failing: rebind |
 | `deform.hinge_blended` fails | a hard seam: no vertex at that elbow or knee shares the two bones | rebind, or smooth the weights over the joint |
+| `deform.spike` fails | a vertex on bones its neighbours do not follow: a hem strip outside the skirt region left on the shoulders, a torso/arm sawtooth in an armpit, a crotch vertex weighted to the other leg inside the cross-side band | `spike.top` names the vertices and their bone; the repair ladder's spike rung smooths the skin round them on a copy and gates again (`reference/arp-pipeline.md`); by hand, smooth or copy the neighbours' weights there and re-export; never raise the limit |
 | `deform.skirt_tear` fails | the skirt follows one thigh on each side, or Hips beside a thigh: a seam in its weights | `autorig.py contract` (its `skirt_bind`) on the skirt route; on the chained rig, chains that take a thigh's weight without hanging from it |
 
 **Two readings of the bind at rest** (no pose is needed, so a defect no pose bends is still seen; both
@@ -236,7 +288,12 @@ skin with an inward-facing twin 4 mm inside it, on the same weights, passes with
 measured and the single skin's p95 (counted whole, every hinge goes unmeasured and
 `deform.joints_measured` fails); the good skin split along a UV seam keeps no rest crossings and
 the single skin's p95 (the raw vertex test reports the seam as crossing); an opening at the left
-elbow fails `deform.joints_measured`. On mesh_check's tube body, four thin fingers held together
+elbow fails `deform.joints_measured`. One vertex behind the hips moved wholly onto the right foot fails
+`deform.spike` in `deep_squat` and is named first with Foot.R, and `deform.tear` names its edge with Foot.R
+while staying report-only; on a sheet, a vertex pulled out is a spike
+while an even 1.5 x stretch and a tip pointed at rest are not, and a seam between two bones pulled open reads
+its stretch with a high concentration while an even stretch and a seam between two fingers read 0; a render of three poses keeps one size per
+view and adds the mitten's hand close-up. On mesh_check's tube body, four thin fingers held together
 keep every triangle, and an inner shell standing farther than 0.01 H off the legs is still left out.
 
 ## secondary_chains.py — spring chains on a fused shell

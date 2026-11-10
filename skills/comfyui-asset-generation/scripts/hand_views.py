@@ -5,7 +5,7 @@ hand.L or hand.R; the commands and flags are part_views.py's.
 
   part_views.py views    PLAN.parts.json --views CLEAN_DIR --part hand_r
   part_views.py generate PLAN.parts.json --part hand_r [--hand-seeds 3] [--paint]
-  hand_views.py --selftest          no network: guide, prior, band gates, mirror, prompt, seeds
+  hand_views.py --selftest          no network: guide, prior, band gates, mirror, prompt, seeds, mirror route, accessories
 
 The plan's hand part comes from blender-character-rig `part_math.py plan --tier fine` (hand_parts.py
 there): its `wrist` (forearm axis, wrist plane, bottom plane, forearm and sleeve radii), its crop boxes and
@@ -36,11 +36,22 @@ views, per hand:
 generate, per hand: the Pixal3D multi-view job at the part's preset with its face target set to
 --hand-ratio (0.2) x the anchor's triangles (the job decimates before it unwraps and bakes; a collapse in
 Blender afterwards must weld first, or it tears the textured mesh open along its UV seams), then
-hand_parts.py gate (the registration and finger gates, blender-character-rig); on exit 2 the job runs again with every sampler
-seed moved (up to --hand-seeds jobs): a gate is never loosened. --paint then runs mesh-texture-paint's
+hand_parts.py gate (generation.collapsed, then the registration and finger gates, blender-character-rig); on exit 2 the
+job runs again with every sampler seed moved (up to --hand-seeds jobs): a gate is never loosened. Mirror route: when
+every seed fails and the opposite hand passes (generated first when this run generates it and has not yet), its GLB
+mirrored across x (hand_parts.py mirror) is gated as this hand's candidate; generated.route reads "mirrored" (else
+"generated"), with mirror_of and an attempt "mirrored" (gate_mirrored.json). A mirrored hand is never a mirror's source.
+generated.accessories (report only) compares the two hands' views (the redraws the jobs took) over the wrist: front with front, back with back,
+outer side with outer side, the other hand's flipped and laid on this one by the anchor's frame (box scale, forearm
+axis, rim); inside both silhouettes, the forearm prior left out, the largest patch differing by more than CIE76
+ACC_DE, and gen/<hand>/mirror_sides.png for a person. The number does not tell a watch from a glove pattern laid a
+few pixels off, so flagged stays null and the route always warns: the mesh carries the other wrist's shape (a watch
+or band on one side only comes across; paint follows this hand's views). --paint then runs mesh-texture-paint's
 paint_loop.py on the passing GLB (--kind object, --prior '': the bake's own texture streaks and tints the
 context; --max-off-palette 0.03 for every part, head too) into paint/<hand>/, so the glove keeps the concept's
-colour (the multi-view bake darkens it) and a navy palm or a silver arm is refused; --coverage-plane is the
+colour (the multi-view bake darkens it) and a navy palm is refused (the 0.03 gate reads only the pixels a view
+projects); a first view handed back as grey clay (a silver arm) is refused by paint_loop's clay gate, not by the
+0.03 one, and a grey re-shade on part of a clay view (grey fingertips) passes both; --coverage-plane is the
 wrist plane carried into the GLB's frame by the passing gate's registration, so report.json's coverage_plane
 reads the hand without the forearm stub the sleeve hides (reported only).
 A part whose every paint try failed a gate keeps its generated texture (a warning, not a failure; the plan
@@ -74,6 +85,7 @@ BAND_PX, INSIDE_MIN, COVER_MIN, CLIP_PX = 6, 0.98, 0.85, 8
 SAMPLERS = (3, 12, 18, 23)               # the Pixal3D template's KSampler nodes
 HAND_RATIO = 0.2                         # each hand's triangles: this x the anchor's (the job decimates to it)
 SEED_STEP = 1000
+ACC_ZONE, ACC_HALF_WIDTH, ACC_SIGMA, ACC_DE, ACC_MIN_PX = (0.1, 0.55), 0.35, 4.0, 25.0, 3000   # compare_sides
 SIDE = {"hand.R": "right", "hand.L": "left"}
 LABEL = {"front": "front", "left": "left side", "back": "back", "right": "right side"}
 PROMPT = ("Picture 1 is a low-resolution close-up of the {side} hand and bare forearm of a stylized 3D game character"
@@ -379,6 +391,140 @@ def views(a, plan, hands, qp, models, base):
     return 0, all_gates, work
 
 
+# ------------------------------------------------------------------------------------- accessories
+def wrist_points(plan, part, view, flip=False):
+    """The hand in a view's 1024 px picture: rim (the wrist plane's axis point), tip (the hand's outermost
+    point), the forearm axis toward the hand as a unit 2D direction, and pixels per anchor unit; flip
+    gives them in the picture mirrored left to right."""
+    np = _np()
+    w = part["wrist"]
+    k = 1024.0 / float(part["views"]["box_side_px"])
+    rim, tip, ahead = (project(plan, part, view, np.asarray(p, float)[None])[0] * k for p in
+                       (w["rim"], w["tip"], np.asarray(w["rim"], float) - np.asarray(w["axis"], float) * float(w["r_fore"])))
+    if flip:
+        rim, tip, ahead = (np.array([1023.0 - q[0], q[1]]) for q in (rim, tip, ahead))
+    d = ahead - rim
+    return {"rim": rim, "tip": tip, "dir": d / max(float(np.linalg.norm(d)), 1e-9),
+            "px_per_unit": k / float(plan["anchor"]["frame"]["units_per_px"])}
+
+
+def side_pairs(part, other):
+    """The views two hands both show: front with front, back with back, and each hand's outer side
+    (the visible side view: the hidden one is already a mirror)."""
+    return [("front", "front"), ("back", "back"),
+            (part["views"]["hidden"]["mirror_of"], other["views"]["hidden"]["mirror_of"])]
+
+
+def _masked_blur(img, mask, sigma):
+    """Gaussian blur of img over mask only (normalised: no background bleeds in at an edge)."""
+    np = _np()
+    from scipy import ndimage as ndi
+    m = mask.astype(float)
+    wsum = ndi.gaussian_filter(m, sigma)
+    out = np.stack([ndi.gaussian_filter(img[..., c] * m, sigma) for c in range(3)], -1)
+    return out / np.maximum(wsum, 1e-6)[..., None]
+
+
+def accessory_diff(img_a, fa, img_b, fb, zone=ACC_ZONE, sigma=ACC_SIGMA, de=ACC_DE, skip_a=None, skip_b=None,
+                   images=False):
+    """How much of hand A's wrist zone differs from hand B's (B already the opposite hand, flipped; fa, fb
+    from wrist_points). B is laid on A by the anchor's frame: scale from the two boxes, rotation from
+    the projected forearm axes, the rims on each other (the fingertips follow the finger pose and set
+    nothing but the zone's length). The zone runs from the rim toward the tip over `zone` of that
+    length, within ACC_HALF_WIDTH of it to each side; inside both silhouettes and outside skip_a /
+    skip_b (the forearm prior, a stand-in), both pictures blurred over their own silhouettes, a pixel
+    differs when the colours differ by more than CIE76 de. A silhouette held by one side only is not
+    counted (the keep masks cut each hand where the body covers it). Returns the largest connected
+    patch of differing pixels over the compared pixels, its centre and the compared count; share None
+    when fewer than ACC_MIN_PX pixels are compared; images adds (B laid on A, the differing pixels)."""
+    np = _np()
+    from scipy import ndimage as ndi
+    P = pv()
+    a = np.asarray(img_a, float)
+    b = np.asarray(img_b, float)
+    h, w = a.shape[:2]
+    m = (fb["px_per_unit"] / fa["px_per_unit"]) * complex(*fb["dir"]) / complex(*fa["dir"])   # A pixel -> B pixel
+    t = complex(*fb["rim"]) - m * complex(*fa["rim"])
+    yy, xx = np.mgrid[0:h, 0:w]
+    z = (xx + 1j * yy) * m + t
+    coords = [z.imag, z.real]
+    b_on_a = np.stack([ndi.map_coordinates(b[..., c], coords, order=1, cval=0.0) for c in range(3)], -1)
+    sa = hand_silhouette(np.clip(a, 0, 255).astype(np.uint8))
+    sb = hand_silhouette(np.clip(b_on_a, 0, 255).astype(np.uint8))
+    if skip_a is not None:
+        sa &= ~skip_a
+    if skip_b is not None:
+        sb &= ~(ndi.map_coordinates(skip_b.astype(float), coords, order=0, cval=0.0) > 0.5)
+    r, tip = np.asarray(fa["rim"], float), np.asarray(fa["tip"], float)
+    length = float(np.linalg.norm(tip - r))
+    ax = np.asarray(fa["dir"], float)
+    q = np.stack([xx - r[0], yy - r[1]], -1)
+    along = (q @ ax) / max(length, 1e-9)
+    across = np.abs(q @ np.array([-ax[1], ax[0]])) / max(length, 1e-9)
+    win = (along >= zone[0]) & (along <= zone[1]) & (across <= ACC_HALF_WIDTH)
+    la = P.srgb_lab(np.clip(_masked_blur(a, sa, sigma), 0, 255))
+    lb = P.srgb_lab(np.clip(_masked_blur(b_on_a, sb, sigma), 0, 255))
+    both = ndi.binary_erosion(sa & sb, iterations=2) & win
+    diff = ndi.binary_opening(both & (np.linalg.norm(la - lb, axis=-1) > de), iterations=2)
+    base = int(both.sum())
+    extra = {"images": (b_on_a, diff)} if images else {}
+    if base < ACC_MIN_PX:
+        return {"share": None, "at": None, "compared_px": base, "reason": "too little of the wrist zone seen by both", **extra}
+    lab, n = ndi.label(diff)
+    if n == 0:
+        return {"share": 0.0, "at": None, "compared_px": base, **extra}
+    sz = ndi.sum(diff, lab, range(1, n + 1))
+    k = int(np.argmax(sz))
+    cy, cx = ndi.center_of_mass(lab == k + 1)
+    return {"share": round(float(sz[k]) / base, 4), "at": [round(float(cx)), round(float(cy))], "compared_px": base,
+            **extra}
+
+
+def compare_sides(root, plan, part, other, picture=None):
+    """A mirrored hand's wrist against its own views: per shared view pair, accessory_diff of the view this
+    hand's job took (views/<hand>/<view>.png, the redraw: what the mesh is built from; the guide when
+    it is missing) against the other hand's, flipped and laid on it, and with picture a sheet for a
+    person (per pair: this hand, the other laid on it, the differing pixels in magenta).
+    The readings do not tell a watch from a glove pattern laid a few pixels off, so nothing is flagged
+    by number: flagged stays None and the mirror route asks for the sheet to be looked at."""
+    np = _np()
+    from PIL import Image
+    from scipy import ndimage as ndi
+    P = pv()
+
+    def prior(p, view):           # the forearm stand-in the guide painted, 1024 px (all of it without a keep mask)
+        mask = forearm_prior(plan, p, view)[0]
+        kp = root / ((p["views"].get("keep") or {}).get(view) or f"views/{p['name']}/keep_{view}.png")
+        if kp.is_file():
+            mask = mask & ~(np.asarray(Image.open(kp).convert("L")) > 127)
+        return ndi.binary_dilation(P.upscale(mask, mask=True), iterations=8)
+
+    vd = root / (part["views"].get("dir") or f"views/{part['name']}")
+    od = root / (other["views"].get("dir") or f"views/{other['name']}")
+    pairs, rows = {}, []
+    for va, vb in side_pairs(part, other):
+        fa, fb = vd / f"{va}.png", od / f"{vb}.png"
+        if not (fa.is_file() and fb.is_file()):
+            fa, fb = vd / f"guide_{va}.png", od / f"guide_{vb}.png"
+        if not (fa.is_file() and fb.is_file()):
+            continue
+        ia = np.asarray(Image.open(fa).convert("RGB"))
+        ib = np.asarray(Image.open(fb).convert("RGB"))[:, ::-1]
+        d = accessory_diff(ia, wrist_points(plan, part, va), ib, wrist_points(plan, other, vb, flip=True),
+                           skip_a=prior(part, va), skip_b=prior(other, vb)[:, ::-1], images=True)
+        b_on_a, diff = d.pop("images")
+        over = (0.5 * ia + 0.5 * b_on_a).astype(np.uint8)
+        over[diff] = (255, 0, 255)
+        rows.append(np.concatenate([ia, b_on_a.astype(np.uint8), over], 1))
+        pairs[f"{va}~{vb}"] = d
+    out = {"pairs": pairs, "flagged": None,
+           "note": "look at the sheet: the mirrored mesh carries the other wrist's shape (a watch or band on one side only)"}
+    if picture is not None and rows:
+        Image.fromarray(np.concatenate(rows, 0)).resize((3 * 320, 320 * len(rows)), Image.LANCZOS).save(picture)
+        out["picture"] = str(Path(picture).relative_to(root)) if Path(picture).is_relative_to(root) else str(picture)
+    return out
+
+
 # ---------------------------------------------------------------------------------------- generate
 def seed_sets(k):
     """--set arguments moving every Pixal3D sampler seed for attempt k (0 = the template's)."""
@@ -416,12 +562,85 @@ def gate_hand(plan_path, name, glb, out_json):
     return r.returncode, (r.stdout[-2000:] + r.stderr[-500:])
 
 
-def generate_part(a, plan, part, i_last, base):
-    """One hand: Pixal3D jobs until hand_parts.py gate passes (at most a.hand_seeds jobs); returns the
-    exit code (0 pass, 2 every attempt failed a gate)."""
+_RESULT = {}          # part name -> generate_part's exit code in this process (the mirror route may run a sibling early)
+
+
+def sibling(plan, part):
+    """The opposite hand part of the plan, or None."""
+    want = {"hand.R": "hand.L", "hand.L": "hand.R"}.get(part.get("region"))
+    return next((p for p in plan["parts"] if want and p.get("region") == want), None)
+
+
+def passed_glb(root, part):
+    """The hand's own passing generated GLB (never a mirrored one), or None."""
+    gen = part.get("generated") or {}
+    if gen.get("route") == "mirrored" or not gen.get("glb") or not any(x.get("gate_exit") == 0 for x in gen.get("attempts", [])):
+        return None
+    path = root / gen["glb"]
+    return path if path.is_file() else None
+
+
+def mirror_part(a, plan, part, attempts, base):
+    """The mirror route of a hand whose every seed failed: the opposite hand's passing GLB mirrored across
+    x (hand_parts.py mirror), then hand_parts.py gate as for any job. The opposite hand is generated
+    first when this run generates it and has not yet. Returns 0 (route mirrored) or 2."""
     P = pv()
     root = a.plan.parent
     name = part["name"]
+    other = sibling(plan, part)
+    if other is None:
+        return 2
+    wanted = getattr(a, "part", None)
+    if other["name"] not in _RESULT and (not wanted or other["name"] in wanted.split(",")):
+        generate_part(a, plan, other, False, base, mirror=False)
+    src = passed_glb(root, other)
+    if src is None:
+        print(f"{name}: every seed failed and {other['name']} has no passing generation to mirror", file=sys.stderr)
+        return 2
+    gd = root / "gen" / name
+    gd.mkdir(parents=True, exist_ok=True)
+    out = gd / f"{name}_mirrored.glb"
+    r = subprocess.run([sys.executable, str(HAND_PARTS), "mirror", str(src), "--out", str(out)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise P.Refused(f"part {name}: hand_parts.py mirror exit {r.returncode}: {(r.stdout + r.stderr)[-300:]}")
+    rc, log = gate_hand(a.plan, name, out, gd / "gate_mirrored.json")
+    att = {"attempt": "mirrored", "glb": str(out.relative_to(root)), "mirror_of": other["name"],
+           "source_glb": str(src.relative_to(root)), "gate_exit": rc}
+    try:
+        rep = json.loads((gd / "gate_mirrored.json").read_text())
+        att["failed"] = [g["name"] for g in rep["gates"] if not g["pass"]]
+        att["gates"] = {g["name"]: g["value"] for g in rep["gates"]}
+    except (OSError, ValueError, KeyError):
+        att["log"] = log
+    print(json.dumps({"part": name, **att}), flush=True)
+    attempts.append(att)
+    if rc != 0:
+        if rc != 2:
+            raise P.Refused(f"part {name}: hand_parts.py gate exit {rc} on the mirrored hand: {log[-300:]}")
+        return 2
+    try:
+        acc = compare_sides(root, plan, part, other, picture=gd / "mirror_sides.png")
+    except (OSError, ValueError) as exc:
+        acc = {"flagged": None, "error": str(exc)}
+    shutil.copyfile(out, gd / f"{name}.glb")
+    part["generated"] = {"glb": f"gen/{name}/{name}.glb", "attempts": attempts, "route": "mirrored",
+                         "mirror_of": other["name"], "accessories": acc}
+    print(f"{name}: mirrored from {other['name']}: the mesh carries {other['name']}'s wrist (a watch or band on one "
+          f"side only comes across; paint follows this hand's views): look at {acc.get('picture', 'both hands views')}",
+          file=sys.stderr)
+    return 0
+
+
+def generate_part(a, plan, part, i_last, base, mirror=True):
+    """One hand: Pixal3D jobs until hand_parts.py gate passes (at most a.hand_seeds jobs); when every seed
+    failed and mirror is on, the mirror route (mirror_part). Returns the exit code (0 pass, 2 every
+    attempt failed a gate); a hand already run in this process returns its earlier code."""
+    P = pv()
+    root = a.plan.parent
+    name = part["name"]
+    if name in _RESULT:
+        return _RESULT[name]
     vd = root / (part["views"].get("dir") or f"views/{name}")
     vs = {v: vd / f"{v}.png" for v in VIEWS}
     missing = [str(p) for p in vs.values() if not p.is_file()]
@@ -466,13 +685,17 @@ def generate_part(a, plan, part, i_last, base):
         attempts.append(att)
         if rc == 0:
             shutil.copyfile(glb, gd / f"{name}.glb")
-            part["generated"] = {"glb": f"gen/{name}/{name}.glb", "attempts": attempts}
+            part["generated"] = {"glb": f"gen/{name}/{name}.glb", "attempts": attempts, "route": "generated"}
             code = 0
             break
         if rc != 2:
             raise P.Refused(f"part {name}: hand_parts.py gate exit {rc}: {log[-300:]}")
+    if code and mirror:
+        code = mirror_part(a, plan, part, attempts, base)
     if code:
-        part["generated"] = {**(part.get("generated") or {}), "attempts": attempts}
+        gen = {k: v for k, v in (part.get("generated") or {}).items() if k not in ("route", "mirror_of", "accessories")}
+        part["generated"] = {**gen, "attempts": attempts}
+    _RESULT[name] = code
     return code
 
 
@@ -522,7 +745,7 @@ def paint_part(a, plan, part, base):
     P.wait_idle(base, a.wait_idle)
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode == 3 and "every try failed a gate" in r.stderr:
-        # the server answered and every paint was refused (a silver arm, a collage): the part keeps its
+        # the server answered and every paint was refused (clay handed back, a navy palm, a collage): the part keeps its
         # generated texture (assemble_hands takes generated.glb) rather than a wrong one
         print(f"{name}: no painted view passed the gates; the generated texture stays", file=sys.stderr)
         part["generated"].pop("painted", None)
@@ -578,6 +801,168 @@ def _synthetic(tmp):
     plan = {"schema": "parts/1", "character": "courier", "tier": "fine",
             "anchor": {"frame": {"units_per_px": upp, "offset_px": {v: off for v in VIEWS}}}, "parts": [part]}
     return plan, part, rgb, keep_full, box
+
+
+def _hand_picture(watch=False):
+    """A 1024 px hand on black (forearm from the rim at the top, palm, four fingers), its (rim, tip)."""
+    np = _np()
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (1024, 1024))
+    d = ImageDraw.Draw(im)
+    d.line([(560, 80), (500, 470)], fill=(214, 160, 125), width=150)                 # forearm
+    d.rectangle([420, 430, 590, 560], fill=(30, 30, 34))                              # strap
+    d.ellipse([380, 500, 640, 760], fill=(230, 120, 40))                              # glove
+    for k in range(4):
+        d.line([(420 + 55 * k, 700), (400 + 60 * k, 930)], fill=(214, 160, 125), width=38)
+    if watch:
+        d.rectangle([450, 440, 560, 550], fill=(120, 140, 150))                       # a watch face
+        d.rectangle([470, 465, 540, 525], fill=(20, 200, 120))
+    return np.asarray(im).copy(), [np.array([560.0, 80.0]), np.array([470.0, 940.0])]
+
+
+def selftest_accessories():
+    """accessory_diff: the opposite hand drawn as this one's mirror reads near zero (also moved and scaled
+    5 %, laid back by the frame), other finger poses lie outside the wrist zone, and a watch on one
+    wrist is the largest patch, on the watch."""
+    np = _np()
+    from PIL import Image
+    a, (rim, tip) = _hand_picture()
+    d = np.array([500.0 - 560.0, 470.0 - 80.0])
+    fa = {"rim": rim, "tip": tip, "dir": d / np.linalg.norm(d), "px_per_unit": 1.0}
+    b = a[:, ::-1].copy()                       # the other hand: its picture is this one's mirror
+    same = accessory_diff(a, fa, b[:, ::-1], fa)
+    moved = np.asarray(Image.fromarray(b).resize((1075, 1075), Image.BILINEAR))[30:1054, 20:1044][:, ::-1]
+    mv = lambda q: np.array([1023 - ((1023 - q[0]) * 1.05 - 20), q[1] * 1.05 - 30])
+    fm = {"rim": mv(rim), "tip": mv(tip), "dir": fa["dir"], "px_per_unit": 1.05}
+    moved_d = accessory_diff(a, fa, moved, fm)
+    w, _ = _hand_picture(watch=True)
+    watch = accessory_diff(w, fa, b[:, ::-1], fa)
+    fingers = a.copy()
+    fingers[760:1000] = np.roll(fingers[760:1000], 40, axis=1)          # fingers posed differently
+    posed = accessory_diff(fingers, fa, b[:, ::-1], fa)
+    on_watch = watch["at"] is not None and 440 <= watch["at"][0] <= 570 and 430 <= watch["at"][1] <= 560
+    return {"accessories: a mirror pair reads near zero": same["share"] <= 0.02,
+            "accessories: moved and scaled 5 %, laid back by the frame": moved_d["share"] <= 0.04,
+            "accessories: other finger poses lie outside the zone": posed["share"] <= 0.02,
+            "accessories: a watch on one wrist is the largest patch, on the watch": on_watch
+            and watch["share"] > 5 * max(same["share"], moved_d["share"], posed["share"], 0.01)}
+
+
+def _tiny_glb(path, x0=0.0):
+    """A GLB of one tetrahedron (positions, indices): the route test's stand-in for a job's output."""
+    import struct
+    np = _np()
+    V = (np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], np.float32) * 0.9 - 0.45 + [x0, 0, 0]).astype(np.float32)
+    F = np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]], np.uint32)
+    body = V.tobytes() + F.tobytes()
+    gl = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+          "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "mode": 4}]}],
+          "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3",
+                         "min": V.min(0).tolist(), "max": V.max(0).tolist()},
+                        {"bufferView": 1, "componentType": 5125, "count": 12, "type": "SCALAR"}],
+          "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 48}, {"buffer": 0, "byteOffset": 48, "byteLength": 48}],
+          "buffers": [{"byteLength": len(body)}]}
+    js = json.dumps(gl).encode()
+    js += b" " * (-len(js) % 4)
+    Path(path).write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(body)) +
+                           struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(body), 0x004E4942) + body)
+
+
+def selftest_mirror_route(root):
+    """generate_part with the job and the gate stubbed: the right hand fails every seed, the left passes;
+    in either order the right hand takes the mirror route (the left mirrored by hand_parts.py mirror, gated,
+    recorded route mirrored with an attempt and gate report wrist_plane reads), the left is generated once;
+    --part hand_r alone mirrors a left hand that passed before and generates nothing else; with no
+    passing left hand the right fails; the left is never mirrored back."""
+    import types
+    np = _np()
+    P = pv()
+    checks = {}
+    real = (P.run_client, P.wait_idle, P.unique_copy, globals()["gate_hand"], globals()["hand_faces"])
+    calls = []
+    sys.path.insert(0, str(HAND_PARTS.parent))
+    import part_math as pmx
+
+    def fake_client(_tpl, out, _up, sets, *_a, **_k):
+        prefix = next(x.split("=", 1)[1] for x in sets if x.startswith("322.filename_prefix="))
+        calls.append(prefix)
+        Path(out).mkdir(parents=True, exist_ok=True)
+        g = Path(out) / (prefix.split("/")[-1] + "_00001.glb")
+        _tiny_glb(g, x0=0.02)
+        return {"outputs": [str(g)], "elapsed_seconds": 1.0}
+
+    def fake_gate(_plan, name, glb, out_json, left_ok=True):
+        glb = Path(glb)
+        V = pmx.read_glb(str(glb))["V"]
+        mirrored = bool(glb.name.endswith("_mirrored.glb") and V[:, 0].mean() > 0.1)
+        ok = (name == "hand_l" and left_ok) or (name == "hand_r" and mirrored)
+        gates = [{"name": "generation.collapsed", "value": 0.97 if ok else 0.6, "pass": ok}]
+        Path(out_json).write_text(json.dumps({"schema": "gate/1", "pass": ok, "gates": gates,
+                                              "register": {"matrix": np.eye(4).tolist()} if ok else None}))
+        return (0 if ok else 2), ""
+
+    def plan_at(rt):
+        rt.mkdir(parents=True, exist_ok=True)
+        parts = []
+        for name, region, hid in (("hand_r", "hand.R", ("left", "right")), ("hand_l", "hand.L", ("right", "left"))):
+            vd = rt / "views" / name
+            vd.mkdir(parents=True, exist_ok=True)
+            for v in VIEWS:
+                (vd / f"{v}.png").write_bytes(b"png")
+            parts.append({"name": name, "source": "generate", "region": region, "preset": "Template",
+                          "wrist": {"rim": [0.0, 0.1, 0.0], "normal": [0.0, 1.0, 0.0]},
+                          "views": {"dir": f"views/{name}", "hidden": {"view": hid[0], "mirror_of": hid[1]}}})
+        return {"schema": "parts/1", "character": "courier", "tier": "fine", "anchor": {"glb": "a.glb"}, "parts": parts}
+
+    def run(rt, order, part=None, plan=None, left_ok=True):
+        _RESULT.clear()
+        calls.clear()
+        plan = plan or plan_at(rt)
+        a = types.SimpleNamespace(plan=rt / "c.parts.json", hand_seeds=2, wait_idle=0, server=None, timeout=60,
+                                  hand_ratio=0.2, part=part)
+        globals()["gate_hand"] = lambda pl, n, g, o: fake_gate(pl, n, g, o, left_ok)
+        hands = {p["name"]: p for p in plan["parts"]}
+        codes = {n: generate_part(a, plan, hands[n], False, "http://x") for n in order}
+        return plan, hands, codes
+
+    try:
+        P.run_client, P.wait_idle = fake_client, (lambda *_a, **_k: None)
+        P.unique_copy = lambda src, d, stem: Path(src)
+        globals()["hand_faces"] = lambda *_a, **_k: 2000
+        for order in (("hand_r", "hand_l"), ("hand_l", "hand_r")):
+            rt = root / "_".join(order)
+            plan, hands, codes = run(rt, order)
+            g = hands["hand_r"]["generated"]
+            tag = " then ".join(order)
+            checks[f"mirror route ({tag}): both hands pass"] = codes == {"hand_r": 0, "hand_l": 0}
+            checks[f"mirror route ({tag}): route, source and attempt"] = (
+                g.get("route") == "mirrored" and g.get("mirror_of") == "hand_l" and g["glb"] == "gen/hand_r/hand_r.glb"
+                and g["attempts"][-1]["attempt"] == "mirrored" and g["attempts"][-1]["gate_exit"] == 0
+                and [x["gate_exit"] for x in g["attempts"][:-1]] == [2, 2]
+                and hands["hand_l"]["generated"]["route"] == "generated")
+            checks[f"mirror route ({tag}): the left hand is generated once"] = sorted(calls) == sorted(
+                ["parts/courier_hand_r_0", "parts/courier_hand_r_1", "parts/courier_hand_l_0"])
+            checks[f"mirror route ({tag}): wrist_plane reads the mirrored gate"] = wrist_plane(rt, hands["hand_r"]) is not None
+            checks[f"mirror route ({tag}): accessories recorded"] = "flagged" in (g.get("accessories") or {})
+        rt = root / "hand_r_then_hand_l"
+        before = run(rt, ("hand_r", "hand_l"))[0]
+        plan, hands, codes = run(rt, ("hand_r",), part="hand_r", plan=json.loads(json.dumps(before)))
+        checks["mirror route: --part hand_r mirrors an earlier left hand, no left job"] = (
+            codes == {"hand_r": 0} and calls == ["parts/courier_hand_r_0", "parts/courier_hand_r_1"]
+            and hands["hand_r"]["generated"]["route"] == "mirrored")
+        rt = root / "none"
+        plan, hands, codes = run(rt, ("hand_r", "hand_l"), left_ok=False)
+        checks["mirror route: no passing hand, both fail, nothing mirrored"] = (
+            codes == {"hand_r": 2, "hand_l": 2} and "route" not in hands["hand_r"]["generated"]
+            and "route" not in hands["hand_l"]["generated"] and len(calls) == 4)
+        rt = root / "solo"
+        plan, hands, codes = run(rt, ("hand_r",), part="hand_r")
+        checks["mirror route: --part hand_r with no left generation fails"] = codes == {"hand_r": 2} and len(calls) == 2
+    finally:
+        P.run_client, P.wait_idle, P.unique_copy = real[:3]
+        globals()["gate_hand"], globals()["hand_faces"] = real[3], real[4]
+        _RESULT.clear()
+    return checks
 
 
 def selftest() -> int:
@@ -688,6 +1073,8 @@ def selftest() -> int:
             and "painted" not in pp["generated"] and pp["generated"]["paint"]["status"] == "unpainted")
         rep = P.report(gates, part="hand_r")
         P.contract_out("hand_views__views.gate.json", rep)
+        checks.update(selftest_accessories())
+        checks.update(selftest_mirror_route(Path(td) / "route"))
     checks = {k: bool(v) for k, v in checks.items()}
     ok = all(checks.values())
     print(json.dumps({"checks": checks, "pass": ok}))

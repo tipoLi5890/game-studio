@@ -11,10 +11,16 @@ usage (windowed Blender, the normalised file: +Z up, facing -Y, soles on Z 0, sc
     blender Runner.blend -P arp_smart.py -- --mesh Runner --out rig/Runner.smart.json \
         [--save-blend rig/Runner_smart.blend] [--fingers 5|4] [--facial|--no-facial]
         [--eyes proxy|none|auto|objects] [--eye-glb E.glb --eye-frame-glb RAW.glb] [--body-samples N] [--finger-samples N] [--timeout 600]
+        [--lock-wait 900]
     blender -b -P arp_smart.py -- --probe [--out probe.json]   (headless: add-on, operators, AI files)
     python3 arp_smart.py --selftest                              (host, no Blender, no add-on)
 
-The chain, one step per timer tick:
+The chain, one step per timer tick, after the lock:
+  lock         the AI folder's lock file (.arp_smart.lock in ARP_AI_DIR or the add-on's AI path), a kernel lock
+               taken without blocking from the timer: the add-on writes every guess's pictures and keypoints into
+               that folder, so two runs at once overwrite each other's. A second run waits (a line every 30 s), up
+               to --lock-wait seconds (900), then fails (exit 1); --timeout counts from the lock on. The kernel
+               lets go when Blender ends, killed or not. The report's `lock` gives the path and the wait.
   setup        preferences are not saved on quit (first, before anything changes), smooth view off,
                the scene's root collection active (the add-on links its cameras to it), the view in
                Material shading (the face pictures need the paint), every operator registered, the
@@ -32,11 +38,12 @@ The chain, one step per timer tick:
   fingers      arp.guess_fingers with --fingers; 5 that fails is tried again with 4 (the add-on's
                four-finger hand is thumb, middle, ring, pinky: no index). A failure is a popup that
                raises nothing: judged by thumb1_loc. Both failing turns fingers off for Go!. The guess
-               varies from run to run, so it runs --finger-runs times (5) and per finger the run nearest
+               varies from run to run, so it runs --finger-runs times (9) and per finger the run nearest
                that finger's per-marker median is put back on the markers Go! reads (each finger stays
-               one guess); fingers.runs reports the runs, the run kept per finger and the spread (metres).
-               A later guess that fails and takes the markers is followed by one more (restore), else
-               that count fails.
+               one guess); fingers.runs reports the runs, the run kept per finger, the spread (metres) and
+               finger_spread_m per finger. A later guess that fails and takes the markers is followed by one
+               more (restore: true in fingers.tries), else that count fails (finger_runs, tested on a fake
+               add-on in the selftest).
   face         (--facial) id.facial_setup, arp.guess_facial, then --eyes: proxy puts a sphere behind
                each eye from the lid markers (manual eyeball mode), none turns eyes off, auto lets the
                add-on look for eyeball objects, objects imports real eyeballs (--eye-glb, blender-character-rig
@@ -86,6 +93,7 @@ TAG = "AUTORIG_JSON "
 MIN_AI_VERSION = 1.20
 AI_DIR_ENV = "ARP_AI_DIR"       # another AI folder for this run only (preferences are never saved)
 TIMEOUT = 600.0
+LOCK_WAIT = 900.0               # seconds a run waits for another on the same AI folder (they share its files)
 HARD_EXTRA = 60.0               # the watchdog's margin past --timeout; it cannot touch bpy
 OPERATORS = ("id.get_selected_objects", "arp.guess_markers", "arp.guess_fingers", "id.facial_setup",
              "arp.guess_facial", "id.validate_facial_setup", "id.cancel_facial_setup", "id.go_detect")
@@ -98,6 +106,7 @@ BODY_PFX = ("root", "spine", "neck", "head", "shoulder", "arm", "forearm", "hand
             "foot", "toes", "bot_bend", "breast", "tail")
 PROXY = "arp_smart_eyeball"
 BODY_SAMPLES = 30               # front pictures per body guess: the add-on's most (its own default is 10)
+FINGER_RUNS = 9                 # finger guesses per count: the kept finger is steadier at 9 than at 5
 BROW_AHEAD = 0.020              # a brow more than this (x H / 1.75) in front of the eyelids: a fringe
 
 
@@ -116,6 +125,13 @@ def _samples(v: str) -> int:
     return n
 
 
+def _finger_samples(v: str) -> int:
+    n = int(v)
+    if n != 0 and not 2 <= n <= 30:     # the add-on's floor is 2; at 30 its camera already sweeps 165 degrees
+        raise argparse.ArgumentTypeError(f"{n}: hand pictures per finger guess are 2-30 (0: the add-on's)")
+    return n
+
+
 def parser() -> UsageParser:
     p = UsageParser(prog="arp_smart.py", description=__doc__.split("\n")[0],
                     epilog="Exit codes: 0 pass, 2 a gate failed, 1 refused or an error.")
@@ -130,10 +146,14 @@ def parser() -> UsageParser:
     p.add_argument("--eye-frame-glb", help="--eyes objects: the GLB the open file was prepped from (its frame)")
     p.add_argument("--body-samples", type=_samples, default=BODY_SAMPLES,
                    help=f"front pictures per body guess, 1-30 (default {BODY_SAMPLES}; 0: the add-on's setting, 10 in a new file)")
-    p.add_argument("--finger-samples", type=int, default=0, help="per finger guess (0: the add-on's)")
+    p.add_argument("--finger-samples", type=_finger_samples, default=0,
+                   help="hand pictures per finger guess, 2-30 (0: the add-on's setting, 10 in a new file)")
     p.add_argument("--body-runs", type=int, default=3, help="body guesses; per marker the one nearest their median")
-    p.add_argument("--finger-runs", type=int, default=5, help="finger guesses; per finger the one nearest their median")
-    p.add_argument("--timeout", type=float, default=TIMEOUT, help="seconds for the whole chain")
+    p.add_argument("--finger-runs", type=int, default=FINGER_RUNS,
+                   help=f"finger guesses; per finger the one nearest their median (default {FINGER_RUNS})")
+    p.add_argument("--timeout", type=float, default=TIMEOUT, help="seconds for the whole chain (from the lock on)")
+    p.add_argument("--lock-wait", type=float, default=LOCK_WAIT,
+                   help=f"seconds to wait for another AI run on the same AI folder to end (default {LOCK_WAIT:.0f})")
     p.add_argument("--probe", action="store_true", help="report add-on, operators and AI files; no AI run")
     p.add_argument("--selftest", action="store_true")
     return p
@@ -156,7 +176,7 @@ def options(a) -> dict:
     return {"fingers": a.fingers, "facial": a.facial, "eyes": a.eyes if a.facial else None,
             "shading": "MATERIAL", "body_samples": a.body_samples or None,
             "finger_samples": a.finger_samples or None, "body_runs": a.body_runs, "finger_runs": a.finger_runs,
-            "timeout_s": a.timeout}
+            "timeout_s": a.timeout, "lock_wait_s": a.lock_wait}
 
 
 # --- the report: pure functions over what the Blender side collected ---------------------------------------------
@@ -250,6 +270,69 @@ def is_ai_scratch(fn: str) -> bool:
     """A picture or keypoint file the add-on writes into its inference folder for one guess
     (front1.jpg, hand2_l_kp.py, facial1_kp.py): only these are ever removed there."""
     return re.fullmatch(r"(front|side|top|hand|facial)\d+[A-Za-z0-9_]*?(_kp\.py|\.jpg)", fn) is not None
+
+
+LOCK_NAME = ".arp_smart.lock"     # in the AI folder: one AI run at a time per folder
+
+
+def lock_path(ai_root: str | None) -> str | None:
+    """The lock file of an AI folder (ARP_AI_DIR or the add-on's AI path); None without one."""
+    return os.path.join(ai_root, LOCK_NAME) if ai_root and os.path.isdir(ai_root) else None
+
+
+def try_lock(path: str):
+    """A kernel lock on `path`, taken without waiting: the open file (keep it open while the AI runs; the
+    kernel lets go when the process ends, killed or not), None while another run holds it, or False when the
+    file cannot be opened (a read-only AI folder: no lock, as before)."""
+    try:
+        f = open(path, "a+")
+    except OSError:          # a folder this user cannot write: nothing to lock, the run goes on as before
+        return False
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def finger_runs(guess, locs, runs: int, count: int, tries: list) -> list:
+    """The finger guesses at one finger count: `guess()` -> (ok, error, seconds) runs the add-on's guess, `locs()`
+    -> {finger marker: xyz} reads the markers now in the scene. Up to `runs` guesses, stopping at the first that
+    fails (each appended to `tries`); when a failed guess took the markers with it (a marker of the first good
+    guess is gone), one more guess puts them back (restore: true), or none of the guesses count. Returns the
+    good guesses' markers."""
+    out = []
+    for _ in range(max(1, runs)):
+        ok, err, dt = guess()
+        tries.append({"count": count, "ok": ok, "error": err, "seconds": dt})
+        if not ok:
+            break
+        out.append(locs())
+    if out and any(k not in locs() for k in out[0]):
+        ok, err, dt = guess()
+        tries.append({"count": count, "ok": ok, "error": err, "seconds": dt, "restore": True})
+        out = out + [locs()] if ok else []
+    return out
+
+
+def finger_spread(runs: list) -> dict:
+    """{finger: the largest distance of one of its markers from that marker's per-coordinate median} over the
+    guesses ({marker: xyz} each), in metres."""
+    import statistics
+    keys = sorted(set.intersection(*[set(r) for r in runs])) if runs else []
+    out = {}
+    for k in keys:
+        med = [statistics.median(r[k][i] for r in runs) for i in range(3)]
+        f = finger_of(k)
+        out[f] = round(max(out.get(f, 0.0), max(math.dist(r[k], med) for r in runs)), 5)
+    return dict(sorted(out.items()))
 
 
 def ref_group(name: str) -> str:
@@ -354,7 +437,8 @@ def assemble(state: dict, opts: dict) -> tuple[dict, int]:
     code = 1 if (rep.get("refused") or rep.get("error")) else 0 if passed else 2
     rep.update({"pass": passed, "verdict": "green" if passed else "harness" if code == 1 else "failed",
                 "exit_code": code, "warnings": warn, "blend": state.get("blend"),
-                "blend_markers": state.get("blend_markers"), "elapsed_s": state.get("elapsed_s")})
+                "blend_markers": state.get("blend_markers"), "elapsed_s": state.get("elapsed_s"),
+                **({"lock": state["lock"]} if state.get("lock") else {})})
     return rep, code
 
 
@@ -428,6 +512,7 @@ def ai_info(module: str | None) -> dict:
     root = os.environ.get(AI_DIR_ENV) or (bpy.path.abspath(getattr(prefs, "ai_presets_path", "") or "") if prefs else "")
     out["ai_dir_from_env"] = bool(os.environ.get(AI_DIR_ENV))
     out["ai_path_set"] = bool(root)
+    out["root"] = root or None
     if root:
         try:
             with open(os.path.join(root, "info.dat"), encoding="utf-8") as f:
@@ -450,6 +535,7 @@ def probe() -> dict:
     info = ai_info(mod)
     info["operators_missing"] = [o for o in OPERATORS if not registered(o)] if mod else list(OPERATORS)
     info.pop("inference", None)
+    info.pop("root", None)
     return info
 
 
@@ -462,6 +548,7 @@ class Run:
         self.S = {"mesh": a.mesh, "blender": bpy.app.version_string, "steps": [], "warnings": [],
                   "kp_files": [], "body_loc": {}, "finger_tries": [], "finger_loc": {}, "refs_local": {}}
         self.ctx, self.i, self.done, self.module, self.inf, self.prefs = {}, -1, False, None, None, {}
+        self.lock, self.wait0, self.said = None, time.time(), 0.0
         self.steps = [("setup", self.setup), ("select", self.select), ("body", self.body),
                       ("fingers", self.fingers)] + ([("face", self.face)] if a.facial else []) + \
                      [("go", self.go)]
@@ -642,26 +729,18 @@ class Run:
         scn = bpy.context.scene
         if self.a.finger_samples:
             scn.arp_smart_AI_samples = self.a.finger_samples
+        def guess():
+            self.clear_stale()
+            _res, err, dt = self.op("arp.guess_fingers")
+            self.clear_stale()
+            return bpy.data.objects.get("thumb1_loc") is not None and not err, err, dt
+
+        def finger_locs():
+            return {k: v for k, v in self.locs().items() if k.startswith(FINGERS)}
         for n in ([5, 4] if self.a.fingers == 5 else [4]):
             scn.arp_fingers_to_detect = n
-            runs = []
-            for _ in range(max(1, self.a.finger_runs)):     # the guess varies run to run: keep the medoid
-                self.clear_stale()
-                res, err, dt = self.op("arp.guess_fingers")
-                self.clear_stale()
-                ok = bpy.data.objects.get("thumb1_loc") is not None and not err
-                self.S["finger_tries"].append({"count": n, "ok": ok, "error": err, "seconds": dt})
-                if not ok:
-                    break
-                runs.append({k: v for k, v in self.locs().items() if k.startswith(FINGERS)})
-            if runs and any(bpy.data.objects.get(k) is None for k in runs[0]):
-                # a later guess failed and took the markers with it: one more guess puts them back, or none count
-                self.clear_stale()
-                res, err, dt = self.op("arp.guess_fingers")
-                self.clear_stale()
-                ok = bpy.data.objects.get("thumb1_loc") is not None and not err
-                self.S["finger_tries"].append({"count": n, "ok": ok, "error": err, "seconds": dt, "restore": True})
-                runs = runs + [{k: v for k, v in self.locs().items() if k.startswith(FINGERS)}] if ok else []
+            # the guess varies run to run: keep the medoid (a failed later guess that took the markers: restored)
+            runs = finger_runs(guess, finger_locs, self.a.finger_runs, n, self.S["finger_tries"])
             if runs:
                 kept, spread, _ = medoid_run(runs, finger_of)
                 for name in set.intersection(*[set(r) for r in runs]):   # each finger's kept guess back
@@ -670,7 +749,8 @@ class Run:
                         o.matrix_world.translation = runs[kept[finger_of(name)]][name]
                 bpy.context.view_layer.update()
                 self.S["finger_loc"] = {k: v for k, v in self.locs().items() if k.startswith(FINGERS)}
-                self.S["finger_runs"] = {"runs": len(runs), "kept": kept, "spread_m": round(spread, 5)}
+                self.S["finger_runs"] = {"runs": len(runs), "kept": kept, "spread_m": round(spread, 5),
+                                         "finger_spread_m": finger_spread(runs)}
                 return {"ok": True, "count": n, "runs": len(runs), "spread_m": round(spread, 5)}
         scn.arp_fingers_enable = False             # Go!'s invoke would run the finger guess again
         return {"ok": False, "count": 0, "error": "no finger markers (a popup in the add-on)"}
@@ -891,8 +971,34 @@ class Run:
         sys.stderr.flush()
         os._exit(code)         # quit_blender exits 0 whatever the gates say; nothing is saved on the way out
 
+    def take_lock(self) -> bool:
+        """The AI folder's lock (one AI run at a time: the add-on writes its pictures and keypoints into that
+        folder, so two runs overwrite each other's): True once held, or when there is no folder to lock (setup
+        then refuses). The chain's clock starts here; a wait longer than --lock-wait is an error."""
+        mod = addon_module()
+        path = lock_path(ai_info(mod).get("root")) if mod else None
+        f = try_lock(path) if path else None
+        if f is not None or path is None:
+            self.lock = f or None
+            path = path if f else None
+            waited = round(time.time() - self.wait0, 1)
+            self.S["lock"] = {"path": path, "waited_s": waited}
+            self.t0 = time.time()
+            return True
+        if time.time() - self.wait0 > self.a.lock_wait:
+            self.S["error"] = f"another AI run held {path} for over {self.a.lock_wait:.0f} s"
+            self.finish()
+            return False
+        if time.time() - self.said >= 30:
+            self.said = time.time()
+            print(f"arp_smart: waiting for another AI run ({path})", flush=True)
+        self.t0 = time.time()           # the chain's clock (and the watchdog's) waits too
+        return False
+
     def tick(self):
         try:
+            if self.lock is None and "lock" not in self.S:
+                return 0.3 if self.take_lock() else 2.0
             if self.i < 0:
                 if not self.find_ctx():
                     if time.time() - self.t0 > 60:
@@ -1012,6 +1118,7 @@ def _fake_state(fingers=5, facial=True, **over) -> dict:
 def selftest() -> int:
     import contextlib
     import io
+    import tempfile
     checks = []
 
     def check(name, cond, **kw):
@@ -1036,7 +1143,8 @@ def selftest() -> int:
           and eye_args_error(parser().parse_args(["--eye-glb", here])) is not None
           and opts("--eyes", "objects")["eyes"] == "objects")
     check("--no-facial drops the eyes option", opts("--no-facial")["facial"] is False and opts("--no-facial")["eyes"] is None)
-    for bad in (["--fingers", "3"], ["--eyes", "glass"], ["--body-samples", "31"], ["--no-such-flag"]):
+    for bad in (["--fingers", "3"], ["--eyes", "glass"], ["--body-samples", "31"], ["--finger-samples", "1"],
+                ["--finger-samples", "31"], ["--no-such-flag"]):
         with contextlib.redirect_stderr(io.StringIO()):
             try:
                 parser().parse_args(bad)
@@ -1086,7 +1194,53 @@ def selftest() -> int:
                                  finger_runs={"runs": 5, "kept": {"thumb": 1}, "spread_m": 0.004}), opts())
     check("five runs at five fingers are no fallback; fingers.runs reported",
           rr["fingers"]["fell_back"] is False and rr["fingers"]["runs"]["kept"] == {"thumb": 1}
-          and parser().parse_args([]).finger_runs == 5 and parser().parse_args([]).body_runs == 3)
+          and parser().parse_args([]).finger_runs == FINGER_RUNS == 9 and parser().parse_args([]).body_runs == 3)
+    # the finger guesses: a later guess that fails and takes the markers along is followed by one more (restore)
+    def scene(script):
+        """A fake add-on: each guess's outcome in turn (keep: markers stay, gone: a failed guess removed them)."""
+        st = {"locs": {}, "i": 0}
+
+        def guess():
+            what = script[st["i"]]
+            st["i"] += 1
+            if what == "ok":
+                st["locs"] = {"thumb1_loc": [0.5 + 0.001 * st["i"], 0, 0.9], "index1_loc": [0.6, 0, 0.9]}
+                return True, None, 1.0
+            if what == "gone":
+                st["locs"] = {}
+            return False, "popup", 1.0
+        return guess, lambda: dict(st["locs"]), st
+    for script, want_runs, want_tries, label in (
+            (["ok", "ok", "ok"], 3, 3, "three good guesses: three runs, no restore"),
+            (["ok", "keep", "ok"], 1, 2, "a failed guess that left the markers: the good one counts, no restore"),
+            (["ok", "ok", "gone", "ok"], 3, 4, "a failed guess took the markers: one more guess restores them"),
+            (["ok", "gone", "gone"], 0, 3, "the restore fails too: no guess counts"),
+            (["gone"], 0, 1, "the first guess fails: nothing to restore")):
+        g, lc, st = scene(script)
+        tries = []
+        got = finger_runs(g, lc, 3, 5, tries)
+        check(f"finger guesses, {label}", len(got) == want_runs and len(tries) == want_tries
+              and any(t.get("restore") for t in tries) == (script.count("gone") > 0 and script[0] == "ok")
+              and (not got or all("thumb1_loc" in r for r in got)), runs=len(got), tries=tries)
+    sp = finger_spread([{"thumb1_loc": [0, 0, 0], "thumb2_loc": [0, 0, 0]}, {"thumb1_loc": [0, 0, 0.004],
+                        "thumb2_loc": [0, 0, 0]}, {"thumb1_loc": [0, 0, 0.001], "thumb2_loc": [0, 0, 0.002]}])
+    check("finger spread: per finger its markers' largest distance from their median", sp == {"thumb": 0.003}, sp=sp)
+    # the AI folder's lock: one run holds it, a second cannot take it until the first lets go
+    with tempfile.TemporaryDirectory() as td:
+        lp = lock_path(td)
+        first = try_lock(lp)
+        second = try_lock(lp)
+        if first:
+            first.close()
+        third = try_lock(lp)
+        check("lock: the AI folder's lock is held by one run at a time and taken again once let go",
+              lp.endswith(LOCK_NAME) and first is not None and second is None and third is not None
+              and lock_path(os.path.join(td, "missing")) is None and lock_path(None) is None
+              and try_lock(os.path.join(td, "missing", LOCK_NAME)) is False)
+        if third:
+            third.close()
+    check("--lock-wait defaults to LOCK_WAIT and is reported in options",
+          parser().parse_args([]).lock_wait == LOCK_WAIT and options(parser().parse_args([]))["lock_wait_s"] == LOCK_WAIT)
     fg = rep["fingers"]
     check("five fingers: names thumb..pinky, markers 1..4 per side, no fallback",
           fg["count"] == 5 and fg["names"] == list(FINGERS) and "pinky4.R" in fg["markers"] and not fg["fell_back"])

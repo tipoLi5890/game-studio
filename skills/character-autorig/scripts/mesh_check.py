@@ -59,10 +59,10 @@ gate stands beside it:
                    share is reported as skirt.layer: a coat over trousers is two sheets there by design.
 The report gains skirt {hem_h, legs_band, hem_width_over_legs, layer}. With the default body, a hem
 signature (legs apart under a part that crosses the midline from 0.22-0.42 H up, at least 1.15 x
-their span) is reported as skirt_hint: rerun with --body skirt. A narrower part that crosses the
-midline only behind the legs' centre in every cut from its hem up 0.04 H (CAPE_RISE; a pelvis crosses
-in front too) is a cape or cloak bridging the legs from behind: skirt_hint with behind: true. The hint
-is advice, never a gate.
+their span) is reported as skirt_hint: rerun with --body skirt. A part that crosses the midline only
+behind the legs' centre in every cut from its hem up 0.04 H (CAPE_RISE; a pelvis crosses in front too)
+is a cape or cloak bridging the legs from behind: skirt_hint with behind: true, as wide as the legs or
+wider than 1.15 x their span. The hint is advice, never a gate.
 
 --body chibi (a big head, about a third of H or more, on a short body with short limbs; chosen at G0, never
 to rescue a body that failed the default bands). The bands follow the body type, the limits do not change:
@@ -557,7 +557,8 @@ def skirt_hint(prof: dict, crotch_h: float | None, leg_band, min_ratio: float, v
     """A hem signature on the default body: the legs apart under a part that crosses the midline from
     0.22-0.42 H up (a long coat or a skirt), so the crotch read there is a hem. The part is at least
     HINT_WIDTH x the legs' span, or (given the mesh v, f) it crosses the midline only behind the legs
-    over CAPE_RISE x H from the hem: a cape or cloak bridging the legs from behind."""
+    over CAPE_RISE x H from the hem: a cape or cloak bridging the legs from behind (behind: true, on a wide
+    hem too)."""
     if crotch_h is None or not 0.22 <= crotch_h < 0.42:
         return None
     below = legs(prof, (leg_band[0], crotch_h - HEM_CLEAR))
@@ -565,9 +566,13 @@ def skirt_hint(prof: dict, crotch_h: float | None, leg_band, min_ratio: float, v
         return None
     wide = hem_width(prof, crotch_h)
     if wide is not None and wide >= HINT_WIDTH:
-        return {"hem_h": crotch_h, "legs_below": round(below["ratio"], 4), "hem_width_over_legs": round(wide, 4),
-                "why": f"a part crosses the midline from {crotch_h:.3f} H up with the legs apart under it: a hem, not "
-                       "a crotch. A long coat, a skirt or a robe: rerun with --body skirt"}
+        out = {"hem_h": crotch_h, "legs_below": round(below["ratio"], 4), "hem_width_over_legs": round(wide, 4),
+               "why": f"a part crosses the midline from {crotch_h:.3f} H up with the legs apart under it: a hem, not "
+                      "a crotch. A long coat, a skirt or a robe: rerun with --body skirt"}
+        if v is not None and f is not None and cape_behind(v, f, prof, crotch_h):   # a wide cape: behind only
+            out.update(behind=True, why=out["why"].replace("A long coat, a skirt or a robe", "A cape or cloak "
+                                                           "bridging the legs from behind (it crosses only behind them)"))
+        return out
     # as narrow as the legs: a low crotch (a pelvis crosses the midline in front and behind), or a cape
     if v is None or f is None or not cape_behind(v, f, prof, crotch_h):
         return None
@@ -805,13 +810,13 @@ def open_tube(a, b, rx, ry, n=32, rings=12):
 
 
 def body(fused_legs=False, fused_arms=False, t_pose=False, inner=0.0, inner_flip=True, skirt=None, open_skirt=False,
-         cape=None, cape_y=0.14):
+         cape=None, cape_y=0.14, cape_rx=0.17):
     """A 1.7 m body of tubes: A-pose by default, facing -Y. `inner` adds an inner twin shell that
     far inside, facing inward (back to back with the skin) or, with inner_flip False, outward.
     `skirt` (a fraction of 1.7 m): a skirt from the waist down to that hem around both legs, solid
     (a closed tube) or with open_skirt a sheet open at the hem with the legs inside it. `cape` (a
     fraction of 1.7 m): a flat sheet at Y cape_y (+ behind the legs, - in front) from the hips down
-    to that hem, as wide as the legs (under 1.15 x their span)."""
+    to that hem, `cape_rx` its half-width (0.17: as wide as the legs, under 1.15 x their span)."""
     s45 = math.sqrt(0.5)
     parts = [((0, 0, 0.86), (0, 0, 1.42), dict(r=0.15, rx=0.15, ry=0.10)),
              ((0, 0, 1.40), (0, 0, 1.52), dict(r=0.05)),
@@ -836,7 +841,7 @@ def body(fused_legs=False, fused_arms=False, t_pose=False, inner=0.0, inner_flip
         pieces.append(open_tube((0, 0, hem), (0, 0, 1.0), 0.21, 0.14) if open_skirt else
                       tube((0, 0, hem), (0, 0, 1.0), 0.21, rx=0.21, ry=0.14))
     if cape is not None:            # its top inside the skirt zone (under 0.55 H), over the torso's foot
-        pieces.append(tube((0, cape_y, cape * 1.7), (0, cape_y, 0.92), 0.17, rx=0.17, ry=0.012))
+        pieces.append(tube((0, cape_y, cape * 1.7), (0, cape_y, 0.92), cape_rx, rx=cape_rx, ry=0.012))
     if inner:
         for a, b, kw in parts:
             kw2 = {k: max(0.005, v - inner) for k, v in kw.items()}
@@ -975,6 +980,10 @@ def selftest() -> int:
         ok("back-only cape, --body skirt: exit 0, hem near 0.30, legs read under it", code == 0
            and abs(rep["skirt"]["hem_h"] - 0.30) < 0.03 and gate(rep, "skirt_hem")["pass"]
            and gate(rep, "legs_separated")["pass"] and gate(rep, "double_shell")["pass"])
+        write_obj(d / "wide_cape.obj", *body(cape=0.30, cape_rx=0.26))
+        hint = run([str(d / "wide_cape.obj")])[1].get("skirt_hint") or {}
+        ok("a cape wider than 1.15 x the legs, default body: the wide-hem hint says behind: true", hint.get("behind")
+           is True and (hint.get("hem_width_over_legs") or 0) >= HINT_WIDTH and "cape" in hint.get("why", ""))
         code, rep = run([str(d / "apron.obj")])
         ok("front-only apron, default body: legs_separated fails, no skirt_hint", code == 2
            and not gate(rep, "legs_separated")["pass"] and "skirt_hint" not in rep)

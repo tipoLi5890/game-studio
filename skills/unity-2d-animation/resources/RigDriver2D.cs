@@ -318,7 +318,9 @@ namespace UnityDev.Rig2D
             _footOnBoard.Clear(); _footRotOnBoard.Clear(); _sole.Clear(); _legLen.Clear(); _kneeSide.Clear(); _pushLayers.Clear(); _footRest.Clear(); _hipRest.Clear();
             if (!_board) return;
             _boardPos0 = _board.position; _boardRot0 = _board.rotation;
-            SpriteRenderer boardR = renderers.FirstOrDefault(r => Skinned(r, _board));
+            // the board itself, not prop_<name>_under (the deck under a far sole): the largest on the bone
+            SpriteRenderer boardR = renderers.Where(r => Skinned(r, _board))
+                .OrderByDescending(r => r.bounds.size.x * r.bounds.size.y).FirstOrDefault();
             Bounds bb = boardR ? boardR.bounds : new Bounds(_board.position + Vector3.down * 0.04f * Hw, new Vector3(0.4f * Hw, 0.08f * Hw, 0));
             _boardCorners = Corners(bb).Select(c => (Vector2)_board.InverseTransformPoint(c)).ToArray();
             _boardCorners0 = Corners(bb).Select(c => (Vector2)c).ToArray();
