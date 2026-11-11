@@ -5,7 +5,8 @@ hand.L or hand.R; the commands and flags are part_views.py's.
 
   part_views.py views    PLAN.parts.json --views CLEAN_DIR --part hand_r
   part_views.py generate PLAN.parts.json --part hand_r [--hand-seeds 3] [--paint]
-  hand_views.py --selftest          no network: guide, prior, band gates, mirror, prompt, seeds, mirror route, accessories
+  hand_views.py --selftest          no network: guide, prior, band gates, mirror, prompts, both backends' calls,
+                                    seeds, mirror route, accessories
 
 The plan's hand part comes from blender-character-rig `part_math.py plan --tier fine` (hand_parts.py
 there): its `wrist` (forearm axis, wrist plane, bottom plane, forearm and sleeve radii), its crop boxes and
@@ -16,7 +17,10 @@ views, per hand:
            geometry); the forearm the sleeve hid painted as a shaded skin cylinder (0.8 x r_fore, Lambert
            0.75-1 of the visible forearm's colour) with a flat end at the bottom plane, from there to
            1.5 x r_fore past the wrist plane, only where the keep mask dropped pixels; Lanczos to 1024.
-  redraw   Qwen 2511 + Lightning at denoise 1.0, the guide as both pictures; the prompt asks for black
+  redraw   part_views.py's --backend: qwen (default) Qwen 2511 + Lightning at denoise 1.0, the guide as
+           both pictures; p-h3 (opt-in) the guide as picture 1, alone (--ph3-ref guide, the default) or with
+           the clean view the box was cut from as picture 2 (--ph3-ref view, which can widen the back
+           view past part.redraw_inside), one "Edit <Picture 1>: ..." sentence. The prompt asks for black
            gaps between the fingers (cloth between them is background) and a smooth bare forearm cut flat
            at its end, no sleeve. Only the visible views are redrawn: the hidden view is the mirrored
            redraw of its source (asking the model for a palm keeps the back of the hand and can leave a
@@ -47,7 +51,7 @@ axis, rim); inside both silhouettes, the forearm prior left out, the largest pat
 ACC_DE, and gen/<hand>/mirror_sides.png for a person. The number does not tell a watch from a glove pattern laid a
 few pixels off, so flagged stays null and the route always warns: the mesh carries the other wrist's shape (a watch
 or band on one side only comes across; paint follows this hand's views). --paint then runs mesh-texture-paint's
-paint_loop.py on the passing GLB (--kind object, --prior '': the bake's own texture streaks and tints the
+paint_loop.py on the passing GLB (--backend as given, --kind object, --prior '': the bake's own texture streaks and tints the
 context; --max-off-palette 0.03 for every part, head too) into paint/<hand>/, so the glove keeps the concept's
 colour (the multi-view bake darkens it) and a navy palm is refused (the 0.03 gate reads only the pixels a view
 projects); a first view handed back as grey clay (a silver arm) is refused by paint_loop's clay gate, not by the
@@ -97,6 +101,18 @@ PROMPT = ("Picture 1 is a low-resolution close-up of the {side} hand and bare fo
           "skin-coloured column is the bare forearm: paint it as a smooth straight forearm with the same skin tone, "
           "cut off flat at its end like a mannequin part, no sleeve, no cloth. Soft even lighting, no cast shadows. "
           "Keep the pure black background. Draw only this one hand with its forearm, no other views or copies.")
+# P-H3: the same content as one "Edit <Picture 1>: ..." sentence; {ref} names picture 2 only when it is sent
+PH3_PROMPT = ("Edit <Picture 1>: redraw this low-resolution close-up of the {side} hand and bare forearm of a stylized "
+              "3D game character{hint}, seen from the {label}, as a sharp, high-resolution, finely detailed image of "
+              "the same hand{ref} with the same colours, finger shapes, nails and skin tone, keeping the exact view "
+              "angle, silhouette, finger positions, size and position of <Picture 1> and only adding sharp detail, "
+              "with clear gaps of pure black background between the fingers (any cloth between or around the "
+              "fingers painted pure black), the plain skin-coloured column painted as a smooth straight bare forearm "
+              "of the same skin tone cut off flat at its end like a mannequin part with no sleeve and no cloth, with "
+              "soft even lighting and no cast shadows, drawing only this one hand with its forearm and keeping the "
+              "pure black background.")
+PH3_REF = (" as the character's {side} hand in <Picture 2> (its colours and details only, never its sleeve, "
+           "clothes or proportions)")
 
 
 def _np():
@@ -110,9 +126,14 @@ def pv():
     return part_views
 
 
-def prompt_for(part, view):
+def prompt_for(part, view, backend="qwen", refs=1):
+    """The redraw prompt: qwen PROMPT; p-h3 its one sentence, naming <Picture 2> only when refs > 0."""
     hint = part.get("prompt_hint")
-    return PROMPT.format(side=SIDE[part["region"]], label=LABEL[view], hint=f" wearing {hint}" if hint else "")
+    side = SIDE[part["region"]]
+    fmt = {"side": side, "label": LABEL[view], "hint": f" wearing {hint}" if hint else ""}
+    if backend == "qwen":
+        return PROMPT.format(**fmt)
+    return PH3_PROMPT.format(**fmt, ref=PH3_REF.format(side=side) if refs else "")
 
 
 # ---------------------------------------------------------------------------------------- geometry
@@ -305,14 +326,18 @@ def clip_to_band(redraw, sil1024, px=CLIP_PX, stub=None):
 
 
 # ------------------------------------------------------------------------------------------- views
-def views(a, plan, hands, qp, models, base):
-    """part_views.py views for the hand parts; returns (exit code, gates, work) with work as
-    part_views keeps it ({name: (part, folder, {view: (redraw, mask)}, guides)})."""
+def views(a, plan, hands, qp, models, base, clean=None):
+    """part_views.py views for the hand parts (qp: the backend's paint module, a.backend its name); returns
+    (exit code, gates, work) with work as part_views keeps it ({name: (part, folder, {view: (redraw, mask)},
+    guides)})."""
     np = _np()
     from PIL import Image
     P = pv()
     root = a.plan.parent
-    clean = {v: (P.find_view(a.views, v, "black"), P.find_view(a.views, v, "mask")) for v in VIEWS}
+    backend = getattr(a, "backend", P.DEFAULT_BACKEND)
+    rec = P.backend_record(a, models)
+    if clean is None:
+        clean = {v: (P.find_view(a.views, v, "black"), P.find_view(a.views, v, "mask")) for v in VIEWS}
     seeds = [int(s) for s in a.seeds.split(",")]
     all_gates, work = [], {}
     for part in hands:
@@ -348,16 +373,14 @@ def views(a, plan, hands, qp, models, base):
                                 * 1024.0 / float(part["views"]["box_side_px"]))
         for v in crops:
             g1024, s1024 = guides[v]
+            refs = P.redraw_refs(backend, getattr(a, "ph3_ref", P.PH3_REF_DEFAULT), vd / f"guide_{v}.png", clean[v][0])
+            prompt = prompt_for(part, v, backend, refs=len(refs))
             best = None
             for seed in seeds:
                 out = vd / f"redraw_{v}_s{seed}.png"
                 P.wait_idle(base, a.wait_idle)
                 t0 = time.time()
-                try:
-                    qp.paint(vd / f"guide_{v}.png", vd / f"guide_{v}.png", prompt_for(part, v), out, base, seed,
-                             keep_loaded=True, models=models)
-                except RuntimeError as e:
-                    raise P.JobFailed(str(e))
+                P.redraw(qp, backend, vd / f"guide_{v}.png", refs, prompt, out, base, seed, models)
                 rd = np.asarray(Image.open(out).convert("RGB")).copy()
                 if rd.shape[:2] != (1024, 1024):
                     rd = np.asarray(Image.fromarray(rd).resize((1024, 1024), Image.LANCZOS)).copy()
@@ -378,7 +401,7 @@ def views(a, plan, hands, qp, models, base):
             res[v] = (rd, hand_silhouette(rd))
             all_gates += gates
             if not best[0][0]:
-                P.save_report(vd, P.report(all_gates, part=part["name"], failed_view=v,
+                P.save_report(vd, P.report(all_gates, part=part["name"], failed_view=v, **rec,
                                            note=f"every seed {seeds} failed"))
                 return 2, all_gates, work
         rd = res[src][0][:, ::-1].copy()
@@ -734,7 +757,8 @@ def paint_part(a, plan, part, base):
     cmd = [sys.executable, str(PAINT_LOOP), str(glb), "--concept", str(vd), "--sheet", str(vd / "sheet.png"),
            "--out", str(root / "paint" / name), "--kind", "object" if hand else "character",
            "--subject", f"{SIDE[part['region']]} hand and forearm" if hand else "character's head",
-           "--max-off-palette", str(MAX_OFF_PALETTE), "--coverage-for", "part"]
+           "--max-off-palette", str(MAX_OFF_PALETTE), "--coverage-for", "part",
+           "--backend", getattr(a, "backend", None) or pv().DEFAULT_BACKEND]
     if hand:     # the hand job's own bake streaks the forearm grey and tints the palm olive; shown as context the
         cmd += ["--prior", ""]       # model continues them and redraws steep views: the nearest painted colour
         plane = wrist_plane(root, part)
@@ -1026,6 +1050,17 @@ def selftest() -> int:
         checks["finger gaps stay open"] = n >= 1 and not m[cloth & ~ndi.binary_dilation(~cloth, iterations=3)].any()
         p = prompt_for(part, "left")
         checks["prompt"] = "right hand" in p and "left side" in p and "orange glove" in p and "{" not in p
+        ph, ph0 = prompt_for(part, "left", "p-h3", refs=1), prompt_for(part, "left", "p-h3", refs=0)
+        checks["prompt_p_h3"] = all(x.startswith("Edit <Picture 1>: ") and x.endswith(".") and "{" not in x
+                                    and "right hand" in x and "left side" in x and "orange glove" in x
+                                    and "gaps of pure black" in x and "cut off flat" in x and "no sleeve" in x
+                                    for x in (ph, ph0)) \
+            and "<Picture 2>" in ph and "<Picture 2>" not in ph0 and ph.count(". ") == 0
+        refs = P.redraw_refs("p-h3", "view", Path("guide_left.png"), Path("c_left_black.png"))
+        checks["hand_refs_per_backend"] = refs == [Path("c_left_black.png")] \
+            and P.redraw_refs("qwen", "view", Path("guide_left.png"), Path("c_left_black.png")) == [Path("guide_left.png")] \
+            and P.PH3_REF_DEFAULT == "guide" \
+            and P.redraw_refs("p-h3", P.PH3_REF_DEFAULT, Path("guide_left.png"), Path("c_left_black.png")) == []
         sets = seed_sets(2)
         checks["seed_sets"] = seed_sets(0) == [] and len(sets) == 4 and all(s.split("=")[0].endswith(".seed") for s in sets) \
             and len({s.split("=")[1] for s in sets}) >= 2
@@ -1065,13 +1100,18 @@ def selftest() -> int:
             subprocess.run = lambda cmd, **_k: (seen.append(cmd) or types.SimpleNamespace(
                 returncode=3, stdout="", stderr="no view was painted: every try failed a gate (report.json, views/)"))
             code = paint_part(args, {}, pp, "http://x") if PAINT_LOOP.is_file() else 0
+            pq = json.loads(json.dumps(pp))
+            if PAINT_LOOP.is_file():
+                paint_part(types.SimpleNamespace(plan=args.plan, server=None, wait_idle=0, backend="p-h3"), {}, pq, "http://x")
         finally:
             subprocess.run, P.wait_idle = real_run, real_wait
         checks["paint_part_gate_and_unpainted"] = not PAINT_LOOP.is_file() or (
             code == 0 and seen and seen[0][seen[0].index("--max-off-palette") + 1] == str(MAX_OFF_PALETTE)
             and seen[0][seen[0].index("--coverage-plane") + 1:][:6] == [str(x) for x in wp]
-            and "painted" not in pp["generated"] and pp["generated"]["paint"]["status"] == "unpainted")
-        rep = P.report(gates, part="hand_r")
+            and "painted" not in pp["generated"] and pp["generated"]["paint"]["status"] == "unpainted"
+            and seen[0][seen[0].index("--backend") + 1] == P.DEFAULT_BACKEND
+            and P.DEFAULT_BACKEND == "qwen" and seen[1][seen[1].index("--backend") + 1] == "p-h3")
+        rep = P.report(gates, part="hand_r", **P.backend_record(types.SimpleNamespace(backend="p-h3")))
         P.contract_out("hand_views__views.gate.json", rep)
         checks.update(selftest_accessories())
         checks.update(selftest_mirror_route(Path(td) / "route"))

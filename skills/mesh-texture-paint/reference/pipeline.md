@@ -13,6 +13,7 @@ Pillow.
 | 4 | Paint loop | this skill | `<out>/runner_painted.glb` |
 | 5 | Check the GLB, hand it on | `comfyui-asset-generation`, `game-character-pipeline` | a gated GLB for S4 |
 | 6 | Free the server | `comfyui-asset-generation` | an idle GPU |
+| 7 | S5b, optional: repaint the game mesh's texture | this skill, after `blender-character-rig` `game_mesh.py` | `textures/<name>_BaseColor.png` repainted |
 
 ## 0. Camera convention — fix it before drawing
 
@@ -125,9 +126,24 @@ python3 "$MTP/paint_loop.py" out/backpack_r01/backpack.glb \
   --kind object --subject "courier backpack" --server "$COMFYUI_SERVER_URL"
 ```
 
+**Backend.** Both runs paint with P-H3-Image, the default, which shows unpainted surface flat grey
+(its default context; Qwen's is the prior, `painting.md` §5). Its licence excludes the US, the EU, the
+UK and South Korea (outputs included) and asks a commercial product to show "MiniMax H3" in its UI:
+check the game's sales territory (`ART_DIRECTION.md`, `art-asset-registry`) before the first run, and
+for any of those territories, or worldwide, add `--backend qwen` (Apache-2.0). The run records its
+backend and licence source in `report.json` and `gates.json` (`painting.md` §8); a texture painted
+with the wrong one is repainted, not relabelled.
+
+```bash
+python3 "$MTP/paint_loop.py" out/runner_r01/runner.glb --backend qwen \
+  --concept views/runner --sheet runner_sheet.png --out paint/runner_ww \
+  --kind character --subject "courier runner" --detail head,feet --server "$COMFYUI_SERVER_URL"
+```
+
 `--server` falls back to `COMFYUI_SERVER_URL`, then the client's config. Each view prints one JSON
 line (`gates.md` §6). A character takes its anchors, the next-best cameras and the detail passes (a
-chibi: `--detail head` only, its feet close-ups come back as a whole small figure); a prop's
+chibi: `--detail head` only; Qwen redraws its feet close-ups as a whole small figure, and P-H3 often
+hands a close-up back unchanged); a prop's
 underside often stays on the prior (`projection.md` §6).
 
 Order of what happens per view: the camera (`projection.md` §1, §5) → the guide render (clay for
@@ -151,7 +167,9 @@ python3 "$MTP/paint_loop.py" out/runner_r01/runner.glb --concept views/runner --
   --out paint/runner --kind character --subject "courier runner" --detail head,feet --resume
 ```
 
-Same mesh, same `--out`, same `--res`. Raising `--max-views` on resume paints more cameras; detail
+Same mesh, same `--out`, same `--res`, same `--backend`: a run is painted with one edit model, and
+resuming it with another is a usage error (exit 1). A run written before backends were recorded was
+painted with Qwen: resume it with `--backend qwen`. Raising `--max-views` on resume paints more cameras; detail
 passes already in `report.json` are not repeated, and a trailing run of rejected next-best views
 still counts toward the three that stop the loop once coverage is at its floor (a part: its
 `--target`; rejected anchors do not count).
@@ -178,5 +196,39 @@ first; the painted one then depends on it and carries its licence.
 each call). When the run is over and no paint job follows, wait for an empty `/queue`, then
 `POST /free` with `{"unload_models": true, "free_memory": true}` and read `/system_stats` once
 (`comfyui-asset-generation` → `reference/operations.md`). Free it too before switching to another
-model family (back to Pixal3D, a video job). One GPU job at a time; never run two paint loops
+model family (back to Pixal3D, a video job, between P-H3 and Qwen, or between P-H3 and H3 video,
+which share the FL2VA file but not the text encoder or the LoRA). One GPU job at a time; never run two paint loops
 against one server.
+
+## 7. S5b — repaint the game mesh's texture
+
+`blender-character-rig` → `game_mesh.py` (stage S5 of `game-character-pipeline`) remeshes the
+showcase into `<name>_game.glb` with new UVs and bakes the showcase's colour onto them, into the GLB
+and into `textures/<name>_BaseColor.png`, which `<name>_game.blend` links. The bake carries the
+showcase's paint across, with its seams and blur. To repaint it from the concept art instead, run
+the loop on the game mesh, with its own baked colour as the prior and the same concept views and
+sheet as stage 4, then copy the result over the texture file:
+
+```bash
+G=game/runner     # game_mesh.py's output folder for the courier runner
+python3 "$MTP/paint_loop.py" "$G/runner_game.glb" --prior self \
+  --concept views/runner --sheet runner_sheet.png --out paint/runner_game \
+  --kind character --subject "courier runner" --detail head,feet --server "$COMFYUI_SERVER_URL" \
+  --compare "$G/runner_game.glb" --write-texture "$G/textures/runner_BaseColor.png"
+python3 "$CA/scripts/inspect_glb.py" paint/runner_game/runner_game_painted.glb \
+  --max-triangles 8000 --texture-size 2048 --require base,normal,occlusion
+```
+
+Give `--res` the size of the existing `_BaseColor.png` (`game_mesh.py --tex-px`, 2048 by default; `paint_loop.py`'s
+`--res` is 2048 too), so the texture keeps its size. `--write-texture` copies `basecolor.png` to the path given
+once the run is finished (a run that
+paints nothing writes nothing); `report.json` records it under `texture_written`. Leave it out and
+copy `paint/runner_game/basecolor.png` by hand to the same place. `runner_game_painted.glb` is the
+game GLB with only the base colour replaced; the `.blend` picks the new texture up from the file it
+links. `--max-triangles` is the game mesh's own budget, not the showcase's (or `--budgets ART_DIRECTION.md
+--class …` in its place, as `blender-character-rig` → `reference/game-mesh.md` step 2 checks it). The approval picture
+is this run's `turntable.png`: the bake (`--compare`) in its first row, the repaint in the second. Do
+not run `game_mesh.py` again to redraw its sheet: it rebakes and writes the map back over the
+repaint. Then hand on as S5 would. Same backend rule as stage 4: `--backend qwen` for the
+excluded territories, and the backend of the game mesh's texture is the one in this run's
+`gates.json`, whatever painted the showcase.

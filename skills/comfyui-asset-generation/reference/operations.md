@@ -12,7 +12,8 @@ The queue is empty only when both `queue_running` and `queue_pending` have lengt
 zero. Never unload while either array contains an item.
 
 ```text
-H3 FL2VA A → wait → H3 FL2VA B → wait
+P-H3 edit A → wait → P-H3 edit B → wait → empty queue → unload/free
+→ H3 FL2VA A → wait → H3 FL2VA B → wait
 → empty queue → unload/free
 → H3 REF2VA A → wait
 → empty queue → unload/free
@@ -30,6 +31,12 @@ switch or cleanup from racing the next job.
 - MiniMax Music 3 and Stable Audio 3 are separate families.
 - Common VAE or text-encoder filenames do not make two jobs the same family: the
   diffusion model decides, and the two H3 families stay separate.
+- P-H3-Image is the exception the other way: it loads the H3 FL2VA diffusion file,
+  but with its own LoRA, text encoder and VAE, so it is its own family. Free before
+  switching between it and H3 video, Qwen image edit, Qwen-Image-Layered or 3D. Every
+  P-H3 edit of a run (part redraws, a paint loop's views) shares one load; the paint
+  scripts' `--backend` picks the family (`paint_loop.py`: `p-h3` default; `part_views.py`
+  and the hand redraws: `qwen` default, `p-h3` opt-in).
 - Image-to-3D is the one explicit exception. Pixal3D, Pixal3D multi-view and
   TRELLIS.2 share the image encoder and both VAEs and count as one family: run
   them back to back with `--keep-loaded` and no `/free`; a switch costs one

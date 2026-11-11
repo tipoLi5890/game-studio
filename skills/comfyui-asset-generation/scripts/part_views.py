@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Part views for a character in parts (a parts/1 plan): crop each generated part from the four
-clean views, paint the hidden neck as a shaded cylinder, redraw it sharp with Qwen-Image-Edit-2511,
-gate it, remove the background, then run one Pixal3D multi-view job per part.
+clean views, paint the hidden neck as a shaded cylinder, redraw it sharp with an image-edit model
+(Qwen-Image-Edit-2511 by default, P-H3-Image with --backend p-h3), gate it, remove the background, then
+run one Pixal3D multi-view job per part.
 
   part_views.py views    PLAN.parts.json --views CLEAN_DIR [--server URL] [--seeds 42,43,44] [--part head]
+                         [--backend qwen|p-h3] [--ph3-ref guide|view]
                          [--accept left:43 --accepted-by NAME [--accept-note WHY]]
-  part_views.py generate PLAN.parts.json [--server URL] [--part head]
-  part_views.py --selftest          no network: plan rules, guide, gates, the Qwen graph
+  part_views.py generate PLAN.parts.json [--server URL] [--part head] [--backend qwen|p-h3]
+  part_views.py --selftest          no network: plan rules, guide, gates, both backends' redraw calls
 
 The plan comes from blender-character-rig `part_math.py plan`, which measures the anchor (neck band,
 frame fit, crop boxes, keep masks). This script only reads those and writes its own keys: each part's
@@ -17,11 +19,17 @@ longer matches `anchor.glb_sha256` (a new anchor means `plan` again).
   guide    the box crop of the clean view, kept where the keep mask says (the hood is removed by
            geometry, never by colour); the neck the hood hid is painted as a shaded cylinder from the
            anchor's neck slice; rows below the part's bottom (`clip_row`) are black; Lanczos to 1024.
-  redraw   Qwen 2511 + Lightning at denoise 1.0 with the guide as both pictures (mesh-texture-paint's
-           qwen_paint). Never a full-body reference (it re-proportions the face) and never partial
-           denoise (it returns the blur). The back view has a prompt of its own (no face, no
-           prompt_hint; its own prompt_hint_back, what the back shows: a cap, a ponytail). The redraw is
-           clipped flat at clip_row.
+  redraw   --backend qwen (default; mesh-texture-paint's qwen_paint): Qwen 2511 + Lightning at denoise
+           1.0 with the guide as both pictures; never a full-body reference (it re-proportions the face)
+           and never partial denoise (it returns the blur). --backend p-h3 (ph3_paint), opt-in: picture 1
+           the guide, sent again as an unnamed picture 2 (--ph3-ref guide, the default), or the clean view
+           the box was cut from as picture 2 (--ph3-ref view: the full view re-proportions a head and can
+           widen a hand), one "Edit <Picture 1>: ..." sentence; a head redrawn with p-h3 often misses
+           part.redraw_iou (a warning; route heads to --backend qwen). Either way the back view has a prompt of its own (no face, no prompt_hint; its own
+           prompt_hint_back, what the back shows: a cap, a ponytail), and the redraw is clipped flat at
+           clip_row. The gate report and the plan's views.redraw record the backend and its licence
+           source (p-h3-image-local or qwen-image-edit-2511); --accept refuses a redraw another backend made,
+           and --models refuses the other backend's model files.
   gates    part.redraw_iou >= 0.90 against the guide's own silhouette; part.redraw_colour <= 0.06 of
            32x32 cells moved more than dE 20 from the guide (a face on the back of the head);
            part.neck_reach >= 0.85 of the neck span on the last row; part.neck_width in [0.8, 1.25]
@@ -35,7 +43,8 @@ longer matches `anchor.glb_sha256` (a new anchor means `plan` again).
            part_views.gate.json (gate/1) and the sampled hair and skin colours.
 
 `generate`: templates/pixal3d_multiview_to_model_api.json per part at the plan's preset, then
-inspect_glb.py. A part that carries hair (region head, or the source of a hair split) never takes
+inspect_glb.py (--paint hands --backend on to paint_loop.py; views redrawn with p-h3 refuse a
+--backend qwen paint before any job: the mesh is made from P-H3 outputs, so its texture keeps that licence). A part that carries hair (region head, or the source of a hair split) never takes
 Large: its spikes shrink.
 
 Exit codes: 0 done or selftest passed; 1 usage error or refused plan; 2 a gate failed (after the
@@ -45,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import math
 import os
@@ -62,7 +72,12 @@ CLIENT = HERE / "comfy_asset_client.py"
 INSPECT = HERE / "inspect_glb.py"
 BG_TEMPLATE = SKILL / "templates" / "four_view_background_removal_api.json"
 MV_TEMPLATE = SKILL / "templates" / "pixal3d_multiview_to_model_api.json"
-QWEN_DIR = SKILL.parent / "mesh-texture-paint" / "scripts"     # qwen_paint.py, one Qwen graph for both skills
+PAINT_DIR = SKILL.parent / "mesh-texture-paint" / "scripts"    # ph3_paint.py / qwen_paint.py: one graph each for both skills
+# backend -> (mesh-texture-paint module, licence source the art-asset-registry ledger names)
+BACKENDS = {"p-h3": ("ph3_paint", "p-h3-image-local"), "qwen": ("qwen_paint", "qwen-image-edit-2511")}
+DEFAULT_BACKEND = "qwen"          # P-H3 (opt-in) re-proportions a head and can widen a hand's back view
+PH3_REFS = ("guide", "view")      # P-H3 picture 2: the guide alone (the default), or the clean view the box was cut from
+PH3_REF_DEFAULT = "guide"
 
 VIEWS = ("front", "left", "back", "right")
 BG_NODES = {"front": 10, "left": 20, "back": 30, "right": 40}       # LoadImage; +4 rgba, +6 mask, +8 black
@@ -126,6 +141,48 @@ def prompt_for(region: str, view: str, hint, back_hint=None, hanging=False) -> s
     tpl = PROMPT.get(region)
     return None if tpl is None else tpl.format(label=LABEL[view], hint=f", with {hint}" if hint else "") + \
         (HANG if hanging else "")
+
+
+# P-H3: one "Edit <Picture 1>: ..." sentence (a long "Picture 1 is ..." prompt with a reference drifts);
+# the same content as PROMPT. {ref} names picture 2 only when one is sent beside the guide.
+PH3_NECK = ("painting the shaded column under the head as a straight bare neck of the same skin, as wide as the "
+            "column, reaching the bottom edge and cut flat there, with no hood and no clothes")
+PH3_PROMPT = {
+    "head": ("Edit <Picture 1>: redraw this blurry, low-resolution close-up of the head and hair of a stylized 3D game "
+             "character{hint}, seen from the {label}, as a sharp, high-resolution, finely detailed image of the same "
+             "face, eyes, eyebrows, ears, skin tone and hair{ref}, keeping the exact view angle, silhouette, size and "
+             "position of <Picture 1> and only adding sharp detail, " + PH3_NECK + "{hang}, in the same four-view "
+             "turnaround style with soft even lighting and no cast shadows, drawing only this one head with its neck "
+             "and keeping the pure black background."),
+    "head/back": ("Edit <Picture 1>: redraw this blurry, low-resolution view of the back of the head of a stylized 3D "
+                  "game character{hint}, seen from directly behind, as a sharp, high-resolution, finely detailed image "
+                  "of the same back of the hair, backs of the ears and skin tone{ref}; the face is on the other side "
+                  "of the head and is not visible, so draw no face, no eyes, no nose and no mouth, keeping the exact "
+                  "silhouette, size and position of <Picture 1> and only adding sharp detail, " + PH3_NECK +
+                  "{hang}, with soft even lighting and no cast shadows, drawing only this one head and keeping the "
+                  "pure black background."),
+}
+PH3_REF = {"head": " of the character in <Picture 2> (its colours and details only, never its hood, clothes or "
+                   "proportions)",
+           "head/back": " of the character's back in <Picture 2> (its colours and details only, never its hood, "
+                        "clothes or proportions)"}
+PH3_HANG = (", keeping the hair that hangs down from the head (a ponytail, long locks) exactly as in <Picture 1> "
+            "down to the bottom edge, the bare neck only where no hair covers it")
+
+
+def redraw_prompt(backend: str, region: str, view: str, hint, back_hint=None, hanging=False,
+                  refs: int = 1) -> str | None:
+    """The redraw prompt for a backend: qwen the PROMPT text (prompt_for), p-h3 its one sentence; refs is the
+    number of pictures sent after the guide (a P-H3 prompt names <Picture 2> only when there is one)."""
+    if backend == "qwen":
+        return prompt_for(region, view, hint, back_hint, hanging)
+    key = f"{region}/back" if view == "back" and f"{region}/back" in PH3_PROMPT else region
+    tpl = PH3_PROMPT.get(key)
+    if tpl is None:
+        return None
+    h = back_hint if key.endswith("/back") else hint
+    return tpl.format(label=LABEL.get(view, view), hint=f", with {h}" if h else "",
+                      ref=PH3_REF[key] if refs else "", hang=PH3_HANG if hanging else "")
 
 
 class Refused(Exception):
@@ -532,12 +589,103 @@ def unique_copy(src: Path, dst_dir: Path, stem: str) -> Path:
 
 
 # ---------------------------------------------------------------------------------------- views
+def painter(backend: str, paint_dir: Path | None = None):
+    """The mesh-texture-paint module that redraws for this backend (ph3_paint or qwen_paint); Refused when
+    the backend is unknown or its module is not installed beside this skill."""
+    if backend not in BACKENDS:
+        raise Refused(f"--backend {backend!r}: one of {tuple(BACKENDS)}")
+    mod, _ = BACKENDS[backend]
+    d = PAINT_DIR if paint_dir is None else Path(paint_dir)
+    if not (d / f"{mod}.py").is_file():
+        other = next(b for b in BACKENDS if b != backend)
+        raise Refused(f"--backend {backend}: mesh-texture-paint's {mod}.py is not installed beside this skill "
+                      f"({d}); it does the redraw. Install mesh-texture-paint beside this skill, or pick "
+                      f"--backend {other}")
+    if str(d) not in sys.path:
+        sys.path.insert(0, str(d))
+    return importlib.import_module(mod)
+
+
 def qwen():
-    if not (QWEN_DIR / "qwen_paint.py").is_file():
-        raise Refused("mesh-texture-paint is not installed beside this skill (its qwen_paint.py does the redraw)")
-    sys.path.insert(0, str(QWEN_DIR))
-    import qwen_paint
-    return qwen_paint
+    return painter("qwen")
+
+
+def redraw_refs(backend: str, ph3_ref: str, guide: Path, view_png: Path) -> list:
+    """The pictures after picture 1 (the guide): qwen the guide again (exactly two pictures); p-h3 the clean
+    view the box was cut from (--ph3-ref view) or none (--ph3-ref guide: redraw() sends the guide again,
+    unnamed in the prompt, as ph3_paint takes at least one reference)."""
+    if backend == "qwen":
+        return [guide]
+    return [view_png] if ph3_ref == "view" else []
+
+
+def redraw(qp, backend: str, guide: Path, refs: list, prompt: str, out: Path, base, seed: int, models) -> None:
+    """One redraw job. qwen: paint(guide, guide, ...) as always; p-h3: paint(guide, refs, ...) with the
+    guide as picture 1 (sent as its own reference when refs is empty: ph3_paint takes at least one).
+    A job failure raises JobFailed."""
+    try:
+        if backend == "qwen":
+            qp.paint(guide, refs[0] if refs else guide, prompt, out, base, seed, keep_loaded=True, models=models)
+        else:
+            qp.paint(guide, list(refs) or [guide], prompt, out, base, seed, keep_loaded=True, models=models)
+    except RuntimeError as e:
+        raise JobFailed(str(e))
+
+
+def backend_record(a, models=None) -> dict:
+    """What the gate report and the plan's views.redraw keep about the redraw: backend, licence source, the
+    P-H3 reference, the model files."""
+    b = getattr(a, "backend", DEFAULT_BACKEND)
+    rec = {"backend": b, "licence_source": BACKENDS[b][1]}
+    if b == "p-h3":
+        rec["reference"] = getattr(a, "ph3_ref", PH3_REF_DEFAULT)
+    if models:
+        rec["models"] = dict(models)
+    return rec
+
+
+def foreign_models(backend: str, models: dict, paint_dir: Path | None = None) -> list:
+    """The model files in models that are the other backend's defaults (a --models file written for the
+    other edit model loads into a graph that cannot use them; every job then fails on the server); [] when
+    the other module is not installed."""
+    other = next(b for b in BACKENDS if b != backend)
+    try:
+        om = painter(other, paint_dir)
+    except Refused:
+        return []
+    return sorted(set(models.values()) & set(om.MODELS.values()))
+
+
+def check_paint_backend(parts: list, backend: str) -> list:
+    """generate --paint: Refused when a part's views were redrawn with p-h3 and the paint uses another backend
+    (its mesh is made from P-H3 outputs, which keep the P-H3 licence; the paint's record would name only the
+    other). Returns warnings for the other mixes (the paint's record names the stricter licence). A part with
+    no views.redraw.backend was redrawn before the backends: qwen."""
+    warn = []
+    for part in parts:
+        made = ((part.get("views") or {}).get("redraw") or {}).get("backend") or "qwen"
+        if made == backend:
+            continue
+        if made == "p-h3":
+            raise Refused(f"part {part['name']}: its views were redrawn with --backend p-h3; paint it with "
+                          f"--backend p-h3 (the mesh is made from P-H3 outputs, which keep that licence), or "
+                          f"redraw its views with --backend {backend} first")
+        warn.append(f"warning: part {part['name']}: its views were redrawn with --backend {made}, the paint "
+                    f"uses --backend {backend} (both licence sources apply; the paint's record names {backend})")
+    return warn
+
+
+def check_accept_backend(vd: Path, backend: str) -> None:
+    """--accept re-gates a redraw already made: refused when the run that made it used another backend (a
+    report without one is from before the backends: qwen)."""
+    gp = vd / "part_views.gate.json"
+    try:
+        made = json.loads(gp.read_text(encoding="utf-8")).get("backend", "qwen") if gp.is_file() else None
+    except (OSError, ValueError):
+        made = None
+    if made is not None and made != backend:
+        raise Refused(f"--accept: the redraws in {vd} were made with --backend {made}; accept them with "
+                      f"--backend {made}, or redraw with --backend {backend} first")
 
 
 def report(gates, **extra):
@@ -596,8 +744,20 @@ def cmd_views(a) -> int:
         raise Refused("--accept needs --accepted-by NAME: the person who looked at the redraw and signs it off")
     if accepts and (len(gen) != 1 or gen[0]["region"] in HAND_REGIONS):
         raise Refused("--accept names views of one head part: add --part NAME (hands have their own retries)")
-    qp = qwen()
-    models = qp.load_models(a.models)
+    qp = painter(a.backend)
+    try:
+        models = qp.load_models(a.models)
+    except (ValueError, OSError) as e:
+        raise Refused(str(e))
+    foreign = foreign_models(a.backend, models)
+    if foreign:
+        other = next(b for b in BACKENDS if b != a.backend)
+        raise Refused(f"--models names {other}'s model files ({', '.join(foreign)}) but the backend is "
+                      f"{a.backend}: pass --backend {other}, or name the {a.backend} files")
+    if a.backend == "p-h3" and any(p["region"] == "head" for p in gen):
+        print("warning: --backend p-h3 on a head: P-H3 often redraws a head off its guide's silhouette "
+              "(part.redraw_iou); --backend qwen is the head route", file=sys.stderr)
+    rec = backend_record(a, models)
     base = server_base(a.server)
     root = a.plan.parent
     work = {}
@@ -605,7 +765,7 @@ def cmd_views(a) -> int:
     hands = [p for p in gen if p["region"] in HAND_REGIONS]
     if hands:                 # hands: their own guide, prompt and band gates, the hidden view mirrored
         import hand_views
-        code, all_gates, work = hand_views.views(a, plan, hands, qp, models, base)
+        code, all_gates, work = hand_views.views(a, plan, hands, qp, models, base, clean)
         if code:
             free(base)
             return code
@@ -638,6 +798,8 @@ def cmd_views(a) -> int:
         if colour is None:
             colour = np.median(crops["front"][fk], axis=0)
         same_guide = {}
+        if accepts:
+            check_accept_backend(vd, a.backend)
         for v in VIEWS:
             g, keep, hang = geo[v]
             guide, sil, prior = build_guide(crops[v], keep, g, colour, hang)
@@ -653,7 +815,9 @@ def cmd_views(a) -> int:
             hang_v = geo[v][2]
             hanging = hang_v is not None and \
                 hang_v[max(0, int(math.ceil(g["chin_row"]))):].sum() >= HANG_SHARE * g["L"] * g["L"]
-            prompt = prompt_for(part["region"], v, hint, part.get("prompt_hint_back"), hanging)
+            refs = redraw_refs(a.backend, a.ph3_ref, vd / f"guide_{v}.png", clean[v][0])
+            prompt = redraw_prompt(a.backend, part["region"], v, hint, part.get("prompt_hint_back"), hanging,
+                                   refs=len(refs))
             best = None
             acc = accepts.get(v)
             if acc is not None:      # the redraw the person looked at, from the same guide: gated again, not redrawn
@@ -665,11 +829,7 @@ def cmd_views(a) -> int:
                 t0 = time.time()
                 if acc is None:
                     wait_idle(base, a.wait_idle)
-                    try:
-                        qp.paint(vd / f"guide_{v}.png", vd / f"guide_{v}.png", prompt, out, base, seed,
-                                 keep_loaded=True, models=models)
-                    except RuntimeError as e:
-                        raise JobFailed(str(e))
+                    redraw(qp, a.backend, vd / f"guide_{v}.png", refs, prompt, out, base, seed, models)
                 dt = round(time.time() - t0, 1)
                 rd = np.asarray(Image.open(out).convert("RGB")).copy()
                 if rd.shape[:2] != (1024, 1024):
@@ -707,14 +867,14 @@ def cmd_views(a) -> int:
             res[v] = (rd, m)
             all_gates += gates
             if not best[0][0]:
-                save_report(vd, report(all_gates, part=part["name"],
+                save_report(vd, report(all_gates, part=part["name"], **rec,
                                        failed_view=v, note=f"every seed {seeds} failed"))
                 free(base)
                 print(f"part {part['name']} view {v}: gates failed for every seed: "
                       + ", ".join(x["name"] for x in gates if not x["pass"]), file=sys.stderr)
                 return 2
         work[part["name"]] = (part, vd, res, guides)
-    free(base)        # model-family switch: Qwen -> BiRefNet
+    free(base)        # model-family switch: the image-edit model (P-H3 or Qwen) -> BiRefNet
     # 2. background removal, one four-view job per part
     for name, (part, vd, res, guides) in work.items():
         up, sets = [], []
@@ -746,14 +906,16 @@ def cmd_views(a) -> int:
         for i, t in enumerate(tiles):
             sheet.paste(t.resize((1024, 1024)), (1024 * i, 0))
         sheet.save(vd / "sheet.png")
+        redraw_rec = {k: v for k, v in rec.items() if k != "models"}
         if part["region"] in HAND_REGIONS:       # hand_views sampled the forearm's colour
-            part["views"].update({"dir": f"views/{name}", "sheet": f"views/{name}/sheet.png"})
+            part["views"].update({"dir": f"views/{name}", "sheet": f"views/{name}/sheet.png", "redraw": redraw_rec})
             continue
         g = guides["front"][2]
         front = np.asarray(tiles[0].resize((1024, 1024)))
         col = colours(front, silhouette(front), g["chin_row"] * 1024 / g["L"])
-        part["views"].update({"dir": f"views/{name}", "sheet": f"views/{name}/sheet.png", "colours": col})
-    rep = report(all_gates, parts=list(work))
+        part["views"].update({"dir": f"views/{name}", "sheet": f"views/{name}/sheet.png", "colours": col,
+                              "redraw": redraw_rec})
+    rep = report(all_gates, parts=list(work), **rec)
     for name, (part, vd, _, _) in work.items():
         save_report(vd, rep)
     save_plan(a.plan, plan)
@@ -771,6 +933,7 @@ def cmd_generate(a) -> int:
         gen = [p for p in gen if p["name"] in a.part.split(",")]
         if not gen:
             raise Refused(f"--part {a.part}: no generated part of that name")
+    paint_warn = check_paint_backend(gen, a.backend) if a.paint else []   # before any job
     base = server_base(a.server)
     root = a.plan.parent
     failed = []
@@ -822,8 +985,10 @@ def cmd_generate(a) -> int:
             failed.append(name)
     save_plan(a.plan, plan)
     free(base)
-    if a.paint and not failed:     # model-family switch done: Pixal3D -> Qwen; mesh-texture-paint per part
+    if a.paint and not failed:     # model-family switch done: Pixal3D -> the paint model; mesh-texture-paint per part
         import hand_views
+        for w in paint_warn:
+            print(w, file=sys.stderr)
         for part in hands + gen:
             hand_views.paint_part(a, plan, part, base)
             save_plan(a.plan, plan)
@@ -906,6 +1071,142 @@ def contract_out(name: str, doc: dict) -> None:
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(doc, handle, indent=1)
     print(f"selftest-output: {path}")
+
+
+def selftest_backends(tmp: Path) -> dict:
+    """--backend: the default, the refusal, the pictures and prompt each backend's paint() is handed, the
+    records, --accept across backends, and the real graphs when mesh-texture-paint is installed beside."""
+    import types
+    checks = {}
+    ap = build_parser()
+    va = ap.parse_args(["views", "p.json", "--views", "."])
+    ga = ap.parse_args(["generate", "p.json"])
+    checks["backend_default_qwen"] = va.backend == ga.backend == DEFAULT_BACKEND == "qwen" and va.ph3_ref == "guide" \
+        and ap.parse_args(["views", "p.json", "--views", ".", "--backend", "p-h3"]).backend == "p-h3" \
+        and backend_record(types.SimpleNamespace(backend="p-h3"))["reference"] == "guide"
+    import contextlib
+    import io
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            ap.parse_args(["views", "p.json", "--views", ".", "--backend", "flux"])
+        checks["backend_unknown_refused"] = False
+    except SystemExit as e:
+        checks["backend_unknown_refused"] = e.code == 1
+    empty = tmp / "no-paint-scripts"
+    empty.mkdir(exist_ok=True)
+    msgs = []
+    for b in BACKENDS:
+        try:
+            painter(b, empty)
+        except Refused as e:
+            msgs.append(str(e))
+    try:
+        painter("flux", empty)
+    except Refused as e:
+        msgs.append(str(e))
+    checks["backend_missing_module_refused"] = len(msgs) == 3 and "ph3_paint.py" in msgs[0] \
+        and "--backend qwen" in msgs[0] and "qwen_paint.py" in msgs[1] and "--backend p-h3" in msgs[1]
+
+    class Recorder:                # a paint module that only records the call it gets
+        def __init__(self):
+            self.calls = []
+
+        def paint(self, guide, ref, prompt, out, server=None, seed=42, keep_loaded=True, models=None):
+            self.calls.append((guide, ref, prompt, seed, keep_loaded, models))
+            if seed < 0:
+                raise RuntimeError("paint job failed (exit 3)")
+    guide, view = tmp / "guide_front.png", tmp / "courier_front_black.png"
+    got = {}
+    for b, ref in (("qwen", "view"), ("p-h3", "view"), ("p-h3", "guide")):
+        r = Recorder()
+        refs = redraw_refs(b, ref, guide, view)
+        pr = redraw_prompt(b, "head", "front", "a young face", refs=len(refs))
+        redraw(r, b, guide, refs, pr, tmp / "out.png", "http://x", 43, {"unet": "u"})
+        got[(b, ref)] = (r.calls[0], pr)
+    (qg, qr, qpr, qs, qk, _), _ = got[("qwen", "view")]
+    checks["qwen_guide_as_both"] = qg == guide and qr == guide and qpr == prompt_for("head", "front", "a young face") \
+        and qs == 43 and qk is True
+    (pg, pref, ppr, *_), _ = got[("p-h3", "view")]
+    checks["ph3_guide_then_view"] = pg == guide and pref == [view] and ppr.startswith("Edit <Picture 1>: ") \
+        and "<Picture 2>" in ppr and "young face" in ppr and ppr.count(". ") == 0 and ppr.endswith(".")
+    (gg, gref, gpr, *_), _ = got[("p-h3", "guide")]
+    checks["ph3_ref_guide_alone"] = gg == guide and gref == [guide] and "<Picture 2>" not in gpr \
+        and redraw_refs("p-h3", "guide", guide, view) == []
+    try:
+        r = Recorder()
+        redraw(r, "p-h3", guide, [view], "p", tmp / "o.png", "http://x", -1, {})
+        checks["redraw_failure_is_job_failed"] = False
+    except JobFailed:
+        checks["redraw_failure_is_job_failed"] = True
+    back = redraw_prompt("p-h3", "head", "back", "a young face", "a peaked cap", refs=1)
+    side = redraw_prompt("p-h3", "head", "left", None, hanging=True, refs=1)
+    checks["ph3_prompts_keep_content"] = "draw no face" in back and "young face" not in back \
+        and "a peaked cap" in back and "<Picture 2>" in back and "ponytail" not in back \
+        and "ponytail" in side and "profile" in side and "bare neck" in side and "cut flat" in side \
+        and "no hood" in side and all("{" not in x and x.startswith("Edit <Picture 1>: ") for x in (back, side)) \
+        and redraw_prompt("p-h3", "accessory", "front", None) is None
+    rec_q = backend_record(types.SimpleNamespace(backend="qwen", ph3_ref="view"), {"unet": "u"})
+    rec_p = backend_record(types.SimpleNamespace(backend="p-h3", ph3_ref="guide"))
+    checks["backend_record"] = rec_q == {"backend": "qwen", "licence_source": "qwen-image-edit-2511",
+                                         "models": {"unet": "u"}} \
+        and rec_p == {"backend": "p-h3", "licence_source": "p-h3-image-local", "reference": "guide"}
+    vd = tmp / "accept"
+    vd.mkdir(exist_ok=True)
+    acc = []
+    for made, now in ((None, "p-h3"), ("p-h3", "p-h3"), ("p-h3", "qwen"), ("legacy", "p-h3"), ("legacy", "qwen")):
+        gp = vd / "part_views.gate.json"
+        if made is None:
+            gp.unlink(missing_ok=True)
+        else:
+            gp.write_text(json.dumps(report([], **({} if made == "legacy" else {"backend": made}))))
+        try:
+            check_accept_backend(vd, now)
+            acc.append(True)
+        except Refused:
+            acc.append(False)
+    checks["accept_refuses_other_backend"] = acc == [True, True, False, False, True]
+    # generate --paint: views redrawn with p-h3 refuse a qwen paint (the ledger would lose the P-H3 territory);
+    # qwen views (or views from before the backends) painted with p-h3 warn, the paint's record the stricter
+    mix = []
+    for made, now in (("p-h3", "qwen"), ("p-h3", "p-h3"), ("qwen", "p-h3"), (None, "p-h3"), (None, "qwen")):
+        part = {"name": "head", "views": {"redraw": {"backend": made}} if made else {}}
+        try:
+            mix.append(len(check_paint_backend([part], now)))
+        except Refused as e:
+            mix.append("refused" if "--backend p-h3" in str(e) else str(e))
+    checks["paint_refuses_ph3_views_qwen_paint"] = mix == ["refused", 0, 1, 1, 0]
+    # --models: the other backend's files are refused (a qwen file under the p-h3 backend and the reverse)
+    if (PAINT_DIR / "qwen_paint.py").is_file() and (PAINT_DIR / "ph3_paint.py").is_file():
+        qm, pm = painter("qwen").MODELS, painter("p-h3").MODELS
+        checks["models_other_backend_refused"] = foreign_models("p-h3", {**pm, **qm}) == sorted(set(qm.values())) \
+            and foreign_models("qwen", {**qm, "unet": pm["unet"]}) == [pm["unet"]] \
+            and foreign_models("p-h3", {**pm, "unet": "my_h3.safetensors"}) == [] and foreign_models("qwen", qm) == []
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code_m = main(["views", str(tmp / "courier.parts.json"), "--views", str(tmp / "clean"),
+                           "--backend", "p-h3", "--models", json.dumps(qm)])
+        checks["models_other_backend_exit_1"] = code_m == 1 and "--models names qwen's model files" in err.getvalue() \
+            and "pass --backend qwen" in err.getvalue()
+    # the real graphs, when mesh-texture-paint is installed beside this skill
+    if (PAINT_DIR / "qwen_paint.py").is_file():
+        qp = painter("qwen")
+        gr = qp.graph("guide.png", "guide.png", "p", seed=1)
+        loads = [n["inputs"]["image"] for n in gr.values() if n["class_type"] == "LoadImage"]
+        ks = next(n for n in gr.values() if n["class_type"] == "KSampler")["inputs"]
+        checks["qwen_self_reference"] = loads == ["guide.png", "guide.png"] and ks["denoise"] == 1.0
+    else:
+        print("SKIP qwen graph: mesh-texture-paint is not installed beside this skill")
+    if (PAINT_DIR / "ph3_paint.py").is_file():
+        hp = painter("p-h3")
+        gr = hp.graph(["guide.png", "view.png"], "Edit <Picture 1>: p", seed=1)
+        loads = [n["inputs"]["image"] for k, n in sorted(gr.items(), key=lambda kv: int(kv[0]))
+                 if n["class_type"] == "LoadImage"]
+        cond = [n for n in gr.values() if n["class_type"] == "PH3ImageConditioning"]
+        checks["ph3_graph_guide_first"] = loads == ["guide.png", "view.png"] and len(cond) == 1 \
+            and set(hp.load_models(None)) >= {"unet", "lora", "clip", "vae"}
+    else:
+        print("SKIP p-h3 graph: mesh-texture-paint's ph3_paint.py is not installed beside this skill")
+    return checks
 
 
 def selftest() -> int:
@@ -1003,8 +1304,10 @@ def selftest() -> int:
         checks["blur_fails_sharpness"] = not next(x for x in gates_b if x["name"].startswith("part.sharpness"))["pass"]
         col = colours(np.asarray(Image.fromarray(ideal)), silhouette(ideal), g["chin_row"] * 1024 / g["L"])
         checks["colours_sampled"] = bool(col) and all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in col.values())
-        rep = report(gates, part="head")
-        checks["report_gate1"] = rep["schema"] == "gate/1" and rep["pass"] is True and "ok" not in rep
+        rec = backend_record(build_parser().parse_args(["views", "plan.json", "--views", "."]))
+        rep = report(gates, part="head", **rec)
+        checks["report_gate1"] = rep["schema"] == "gate/1" and rep["pass"] is True and "ok" not in rep \
+            and rep["backend"] == "qwen" and rep["licence_source"] == "qwen-image-edit-2511"
         # --accept: a near miss may be signed off (the verdict says so), a far miss may not
         thin = [dict(x, **({"value": 0.74, "pass": False} if "neck_width" in x["name"] else {})) for x in gates]
         far = [dict(x, **({"value": 0.6, "pass": False} if "redraw_iou" in x["name"] else {})) for x in thin]
@@ -1018,15 +1321,7 @@ def selftest() -> int:
             checks["accept_bad_view_refused"] = False
         except Refused:
             checks["accept_bad_view_refused"] = True
-        # the Qwen graph: picture 1 = picture 2 = the guide, denoise 1
-        if (QWEN_DIR / "qwen_paint.py").is_file():
-            qp = qwen()
-            gr = qp.graph("guide.png", "guide.png", "p", seed=1)
-            loads = [n["inputs"]["image"] for n in gr.values() if n["class_type"] == "LoadImage"]
-            ks = next(n for n in gr.values() if n["class_type"] == "KSampler")["inputs"]
-            checks["qwen_self_reference"] = loads == ["guide.png", "guide.png"] and ks["denoise"] == 1.0
-        else:
-            print("SKIP qwen graph: mesh-texture-paint is not installed beside this skill")
+        checks.update(selftest_backends(tmp))
         back = prompt_for("head", "back", "a young face")
         checks["back_prompt_no_face"] = "draw no face" in back and "young face" not in back and "{" not in back \
             and "a peaked cap" in prompt_for("head", "back", "a young face", "a peaked cap") \
@@ -1035,7 +1330,7 @@ def selftest() -> int:
         sample = json.loads(json.dumps(plan))
         sample["anchor"]["glb"] = "../../sources/courier_anchor.glb"
         sample["parts"][1]["views"].update({"dir": "views/head", "sheet": "views/head/sheet.png",
-                                            "colours": col})
+                                            "colours": col, "redraw": {k: x for k, x in rec.items() if k != "models"}})
         sample["parts"][1]["generated"] = {"glb": "gen/head/head.glb"}
         contract_out("part_views__courier.parts.json", sample)
         contract_out("part_views__views.gate.json", rep)
@@ -1046,21 +1341,24 @@ def selftest() -> int:
 
 
 # ----------------------------------------------------------------------------------------- main
-def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    if argv in (["--selftest"], ["selftest"]):
-        return selftest()
+def build_parser() -> argparse.ArgumentParser:
     ap = UsageParser(prog="part_views.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--selftest", action="store_true", help="plan rules, guide, gates and the Qwen graph; no network")
+    ap.add_argument("--selftest", action="store_true",
+                    help="plan rules, guide, gates and both backends' redraw calls; no network")
     sub = ap.add_subparsers(dest="cmd", parser_class=UsageParser)
-    v = sub.add_parser("views", help="crops, neck prior, Qwen redraw, gates, background removal")
+    v = sub.add_parser("views", help="crops, neck prior, image-edit redraw, gates, background removal")
     v.add_argument("plan", type=Path)
     v.add_argument("--views", type=Path, required=True, help="the clean four views: *front*black*.png, *front*mask*.png, ...")
     v.add_argument("--seeds", default="42,43,44", help="a failing view retries the next seed")
     v.add_argument("--sharpness-factor", type=float, default=5.0, help="redraw Laplacian variance over the guide's")
     v.add_argument("--prior-lift", type=float, default=0.1,
                    help="the neck prior starts this fraction of head height above the collar top")
-    v.add_argument("--models", help="JSON file or inline JSON: unet/clip/vae/lora file names (qwen_paint)")
+    v.add_argument("--models", help="JSON file or inline JSON: the backend's model file names (its MODELS keys: "
+                                    "p-h3 unet/lora/clip/vae/upsampler, qwen unet/clip/vae/lora)")
+    v.add_argument("--ph3-ref", choices=PH3_REFS, default=PH3_REF_DEFAULT,
+                   help="--backend p-h3: picture 2 is the guide alone, sent again unnamed (guide, the default), "
+                        "or the clean view the box was cut from (view: the full view re-proportions a head and "
+                        "can widen a hand)")
     v.add_argument("--accept", help="VIEW:SEED[,...]: a person signs off a near-miss redraw already made from the same "
                                     "guide (redraw_<view>_s<seed>.png); recorded in the plan as views.accepted")
     v.add_argument("--accepted-by", help="who looked at it (required with --accept)")
@@ -1078,6 +1376,18 @@ def main(argv=None) -> int:
         p.add_argument("--server", default=None, help="ComfyUI URL (else COMFYUI_SERVER_URL, else the client config)")
         p.add_argument("--part", help="only this part (or comma-separated parts: hand_r,hand_l)")
         p.add_argument("--wait-idle", type=float, default=900, help="seconds to wait for an empty queue before each job")
+        p.add_argument("--backend", choices=tuple(BACKENDS), default=DEFAULT_BACKEND,
+                       help="the image-edit model: qwen (Qwen-Image-Edit-2511, Apache-2.0, the default) or p-h3 "
+                            "(P-H3-Image, opt-in, MiniMax H3 Community License: excluded territories and duties in "
+                            "art-asset-registry licences.md); generate --paint hands it to paint_loop.py")
+    return ap
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv in (["--selftest"], ["selftest"]):
+        return selftest()
+    ap = build_parser()
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()

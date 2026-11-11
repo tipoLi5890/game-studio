@@ -83,6 +83,7 @@ jobs:
               'humanoid-motion/scripts/twocam/twocam.py': [],
               'mesh-texture-paint/scripts/mvtex.py': ['numpy', 'PIL', 'scipy'],
               'mesh-texture-paint/scripts/paint_loop.py': ['numpy', 'PIL', 'scipy'],
+              'mesh-texture-paint/scripts/ph3_paint.py': [],
               'mesh-texture-paint/scripts/qwen_paint.py': [],
               'sprite-from-video/scripts/video_canvas.py': ['numpy', 'PIL'],
               'sprite-from-video/scripts/video_frames.py': ['numpy', 'PIL'],

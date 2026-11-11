@@ -2,13 +2,16 @@
 """Repaint the base colour of an image-to-3D mesh view by view, guided by concept art.
 
 Each step renders the mesh from one camera and has the edit model paint that view (picture 1
-the render, picture 2 one reference). The first view is a plain clay render with the
+the render, then the reference: --backend p-h3, the default, P-H3-Image with one or two references;
+--backend qwen, Qwen-Image-Edit-2511 with exactly one). The first view is a plain clay render with the
 turnaround sheet. Every later view is a context render: what is painted so far in colour,
-unpainted surface showing a prior (by default the GLB's own texture, brightness-matched to the
-painted texels), which the model repaints to match the reference. The output is registered to
+unpainted surface shown flat grey (--context flat, the p-h3 default) or showing a prior (--context
+fill, the qwen default: by default the GLB's own texture, brightness-matched to the painted
+texels), which the model repaints to match the reference. The output is registered to
 the render silhouette, gated (silhouette IoU, outline distance, painted share, brightness drift,
 dark-to-light share, background deviation; the largest off-palette region over the newly painted
-pixels, --max-off-blob; the off-palette share when --max-off-palette is set, else only reported; on a
+pixels, --max-off-blob; after the first view, the share of the pixels showing the prior (a detail
+pass: the figure, --max-unchanged-detail) handed back unchanged from the guide, --max-unchanged; the off-palette share when --max-off-palette is set, else only reported; on a
 grey guide, a clay return: colour on under a quarter of the concept's coloured share, all views together or
 the view nearest the camera, whichever is lower) and
 its painted pixels are projected into the UV texture (the off-palette share and blob read those pixels: a
@@ -22,11 +25,12 @@ next-best views in a row with nothing unpainted stop the loop; optional detail p
 Up to --tries seeds per camera: the sheet (composed from the concept views when --sheet is not
 given) first and again after a try that failed other gates, the nearest concept view, fitted onto
 the guide's silhouette (box fit, then an IoU search over x and y scale and shift), after a try that
-failed IoU or the outline; an unzoomed camera within
-45 degrees of the back and 15 of level starts with the back view and falls back to the sheet; a back
-anchor also repaints the texels only oblique cameras painted. --detail head,feet adds zoomed passes;
---detail-tries seeds per pass, alternating between the front concept view and that view cut to the
-pass's region (a --detail-ref is used as given). report.json lists every try with its gate values and the gates it
+failed IoU or the outline (p-h3: the fitted view with the sheet as picture 3); an unzoomed camera
+within 45 degrees of the back and 15 of level starts with the back view and falls back to the sheet
+(p-h3: the back view, then the back view with the sheet); a back anchor also repaints the texels
+only oblique cameras painted. --detail head,feet adds zoomed passes; --detail-tries seeds per pass,
+alternating between the front concept view and that view cut to the pass's region (p-h3: the cut,
+then the cut with the front view as picture 3; a --detail-ref is used as given). report.json lists every try with its gate values and the gates it
 failed, and `unpainted`: the seeable texels left unpainted by cause (never seen by a used or rejected
 camera, seen only by rejected ones, outside the drawn figure, inside the 6 px outline band, on a zero
 edge ramp; report only). --coverage-plane adds `coverage_plane`, the same numbers on one side of a
@@ -39,15 +43,18 @@ clear (mvtex learn_recolour).
 Writes <out>/basecolor.png, <out>/<glb-stem>_painted.glb (the input GLB with only the base
 colour image replaced), <out>/coverage.png, <out>/turntable.png, <out>/report.json,
 <out>/gates.json, <out>/views/ (guides, outputs, aligned) and <out>/state.npz (continue with
---resume).
+--resume); --write-texture PATH also copies basecolor.png to PATH (a game mesh's texture file).
+report.json and gates.json name the backend, its model files and its licence source: P-H3 runs
+under the MiniMax H3 Community License, which excludes the US, the EU, the UK and South Korea
+(outputs included); --backend qwen (Apache-2.0) is the worldwide route.
 
 gates.json is a gate/1 report (schemas/gate-1.json) that `art-asset-registry` ingests: gates
 paint.coverage (coverage_seeable >= --min-coverage, with its margin; the default floor follows
 --coverage-for: character 0.85, prop 0.75, part none, so a part's coverage is only reported),
 paint.seam_delta and paint.views_refused (reported only). A reported-only gate has limit null,
 pass true and "report_only": true. Its `path` is the painted GLB and its `record` names the tool,
-the painted files, the inputs (the GLB, the sheet, the concept views) and the params (the seed of
-every used view, the models). A failed gate shows in gates.json and on one stderr line; the exit
+the painted files, the inputs (the GLB, the sheet, the concept views), the params (the seed of
+every used view, the backend, the models) and the licence (source and territory). A failed gate shows in gates.json and on one stderr line; the exit
 code stays the run's. --min-coverage takes a share in (0, 1]. A run removes an earlier gates.json
 from --out first, so a run that paints nothing (exit 3) leaves none.
 
@@ -75,6 +82,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 import mvtex as M
+import ph3_paint as P
 import qwen_paint as Q
 
 CONCEPT_YAW = {"front": 0, "left": 90, "back": 180, "right": 270}
@@ -105,6 +113,56 @@ P_FILL = ("Picture 1 is a 3D render of a {subject} on a pure green background, s
           "one {subject}, no other views or copies.")
 DETAILS = {"character": "face, hair, outfit, colours, materials and details",
            "object": "colours, materials, markings and details"}
+
+# P-H3 prompts: one sentence, the pictures tagged <Picture N>. A long "Picture 1 is ..." prompt with two
+# references drifts toward the front on a back view; this one does not
+PH3_PROMPT = ("Edit Picture 1: paint {what} of a {subject}, seen from the {label}, as the {subject} in Picture 2"
+              "{extra}, keeping its exact silhouette, pose, size and position and the pure green background.")
+PH3_WHAT = {"first": "this grey clay 3D render", "fill": "this roughly coloured 3D render",
+            "context": "this partly coloured 3D render", "detail": "this close-up 3D render"}
+PH3_EXTRA = {"main": ", using Picture 3 for the colours of its other sides",
+             "detail": ", using Picture 3 for the whole {subject}"}
+
+# the edit backends: the module that paints, its licence source (art-asset-registry reference/licences.md)
+# and the territory that source carries into the ledger
+BACKENDS = {
+    "p-h3": {"model": "P-H3-Image", "licence_source": "p-h3-image-local",
+             "territory": {"excludes": ["US", "EU", "UK", "KR"]}},
+    "qwen": {"model": "Qwen-Image-Edit-2511", "licence_source": "qwen-image-edit-2511", "territory": "worldwide"},
+}
+
+
+def backend_module(backend):
+    """The paint module of a backend (looked up per call, so a test can swap its paint)."""
+    return P if backend == "p-h3" else Q
+
+
+def foreign_models(backend, models):
+    """The model files in models that are the other backend's defaults: a --models file written for the
+    other edit model (a qwen file from before backends, run under the p-h3 default) loads into a graph
+    that cannot use them, and every job then fails on the server."""
+    other = Q if backend == "p-h3" else P
+    return sorted(set(models.values()) & set(other.MODELS.values()))
+
+
+def ph3_prompt(mode, n_refs, subject, label):
+    """The P-H3 prompt for mode first / fill / context / detail with 1 or 2 references (picture 3 named
+    only when there is one), every picture tagged <Picture N>."""
+    extra = PH3_EXTRA["detail" if mode == "detail" else "main"].format(subject=subject) if n_refs > 1 else ""
+    p = PH3_PROMPT.format(what=PH3_WHAT[mode], subject=subject, label=label, extra=extra)
+    for n in (3, 2, 1):
+        p = p.replace(f"Picture {n}", f"<Picture {n}>")
+    return p
+
+
+def paint_view(backend, guide, refs, prompt, out_png, server=None, seed=42, models=None, upsample=False):
+    """One paint call: qwen takes exactly one reference (picture 2), p-h3 one or more (pictures 2, 3)."""
+    models = models or backend_module(backend).MODELS
+    if backend == "qwen":
+        if len(refs) != 1:
+            raise ValueError(f"qwen paints with exactly one reference, got {len(refs)}")
+        return Q.paint(guide, refs[0], prompt, out_png, server, seed=seed, models=models)
+    return P.paint(guide, refs, prompt, out_png, server, seed=seed, models=models, upsample=upsample)
 
 
 # Between the shared:gate_margin markers: a copy of tools/shared-blocks/gate_margin.py;
@@ -380,14 +438,53 @@ def back_camera(yaw, zoomed, pitch=0.0):
 
 
 def next_reference(order, t, tries):
-    """Picture 2 for try t of a main view: the first reference again after a try of it that failed only
-    other gates (a washed-out key, drift, silver: another seed fixes those); the other reference after
-    a try of the first that failed IoU or the outline (a collage, a moved figure), and the first again
-    after that. tries: this camera's earlier tries (report.json tries)."""
+    """The reference for try t of a main view, as its report label (one reference, or several joined by
+    "+", picture 2 first: "nearest+sheet"): the first again after a try of it that failed only other
+    gates (a washed-out key, drift, silver: another seed fixes those); the other after a try of the
+    first that failed IoU or the outline (a collage, a moved figure), and the first again after that.
+    tries: this camera's earlier tries (report.json tries)."""
     if t == 0 or len(order) < 2:
         return order[0]
     last = tries[-1] if tries else None
     return order[1] if last and last["ref"] == order[0] and OUTLINE_GATES & set(last["fails"]) else order[0]
+
+
+def reference_order(backend, ref, back, options):
+    """The reference labels a main view tries, first and fallback (next_reference picks between them).
+    qwen, one picture: --ref first, the other as fallback, a back camera the back view first. p-h3: the
+    sheet, then the fitted nearest view with the sheet as picture 3; a back camera (or --ref nearest) the
+    fitted back view, then it with the sheet. A label whose pictures are not all in options drops out."""
+    if backend == "qwen":
+        order = [ref, "nearest" if ref == "sheet" else "sheet"] if ref in options else ["nearest"]
+        if back:
+            order = ["nearest", "sheet"]
+    else:
+        order = ["nearest" if back or ref == "nearest" else "sheet", "nearest+sheet"]
+    order = [o for o in order if all(k in options for k in o.split("+"))]
+    return list(dict.fromkeys(order)) or ["nearest"]
+
+
+def unchanged_share(out, guide, region, tol=None):
+    """Share of region's pixels whose every channel is within tol of the guide: a try handed back as
+    the guide. Projected, it would write the prior (or the old paint) back as if painted."""
+    if not region.any():
+        return 0.0
+    tol = UNCHANGED_TOL if tol is None else tol
+    d = np.abs(out.astype(np.int16) - guide.astype(np.int16)).max(2)
+    return float((d[region] <= tol).mean())
+
+
+def prior_pixels(mesh, cam, acc, unp):
+    """The pixels of unp that show the prior: unp less the texels a back anchor shows as unpainted
+    although they are painted (its repaint), which show old paint, not prior."""
+    tri, _, bar = M.render_buffers(mesh, cam)
+    m = tri >= 0
+    uv = (mesh.uv[mesh.f[tri[m]]] * bar[m][..., None]).sum(1)
+    res = acc.painted_texmask()
+    pw = M.sample_bilinear(res[..., None], uv[:, 0] * res.shape[1], uv[:, 1] * res.shape[0])[:, 0]
+    out = np.zeros_like(m)
+    out[m] = pw < 0.5
+    return out & unp
 
 
 def coloured_share(img, mask, chroma_min=20):
@@ -455,9 +552,16 @@ OFF_BLOB = 0.03          # --max-off-blob: the largest off-palette region over t
 CLAY_RETURN = 0.25       # a try on a grey guide with colour on under this share of what the concept colours
                          # (clay_reference: the lower of all views' share and the nearest view's own)
 BACK_REPAINT_BEST = 0.5  # a back anchor repaints texels whose best weight is under this (painted only obliquely)
+UNCHANGED_TOL = 10       # unchanged_share: a pixel within this many levels of the guide on every channel
+MAX_UNCHANGED = 0.65     # --max-unchanged: refuse a try (after the first view) with more of its pixels showing
+                         # the prior unchanged
+MAX_UNCHANGED_DETAIL = 0.75   # --max-unchanged-detail: the same over a detail pass's figure; a close-up repaint
+                              # keeps most of the coat and cap colours by design, a handed-back one keeps nearly all
+CONTEXT_DEFAULT = {"p-h3": "flat", "qwen": "fill"}   # --context when not given: P-H3 shown the prior (fill)
+                                                     # often hands the guide back as it was
 # report.json views[].tries[]: every paint try of a camera with its gate values and the gates it failed
 TRY_KEYS = ("seed", "ref", "iou_after", "edge_p90", "scale", "shift", "filled", "drift", "lighten", "bg_dev",
-            "off_palette", "off_blob", "coloured", "fails")
+            "off_palette", "off_blob", "coloured", "unchanged", "fails")
 COVERAGE_FLOOR = {"character": 0.85, "prop": 0.75, "part": None}   # gates.json paint.coverage; None: reported
 
 
@@ -492,12 +596,20 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--kind", choices=list(DETAILS), default="character")
     ap.add_argument("--subject", default=None, help="noun used in prompts (default: the kind)")
+    ap.add_argument("--backend", choices=list(BACKENDS), default="p-h3",
+                    help="the edit model: p-h3 (P-H3-Image, the default; the guide and up to two references; "
+                         "MiniMax H3 Community License, not for the US, EU, UK or KR, outputs included) or qwen "
+                         "(Qwen-Image-Edit-2511, exactly one reference; Apache-2.0, worldwide)")
+    ap.add_argument("--upsample", action="store_true",
+                    help="p-h3 only: run the prompt upsampler before each call (slower; it can redraw a steep "
+                         "view as a front pose)")
     ap.add_argument("--ref", choices=["sheet", "nearest"], default="sheet",
                     help="picture 2: the whole turnaround sheet or the concept view nearest in yaw")
-    ap.add_argument("--context", choices=["fill", "flat", "clay", "magenta"], default="fill",
+    ap.add_argument("--context", choices=["fill", "flat", "clay", "magenta"], default=None,
                     help="how unpainted surface is shown: fill = the --prior texture (default the GLB's own, "
                          "brightness-matched; nearest painted colour without one); flat/clay grey reads as grey "
-                         "material, magenta bleeds into purple")
+                         "material, magenta bleeds into purple. Default: flat for p-h3 (shown the prior, it "
+                         "often hands the guide back unchanged), fill for qwen")
     ap.add_argument("--anchors", default="0:0,45:0,315:0,90:0,270:0,135:0,225:0,180:0",
                     help="yaw:pitch cameras painted first, in order")
     ap.add_argument("--max-views", type=int, default=None,
@@ -526,7 +638,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "view cut to the region as the detail camera frames it (a --detail-ref is used as given)")
     ap.add_argument("--no-match", action="store_true")
     ap.add_argument("--prior", default="self",
-                    help="texture shown on unpainted surface (fill context): 'self' = the GLB's own base colour "
+                    help="texture shown on unpainted surface (fill context) and kept where no view paints: 'self' = the GLB's own base colour "
                          "(an image-to-3D bake: right layout, dull colours), a GLB or image path, or '' for "
                          "the nearest painted colour")
     ap.add_argument("--max-lighten", type=float, default=0.06,
@@ -546,6 +658,13 @@ def build_parser() -> argparse.ArgumentParser:
                     help="reject a view whose largest connected off-palette region covers this share of the "
                          "pixels it paints for the first time (a pink braid on a blue coat); sheen and tints "
                          "scatter into small regions")
+    ap.add_argument("--max-unchanged", type=coverage_floor, default=MAX_UNCHANGED,
+                    help="reject a try, after the first view, that hands back more than this share of the "
+                         f"pixels showing the prior as they were (every channel within {UNCHANGED_TOL} levels of "
+                         "the guide): projected, it would write the prior back as paint. 1 turns it off")
+    ap.add_argument("--max-unchanged-detail", type=coverage_floor, default=MAX_UNCHANGED_DETAIL,
+                    help="the same for a detail pass, over its whole figure: a close-up repaint keeps most of the "
+                         "colours by design, so its limit is higher. 1 turns it off")
     ap.add_argument("--coverage-for", choices=list(COVERAGE_FLOOR), default=None,
                     help="what is painted, for the coverage gate in gates.json: character (floor 0.85), prop "
                          "(0.75) or part (reported only; a hand or a head painted alone). Default: character "
@@ -563,8 +682,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--fill", type=float, default=0.92)
     ap.add_argument("--server", default=os.environ.get("COMFYUI_SERVER_URL"),
                     help="ComfyUI URL (default: the COMFYUI_SERVER_URL environment variable)")
-    ap.add_argument("--models", help="JSON file or inline JSON mapping unet/clip/vae/lora to the server's "
-                                     "model file names (see qwen_paint.py)")
+    ap.add_argument("--models", help="JSON file or inline JSON mapping the backend's model roles to the server's "
+                                     "file names: p-h3 unet/lora/clip/vae/upsampler (ph3_paint.py), qwen "
+                                     "unet/clip/vae/lora (qwen_paint.py)")
+    ap.add_argument("--write-texture", type=Path, default=None,
+                    help="also copy the finished basecolor.png here (a game mesh's textures/<name>_BaseColor.png)")
     ap.add_argument("--compare", type=Path, help="GLB whose texture goes in the turntable's first row")
     ap.add_argument("--resume", action="store_true", help="continue from <out>/state.npz and report.json")
     ap.add_argument("--selftest", action="store_true", help="run the loop offline on a cube; no network")
@@ -576,6 +698,8 @@ def kind_defaults(a):
     a steep zoomed crop of an object comes back as an eye-level drawing (no zoom past 30 degrees)."""
     if a.max_views is None:
         a.max_views = 20 if a.kind == "character" else 16
+    if a.context is None:
+        a.context = CONTEXT_DEFAULT[a.backend]
     if a.zoom_max_pitch is None and a.kind == "object":
         a.zoom_max_pitch = 30.0
     if a.coverage_for is None:
@@ -621,8 +745,9 @@ def gates_doc(rep, a, out, log, models):
                         {"path": str((out / "basecolor.png").resolve()), "role": "derived"},
                         {"path": str((out / "report.json").resolve()), "role": "derived"}],
               "inputs": inputs,
-              "params": {"kind": a.kind, "coverage_for": a.coverage_for, "models": models,
-                         "seeds": [v["seed"] for v in log if v.get("status") == "used" and "seed" in v]}}
+              "params": {"kind": a.kind, "coverage_for": a.coverage_for, "backend": a.backend, "models": models,
+                         "seeds": [v["seed"] for v in log if v.get("status") == "used" and "seed" in v]},
+              "licence": {"source": BACKENDS[a.backend]["licence_source"], "territory": BACKENDS[a.backend]["territory"]}}
     ok = all(g["pass"] is True for g in gates)
     return {"schema": "gate/1", "tool": "paint_loop", "pass": ok, "path": str(painted), "gates": gates,
             "record": dict(record, verdict="green" if ok else "failed")}
@@ -645,10 +770,28 @@ def main(argv=None) -> int:
         ap.error(f"turnaround sheet not found: {a.sheet}")
     if a.resume and (a.out / "state.npz").exists() and not (a.out / "report.json").exists():
         ap.error(f"--resume: {a.out / 'state.npz'} has no report.json beside it")
+    if a.resume and (a.out / "report.json").exists():
+        try:
+            prev = json.loads((a.out / "report.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            prev = {}
+        # a report from before backends were recorded was painted with qwen
+        prev_backend = prev.get("backend", "qwen") if prev.get("views") else None
+        if prev_backend and prev_backend != a.backend:
+            ap.error(f"--resume: {a.out} was painted with --backend {prev_backend}; resume it with that backend "
+                     "(one texture, one edit model and licence) or paint into a new --out")
+    if a.upsample and a.backend != "p-h3":
+        ap.error("--upsample is a p-h3 option (the prompt upsampler); qwen has none")
     try:
-        models = Q.load_models(a.models)
+        models = backend_module(a.backend).load_models(a.models)
     except (ValueError, OSError) as e:
         ap.error(str(e))
+    foreign = foreign_models(a.backend, models)
+    if foreign:
+        other = next(b for b in BACKENDS if b != a.backend)
+        implicit = not any(x == "--backend" or x.startswith("--backend=") for x in argv)
+        ap.error(f"--models names {other}'s model files ({', '.join(foreign)}) but the backend is {a.backend}"
+                 f"{' (the default)' if implicit else ''}: pass --backend {other}, or name the {a.backend} files")
 
     try:
         mesh = M.load_glb(str(a.glb))
@@ -777,6 +920,8 @@ def main(argv=None) -> int:
         img, rmask, unp, base, tri, dep = M.render_context(mesh, cam, tex, acc.painted_texmask(unpaint),
                                                            "clay" if first else a.context)
         share_unp = float(unp.sum() / max(1, rmask.sum()))
+        # the pixels showing the prior, which a try handed back unchanged would project as paint
+        prior_px = unp if unpaint is None else prior_pixels(mesh, cam, acc, unp)
         name = f"v{len(log):02d}_y{int(plan['yaw']) % 360:03d}_p{int(round(plan['pitch'])):+03d}" + ("z" if plan.get("target") else "")
         rec = {"name": name, **{k: plan[k] for k in ("yaw", "pitch", "source")}, "zoom": bool(plan.get("target")),
                "unpainted_share": round(share_unp, 3)}
@@ -799,37 +944,52 @@ def main(argv=None) -> int:
         if not sheet:
             options.pop("sheet")
         # the other reference is the fallback: a whole sheet can make the model paint a collage of
-        # several figures, a single view can make it copy that view's facing
-        order = [a.ref, "nearest" if a.ref == "sheet" else "sheet"] if a.ref in options else ["nearest"]
-        if back_camera(plan["yaw"], zoomed, plan["pitch"]):   # with the sheet the model paints the front onto a back render
-            order = ["nearest", "sheet"]
-        order = [o for o in order if o in options]
+        # several figures, a single view can make it copy that view's facing; with the sheet the model
+        # paints the front onto a back render, so a back camera starts with the back view
+        order = reference_order(a.backend, a.ref, back_camera(plan["yaw"], zoomed, plan["pitch"]), options)
         fmt = {"subject": subject, "label": view_label(plan["yaw"], plan["pitch"], zoomed),
                "details": DETAILS[a.kind], "grey": {"clay": "plain grey clay", "flat": "flat grey", "magenta": "magenta", "fill": ""}[a.context]}
         rec["prompt_mode"] = "detail" if detail else "first" if first else "context"
         best = None
         fitted = None
         for t in range(a.detail_tries if detail else a.tries):
-            if detail:
+            if detail and a.backend == "qwen":
                 cut = detail_cut.get(plan["region"]) if t % 2 == 1 else None
                 ref, refdesc, rname = (cut or detail_full), f"concept art of that {subject}", \
                     (f"front_{plan['region']}" if cut else "front")
+                ref_paths = [ref]
+            elif detail:   # p-h3: the region cut, then the cut with the whole front drawing as picture 3
+                cut = detail_cut.get(plan["region"])
+                if not cut:     # a --detail-ref, used as given
+                    ref_paths, rname = [detail_full], "front"
+                elif t % 2 == 0:
+                    ref_paths, rname = [cut], f"front_{plan['region']}"
+                else:
+                    ref_paths, rname = [cut, detail_full], f"front_{plan['region']}+front"
             else:
                 rname = next_reference(order, t, rec.get("tries"))
-                ref, refdesc = options[rname]
-                if rname == "nearest" and not zoomed:   # framed like the guide (a zoomed crop has no figure box)
-                    fit_info = {}
-                    fitted = fitted or fit_reference(ref, rmask, out / "views" / f"{name}_ref_nearest.png", fit_info)
-                    if fit_info:
-                        rec["ref_fit"] = fit_info
-                    ref = fitted or ref
-            ctx_prompt = P_FILL if a.context == "fill" else P_CONTEXT
-            prompt = (P_DETAIL if detail else P_FIRST if first else ctx_prompt).format(refdesc=refdesc, **fmt)
+                ref_paths = []
+                for key in rname.split("+"):
+                    ref, refdesc = options[key]
+                    if key == "nearest" and not zoomed:   # framed like the guide (a zoomed crop has no figure box)
+                        fit_info = {}
+                        fitted = fitted or fit_reference(ref, rmask, out / "views" / f"{name}_ref_nearest.png", fit_info)
+                        if fit_info:
+                            rec["ref_fit"] = fit_info
+                        ref = fitted or ref
+                    ref_paths.append(ref)
+            mode = "detail" if detail else "first" if first else a.context if a.context == "fill" else "context"
+            if a.backend == "qwen":
+                ctx_prompt = P_FILL if a.context == "fill" else P_CONTEXT
+                prompt = (P_DETAIL if detail else P_FIRST if first else ctx_prompt).format(refdesc=refdesc, **fmt)
+            else:
+                prompt = ph3_prompt(mode, len(ref_paths), subject, fmt["label"])
             seed = a.seed + 1000 * t + len(log)
             raw = out / "views" / f"{name}_s{seed}.png"
             t0 = time.time()
             try:
-                Q.paint(guide, ref, prompt, raw, a.server, seed=seed, models=models)
+                paint_view(a.backend, guide, ref_paths, prompt, raw, a.server, seed=seed, models=models,
+                           upsample=a.upsample)
             except RuntimeError as e:
                 rec.setdefault("errors", []).append(str(e)[-200:])
                 if any(f in str(e) for f in FATAL):
@@ -841,11 +1001,16 @@ def main(argv=None) -> int:
                 pim = pim.resize((cam.width, cam.height), Image.LANCZOS)
             bg_dev = M.background_deviation(np.asarray(pim), rmask)
             warped, wm, al = M.align_painted(np.asarray(pim), rmask)
+            # stay clear of places where the drawn outline disagrees with the render (a strap moved)
+            near_miss = ndimage.binary_dilation(rmask ^ wm, iterations=6)
+            # a try handed back as its guide (read before despill), every view after the first: over the
+            # pixels showing the prior (a detail pass: the figure; a main view showing none: not read)
+            fig = rmask & wm & ~near_miss
+            unchanged = (None if first or not (detail or (prior_px & fig).any())
+                         else unchanged_share(warped, img, fig if detail else prior_px & fig))
             if use_despill:
                 warped = M.despill(warped, rmask)
             changed = np.ones_like(rmask) if (a.context == "fill" and not first) else M.painted_pixels(warped, base)
-            # stay clear of places where the drawn outline disagrees with the render (a strap moved)
-            near_miss = ndimage.binary_dilation(rmask ^ wm, iterations=6)
             pm = rmask & wm & (~unp | changed) & ~near_miss
             drift = 0.0 if first or detail else M.drift_share(warped, img, rmask & wm & ~unp & ~near_miss)
             filled = 1.0 if detail else float((unp & wm & changed).sum() / max(1, unp.sum()))
@@ -859,6 +1024,8 @@ def main(argv=None) -> int:
             blob, _ = M.off_palette_blob(offm, new)
             cand.update({"drift": round(drift, 3), "lighten": round(light, 3), "bg_dev": round(bg_dev, 1),
                          "off_palette": round(offpal, 4), "off_blob": round(blob, 4)})
+            if unchanged is not None:
+                cand["unchanged"] = round(unchanged, 3)
             # a clay return: on a grey guide the model hands back grey (re-shaded, so painted_pixels counts
             # a brightness move as paint) where the concept is mostly coloured
             grey_guide = not detail and (first or a.context in ("flat", "clay"))
@@ -870,7 +1037,9 @@ def main(argv=None) -> int:
                                       ("filled", filled < a.min_share), ("drift", drift > a.max_drift),
                                       ("lighten", light > a.max_lighten), ("bg_dev", bg_dev > a.max_bg_dev),
                                       ("off_palette", offpal > a.max_off_palette),
-                                      ("off_blob", blob > a.max_off_blob), ("clay", clay_ret)) if bad]
+                                      ("off_blob", blob > a.max_off_blob), ("clay", clay_ret),
+                                      ("unchanged", unchanged is not None
+                                       and unchanged > (a.max_unchanged_detail if detail else a.max_unchanged))) if bad]
             cand["fails"] = fails
             cand["ok"] = not fails
             rec.setdefault("tries", []).append({k: cand[k] for k in TRY_KEYS if k in cand})
@@ -894,7 +1063,7 @@ def main(argv=None) -> int:
         if fatal:
             log.append(rec)
             stop = "fatal"
-            (out / "report.json").write_text(json.dumps({"views": log}, indent=1))
+            (out / "report.json").write_text(json.dumps({"backend": a.backend, "views": log}, indent=1))
             break
         dead = dead + 1 if best is None else 0
         if best is None:
@@ -920,7 +1089,7 @@ def main(argv=None) -> int:
         log.append(rec)
         print(json.dumps(rec), flush=True)
         acc.save(out / "state.npz")
-        (out / "report.json").write_text(json.dumps({"views": log}, indent=1))
+        (out / "report.json").write_text(json.dumps({"backend": a.backend, "views": log}, indent=1))
 
     painted_any = any(v.get("status") == "used" for v in log)
     if fatal or not painted_any:
@@ -936,6 +1105,9 @@ def main(argv=None) -> int:
     recolour = acc.learn_recolour(prior) if prior is not None else None
     tex = acc.texture(prior=prior, recolour=recolour)
     Image.fromarray(tex).save(out / "basecolor.png")
+    if a.write_texture:   # the game mesh's texture file (its .blend links it): the same image
+        a.write_texture.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(tex).save(a.write_texture)
     Image.fromarray(acc.painted_mask_image()).save(out / "coverage.png")
     M.write_glb_basecolor(str(a.glb), str(out / f"{a.glb.stem}_painted.glb"), Image.fromarray(tex))
     rows, labels = [tex], [f"painted  coverage {acc.coverage():.3f}"]
@@ -955,6 +1127,9 @@ def main(argv=None) -> int:
            {"pairs": len(recolour["pairs"]),
             "texels": int(M.recolour_hits(prior[acc.seeable & (acc.wsum <= 0)], recolour).sum())},
            "stop": stop, "minutes": round((time.time() - t_start) / 60, 1), "sheet": sheet_src,
+           "backend": a.backend, "edit_model": BACKENDS[a.backend]["model"], "model_files": models,
+           "licence_source": BACKENDS[a.backend]["licence_source"],
+           "texture_written": str(a.write_texture) if a.write_texture else None,
            "settings": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(a).items()}, "views": log}
     if a.coverage_plane:   # a part: the texels on the kept side of the plane (a hand past its wrist)
         side = plane_side(acc.pos, a.coverage_plane)
@@ -992,19 +1167,33 @@ def selftest() -> int:
     """Run the whole loop on a textured cube with a fake painter that colours the guide."""
     import tempfile
     t0 = time.time()
-    real_paint = Q.paint
+    real_paint, real_ph3 = Q.paint, P.paint
     calls = []
 
     tint = [np.array([180.0, 90.0, 40.0])]   # the parcel's orange; a navy painter is off the palette
     schedule = []                             # per-call tints that override tint[0] while they last
 
-    def fake_paint(guide, ref, prompt, out_png, server=None, seed=42, models=None, **_kw):
+    def fake_paint(guide, ref, prompt, out_png, server=None, seed=42, models=None, _backend="qwen", **kw):
         # a model that paints the view in one colour shaded by the guide, background stays key
         g = np.asarray(Image.open(guide).convert("RGB")).astype(np.float64)
         fg = M.key_mask(g.astype(np.uint8))
         o = g.copy()
         col = schedule.pop(0) if schedule else tint[0]
         patch, clay = None, False
+        refs = list(ref) if isinstance(ref, (list, tuple)) else [ref]
+        calls.append({"ref": "+".join(Path(r).name for r in refs), "refs": [Path(r).name for r in refs],
+                      "prompt": prompt, "models": models, "backend": _backend, "upsample": kw.get("upsample", False)})
+        if isinstance(col, str):    # "noop": the guide handed back as it came
+            Path(out_png).parent.mkdir(parents=True, exist_ok=True)
+            Image.open(guide).convert("RGB").save(out_png)
+            return {}
+        if isinstance(col, dict) and "keep" in col:   # {"keep": f}: the figure's top share f handed back,
+            ys_ = np.nonzero(fg)[0]                   # the rest repainted darker (a close-up repaint)
+            sel = fg & (np.arange(g.shape[0])[:, None] > np.quantile(ys_, col["keep"]))
+            o[sel] = g[sel] * 0.6
+            Path(out_png).parent.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(o.astype(np.uint8)).save(out_png)
+            return {}
         if isinstance(col, dict):   # {"tint", "patch": "blob" | "specks"}: navy drawn on part of the figure;
             col, patch, clay = col["tint"], col.get("patch"), col.get("clay", False)   # "clay": left half as given
         col, cut = col if isinstance(col, tuple) else (col, 0)   # (tint, px): the figure drawn px narrower
@@ -1032,12 +1221,15 @@ def selftest() -> int:
         o[:, :cut] = M.KEY
         Path(out_png).parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(o.astype(np.uint8)).save(out_png)
-        calls.append({"ref": Path(ref).name, "prompt": prompt, "models": models})
         return {}
+
+    def fake_ph3(guide, refs, prompt, out_png, server=None, seed=42, models=None, **kw):
+        assert isinstance(refs, list) and 1 <= len(refs) <= 2, refs
+        return fake_paint(guide, refs, prompt, out_png, server, seed, models, _backend="p-h3", **kw)
 
     checks = {}
     try:
-        Q.paint = fake_paint
+        Q.paint, P.paint = fake_paint, fake_ph3
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             mesh = M.cube_mesh()
@@ -1055,7 +1247,7 @@ def selftest() -> int:
             Image.fromarray(np.concatenate([np.asarray(Image.open(concept / f"{k}.png"))
                                             for k in ("front", "left", "back", "right")], 1)).save(sheet)
             out = td / "out"
-            code = main([str(glb), "--concept", str(concept), "--sheet", str(sheet), "--out", str(out),
+            code = main([str(glb), "--backend", "qwen", "--concept", str(concept), "--sheet", str(sheet), "--out", str(out),
                          "--kind", "object", "--subject", "parcel bag", "--anchors", "0:0,90:0",
                          "--max-views", "5", "--size", "256", "--res", "256", "--detail", "head",
                          "--models", '{"unet": "custom_unet.safetensors"}'])
@@ -1118,7 +1310,9 @@ def selftest() -> int:
                                          for c in calls if "close-up" not in c["prompt"]))
             import contextlib
             import io
-            base = [str(glb), "--concept", str(concept), "--sheet", str(sheet), "--kind", "object",
+            # every case from here to the P-H3 block runs --backend qwen, its context fill: the 0.51 path with
+            # the unchanged gate added (--max-unchanged 1 and --max-unchanged-detail 1 turn it off)
+            base = [str(glb), "--backend", "qwen", "--concept", str(concept), "--sheet", str(sheet), "--kind", "object",
                     "--subject", "parcel bag", "--size", "256", "--res", "256"]
             # --resume with a larger budget does not repeat the detail passes
             n0 = len(calls)
@@ -1257,7 +1451,7 @@ def selftest() -> int:
             for tag, back in (("darkback", {"tint": dk, "patch": "band"}), ("darkgrey", {"tint": dk, "clay": "shade"})):
                 schedule[:] = [orange, back]
                 with contextlib.redirect_stderr(io.StringIO()):
-                    code_d = main([str(glb), "--concept", str(dark), "--kind", "object", "--subject", "parcel bag",
+                    code_d = main([str(glb), "--backend", "qwen", "--concept", str(dark), "--kind", "object", "--subject", "parcel bag",
                                    "--size", "256", "--res", "256", "--out", str(td / tag), "--anchors",
                                    "0:0,180:0", "--no-nbv", "--tries", "1", "--context", "flat"])
                 schedule.clear()
@@ -1391,13 +1585,19 @@ def selftest() -> int:
                 checks["bad_glb_exit_1"] = False
             except SystemExit as e:
                 checks["bad_glb_exit_1"] = e.code == 1 and not (td / "junk").exists()
+            try:   # --upsample is P-H3's: with qwen a usage error before any paint job
+                with contextlib.redirect_stderr(io.StringIO()):
+                    main(base + ["--out", str(td / "upq"), "--upsample"])
+                checks["upsample_qwen_exit_1"] = False
+            except SystemExit as e:
+                checks["upsample_qwen_exit_1"] = e.code == 1 and not (td / "upq" / "views").exists()
             # a painter that never returns: the loop stops after 3 failed views (exit 3); a connection error stops at once
             for tag, msg, limit in (("fail_stops", "paint job failed (exit 1): model missing", 9),
                                     ("unreachable_stops", "Cannot reach the configured ComfyUI server: refused", 1)):
                 def broken(*_a, _m=msg, **_k):
-                    calls.append({"ref": "", "prompt": "", "models": None})
+                    calls.append({"ref": "", "refs": [], "prompt": "", "models": None, "backend": "", "upsample": False})
                     raise RuntimeError(_m)
-                Q.paint = broken
+                Q.paint = P.paint = broken
                 n0 = len(calls)
                 (td / tag).mkdir()          # an earlier run's green gates.json must not outlive this one
                 (td / tag / "gates.json").write_text(json.dumps({"schema": "gate/1", "pass": True, "gates": []}))
@@ -1406,7 +1606,161 @@ def selftest() -> int:
                 checks[tag] = (code == 3 and 0 < len(calls) - n0 <= limit
                                and not (td / tag / "parcel_painted.glb").exists()
                                and not (td / tag / "gates.json").exists())
-            Q.paint = fake_paint
+            Q.paint, P.paint = fake_paint, fake_ph3
+            # the qwen runs above: one reference per call, the long "Picture 1 is" prompts, Qwen's files and
+            # licence source in report.json and gates.json
+            qc = [c for c in calls if c["backend"] == "qwen" and c["prompt"]]
+            checks["qwen_path"] = (len(qc) > 20 and all(len(c["refs"]) == 1 for c in qc)
+                                   and all(c["prompt"].startswith("Picture 1 is ") and "<Picture" not in c["prompt"]
+                                           for c in qc)
+                                   and not any(c["backend"] == "p-h3" for c in calls)
+                                   and (rep["backend"], rep["edit_model"], rep["licence_source"])
+                                   == ("qwen", "Qwen-Image-Edit-2511", "qwen-image-edit-2511")
+                                   and rep["model_files"] == {**Q.MODELS, "unet": "custom_unet.safetensors"}
+                                   and gd["record"]["licence"] == {"source": "qwen-image-edit-2511", "territory": "worldwide"}
+                                   and gd["record"]["params"]["backend"] == "qwen")
+            # P-H3, the default backend: short tagged prompts, the sheet first, the fitted nearest view with
+            # the sheet as picture 3 after a failed outline; detail passes the cut, then the cut with the
+            # front; its files, licence source and territory in report.json and gates.json
+            ph3_base = [b for i, b in enumerate(base) if b != "--backend" and base[i - 1] != "--backend"]
+            n0 = len(calls)
+            schedule[:] = [orange, navy, (orange, 60), orange, navy, orange]
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_p3 = main(ph3_base + ["--out", str(td / "p3"), "--anchors", "0:0,90:0", "--no-nbv", "--tries", "3",
+                                           "--context", "fill",
+                                           "--detail", "head", "--detail-tries", "2", "--max-off-palette", "0.03",
+                                           "--write-texture", str(td / "game" / "textures" / "parcel_BaseColor.png")])
+            schedule.clear()
+            r3 = json.loads((td / "p3" / "report.json").read_text())
+            g3 = json.loads((td / "p3" / "gates.json").read_text())
+            v3 = {v["name"]: v for v in r3["views"]}
+            pc = calls[n0:n0 + 6]
+            checks["ph3_references"] = (
+                code_p3 == 0 and all(c["backend"] == "p-h3" for c in calls[n0:])
+                and [c["refs"] for c in pc] == [["sheet.png"], ["sheet.png"], ["sheet.png"],
+                                                ["v01_y090_p+00_ref_nearest.png", "sheet.png"],
+                                                ["detail_ref_head.png"], ["detail_ref_head.png", "front.png"]]
+                and [t["ref"] for t in v3["v01_y090_p+00"]["tries"]] == ["sheet", "sheet", "nearest+sheet"]
+                and v3["v01_y090_p+00"]["status"] == "used" and v3["v01_y090_p+00"]["ref"] == "nearest+sheet"
+                and [t["ref"] for t in v3["v02_y000_p+05z"]["tries"]] == ["front_head", "front_head+front"]
+                and v3["v02_y000_p+05z"]["ref"] == "front_head+front",
+                {"refs": [c["ref"] for c in pc]})
+            checks["ph3_prompts"] = (
+                all(c["prompt"].startswith("Edit <Picture 1>: paint ") and "Picture 1 is" not in c["prompt"]
+                    and c["prompt"].replace("<Picture", "").count("Picture") == 0 for c in pc)
+                and "this grey clay 3D render of a parcel bag, seen from the front, as the parcel bag in <Picture 2>,"
+                in pc[0]["prompt"]
+                and all(("<Picture 3>" in c["prompt"]) == (len(c["refs"]) == 2) for c in pc)
+                and "this roughly coloured 3D render" in pc[1]["prompt"] and "seen from the side" in pc[1]["prompt"]
+                and "<Picture 3> for the colours of its other sides" in pc[3]["prompt"]
+                and "this close-up 3D render" in pc[4]["prompt"] and "<Picture 3> for the whole parcel bag" in pc[5]["prompt"]
+                and not any(c["upsample"] for c in pc))
+            checks["ph3_report"] = (
+                (r3["backend"], r3["edit_model"], r3["licence_source"]) == ("p-h3", "P-H3-Image", "p-h3-image-local")
+                and r3["model_files"] == P.MODELS and r3["settings"]["backend"] == "p-h3"
+                and g3["record"]["licence"] == {"source": "p-h3-image-local",
+                                                "territory": {"excludes": ["US", "EU", "UK", "KR"]}}
+                and g3["record"]["params"]["backend"] == "p-h3" and g3["record"]["params"]["models"] == P.MODELS)
+            try:   # a P-H3 run resumed with qwen is refused: one texture, one edit model and licence
+                with contextlib.redirect_stderr(io.StringIO()):
+                    main(base + ["--out", str(td / "p3"), "--resume"])
+                checks["resume_other_backend_exit_1"] = False
+            except SystemExit as e:
+                checks["resume_other_backend_exit_1"] = e.code == 1
+            wt = td / "game" / "textures" / "parcel_BaseColor.png"
+            checks["write_texture"] = (wt.is_file() and r3["texture_written"] == str(wt)
+                                       and np.array_equal(np.asarray(Image.open(wt)),
+                                                          np.asarray(Image.open(td / "p3" / "basecolor.png")))
+                                       and rep["texture_written"] is None)
+            # a P-H3 back camera: the fitted back view alone, then with the sheet; --upsample reaches the call
+            n0 = len(calls)
+            schedule[:] = [orange, (orange, 60), orange]
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_pb = main(ph3_base + ["--out", str(td / "p3back"), "--anchors", "0:0,180:0", "--no-nbv",
+                                           "--tries", "2", "--upsample"])
+            schedule.clear()
+            rb3 = {v["yaw"]: v for v in json.loads((td / "p3back" / "report.json").read_text())["views"]}
+            checks["ph3_back_camera"] = (
+                code_pb == 0 and [c["refs"] for c in calls[n0 + 1:n0 + 3]]
+                == [["v01_y180_p+00_ref_nearest.png"], ["v01_y180_p+00_ref_nearest.png", "sheet.png"]]
+                and [t["ref"] for t in rb3[180.0]["tries"]] == ["nearest", "nearest+sheet"]
+                and "seen from the back" in calls[n0 + 1]["prompt"] and all(c["upsample"] for c in calls[n0:]))
+            # --context left out: flat for p-h3 (shown the prior it often hands the guide back), fill for qwen
+            sb3 = json.loads((td / "p3back" / "report.json").read_text())["settings"]
+            checks["context_default"] = (
+                sb3["context"] == "flat" and "this partly coloured 3D render" in calls[n0 + 1]["prompt"]
+                and rep["settings"]["context"] == "fill" and r3["settings"]["context"] == "fill"
+                and CONTEXT_DEFAULT == {"p-h3": "flat", "qwen": "fill"})
+            checks["reference_order"] = (
+                reference_order("qwen", "sheet", False, {"sheet": 1, "nearest": 1}) == ["sheet", "nearest"]
+                and reference_order("qwen", "nearest", False, {"sheet": 1, "nearest": 1}) == ["nearest", "sheet"]
+                and reference_order("qwen", "sheet", True, {"sheet": 1, "nearest": 1}) == ["nearest", "sheet"]
+                and reference_order("qwen", "sheet", False, {"nearest": 1}) == ["nearest"]
+                and reference_order("p-h3", "sheet", False, {"sheet": 1, "nearest": 1}) == ["sheet", "nearest+sheet"]
+                and reference_order("p-h3", "sheet", True, {"sheet": 1, "nearest": 1}) == ["nearest", "nearest+sheet"]
+                and reference_order("p-h3", "nearest", False, {"sheet": 1, "nearest": 1}) == ["nearest", "nearest+sheet"]
+                and reference_order("p-h3", "sheet", False, {"nearest": 1}) == ["nearest"]
+                and next_reference(["sheet", "nearest+sheet"], 1, [{"ref": "sheet", "fails": ["edge"]}]) == "nearest+sheet"
+                and next_reference(["sheet", "nearest+sheet"], 2, [{"ref": "nearest+sheet", "fails": ["iou"]}]) == "sheet"
+                and ph3_prompt("fill", 1, "parcel bag", "side").count("<Picture") == 2)
+            # the unchanged gate, every backend: a view after the first handed back as its guide is refused
+            # (the next seed paints it); the first view handed back is the clay gate's, not this one's
+            for bk in ("qwen", "p-h3"):
+                schedule[:] = [orange, "noop", orange]
+                with contextlib.redirect_stderr(io.StringIO()):
+                    code_n = main(ph3_base + ["--backend", bk, "--out", str(td / f"noop_{bk}"), "--anchors", "0:0,90:0",
+                                              "--no-nbv", "--tries", "2"])
+                schedule.clear()
+                vn = json.loads((td / f"noop_{bk}" / "report.json").read_text())["views"]
+                checks[f"unchanged_gate_{bk}"] = (
+                    code_n == 0 and vn[1]["status"] == "used" and "unchanged" in vn[1]["tries"][0]["fails"]
+                    and vn[1]["tries"][0]["unchanged"] > 0.95 and vn[1]["tries"][1]["fails"] == []
+                    and vn[1]["tries"][1]["unchanged"] <= MAX_UNCHANGED and "unchanged" not in vn[0]["tries"][0],
+                    {"tries": [{k: t.get(k) for k in ("unchanged", "fails")} for t in vn[1]["tries"]]})
+            schedule[:] = [orange, "noop"]
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_n = main(ph3_base + ["--out", str(td / "noop_off"), "--anchors", "0:0,90:0", "--no-nbv",
+                                          "--tries", "1", "--max-unchanged", "1", "--max-off-blob", "1",
+                                          "--context", "fill"])
+            schedule.clear()
+            vo = json.loads((td / "noop_off" / "report.json").read_text())["views"]
+            g_ = np.zeros((8, 8, 3), np.uint8)
+            o_ = g_.copy()
+            o_[:4] = 40
+            checks["unchanged_off_and_share"] = (
+                code_n == 0 and vo[1]["status"] == "used" and vo[1]["unchanged"] > 0.95
+                and abs(unchanged_share(o_, g_, np.ones((8, 8), bool)) - 0.5) < 1e-9
+                and unchanged_share(g_ + UNCHANGED_TOL, g_, np.ones((8, 8), bool)) == 1.0
+                and unchanged_share(g_, g_, np.zeros((8, 8), bool)) == 0.0)
+            # a detail pass reads unchanged over its whole figure at --max-unchanged-detail: a close-up that
+            # repaints a third of the figure is kept (over the main limit, under the detail one); one handed
+            # back is refused
+            schedule[:] = [orange, orange, "noop", {"keep": 0.7}]
+            with contextlib.redirect_stderr(io.StringIO()):
+                code_dt = main(ph3_base + ["--out", str(td / "noop_detail"), "--anchors", "0:0,90:0", "--no-nbv",
+                                           "--tries", "1", "--detail", "head", "--detail-tries", "2"])
+            schedule.clear()
+            vd_ = [v for v in json.loads((td / "noop_detail" / "report.json").read_text())["views"]
+                   if v["source"] == "detail"][0]
+            checks["unchanged_detail_limit"] = (
+                code_dt == 0 and vd_["status"] == "used" and len(vd_["tries"]) == 2
+                and "unchanged" in vd_["tries"][0]["fails"] and vd_["tries"][0]["unchanged"] > 0.95
+                and vd_["tries"][1]["fails"] == []
+                and MAX_UNCHANGED < vd_["tries"][1]["unchanged"] <= MAX_UNCHANGED_DETAIL,
+                {"tries": [{k: t.get(k) for k in ("unchanged", "fails")} for t in vd_["tries"]]})
+            # --models naming the other backend's files: a usage error (exit 1), the implicit p-h3 default named
+            for args_, want in ((ph3_base + ["--models", json.dumps(Q.MODELS)], "(the default): pass --backend qwen"),
+                                (base + ["--models", json.dumps({"unet": P.MODELS["unet"]})], "pass --backend p-h3")):
+                err = io.StringIO()
+                try:
+                    with contextlib.redirect_stderr(err):
+                        main(args_ + ["--out", str(td / "foreign")])
+                    checks[f"models_foreign_{want[-4:]}"] = False
+                except SystemExit as e:
+                    checks[f"models_foreign_{want[-4:]}"] = e.code == 1 and want in err.getvalue() \
+                        and not (td / "foreign" / "views").exists()
+            checks["models_foreign_own_custom"] = (foreign_models("p-h3", {**P.MODELS, "unet": "my_h3.safetensors"}) == []
+                                                   and foreign_models("qwen", Q.MODELS) == [])
             # fit_reference: a small figure off in a corner of its drawing lands on the guide's silhouette box
             fig = np.zeros((256, 256, 3), np.uint8)
             fig[30:90, 20:40] = (200, 120, 60)
@@ -1463,7 +1817,10 @@ def selftest() -> int:
                         ["x.glb", "--concept", "c", "--out", "o", "--min-coverage", "0"],
                         ["x.glb", "--concept", "c", "--out", "o", "--min-coverage", "1.5"],
                         ["x.glb", "--concept", "c", "--out", "o", "--min-coverage", "nan"],
-                        ["x.glb", "--concept", "c", "--out", "o", "--detail", "head,hands"]):
+                        ["x.glb", "--concept", "c", "--out", "o", "--detail", "head,hands"],
+                        ["x.glb", "--concept", "c", "--out", "o", "--max-unchanged", "0"],
+                        ["x.glb", "--concept", "c", "--out", "o", "--max-unchanged-detail", "0"],
+                        ["x.glb", "--concept", "c", "--out", "o", "--backend", "flux"]):
                 try:
                     with contextlib.redirect_stderr(io.StringIO()):
                         build_parser().parse_args(bad)
@@ -1472,7 +1829,7 @@ def selftest() -> int:
                     checks["usage_exit_1"] &= e.code == 1
             summary = {k: rep[k] for k in ("coverage_seeable", "views_used")}
     finally:
-        Q.paint = real_paint
+        Q.paint, P.paint = real_paint, real_ph3
     checks = {k: ({"pass": bool(v[0]), **v[1]} if isinstance(v, tuple) else bool(v)) for k, v in checks.items()}
     ok = all(v["pass"] if isinstance(v, dict) else v for v in checks.values())
     print(json.dumps({"checks": checks, **summary, "paint_calls": len(calls),

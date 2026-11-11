@@ -68,7 +68,8 @@ run `check`, and put the line back.
 | `phone-footage` | footage the team shot itself, of performers who agreed to it | `"worldwide"` |
 | `auto-rig-pro` | a rig or weights made with Auto-Rig Pro (a paid add-on by Artell, on the user's own licence; its optional AI files are licensed per device and never redistributed: not in a project, a repository, CI or another machine). The rig is the user's | `"worldwide"` |
 | `hy-motion` | HY-Motion text-to-motion | `{"excludes": ["EU", "UK", "KR"]}` |
-| `qwen-image-edit-2511` | a texture repainted by `mesh-texture-paint` with Qwen-Image-Edit-2511 and its Lightning LoRA on local weights, both Apache-2.0 | `"worldwide"` |
+| `p-h3-image-local` | a texture or a view repainted by `mesh-texture-paint` (`paint_loop.py`, the default backend) or redrawn by `comfyui-asset-generation` `part_views.py` / `hand_views.py` with P-H3-Image on local weights. P-H3-Image is built on MiniMax H3 and is under the MiniMax H3 Community License: its rights stop at the excluded territories, and its outputs may not be used there either. A commercial product must display "MiniMax H3" in its user interface; above USD 20 million yearly revenue it needs MiniMax's prior written authorization; an output may not be used to improve another AI model. Its Qwen3-VL-4B text-encoder parts and Qwen3.5-9B prompt upsampler are Apache-2.0 | `{"excludes": ["US", "EU", "UK", "KR"]}` |
+| `qwen-image-edit-2511` | a texture or a view repainted the same way with `--backend qwen`: Qwen-Image-Edit-2511 and its Lightning LoRA on local weights, both Apache-2.0. The route for a game sold worldwide or in a territory `p-h3-image-local` excludes | `"worldwide"` |
 | `qwen-image-layered` | a scene split into depth layers by `comfyui-asset-generation` `scene_layers.py` with Qwen-Image-Layered on local weights; the model card states Apache 2.0 and names no territory | `"worldwide"` |
 | `birefnet` | a view cut out by BiRefNet (`comfyui-asset-generation`'s four-view background removal and the single-image 3D templates; ComfyUI's core node loads only BiRefNet). The weights are MIT, but their card says they were trained on DIS5K, whose terms allow only non-commercial research or educational use of the dataset, "even after ... processing". Whether that reaches the weights or what they cut out is a legal call for the project, not a territory: record the cut-out with this source so the call can be found and revisited. BEN2 is no way out: its card names DIS5K too | `"worldwide"` |
 | `openai-gpt-image` | an image rendered by gpt-image through `codex-visual` (`codex_generate.py`; the model is read from the file's C2PA manifest). OpenAI's Terms of Use: as between the user and OpenAI, the user owns the Output, and OpenAI assigns its rights in it, if any; the terms name no country where Output may not be used | `"worldwide"` |
@@ -77,6 +78,15 @@ Not shippable, so never a `licence.source` on an approved asset: Qwen Image 2.1 
 research and evaluation only (non-commercial), and nvdiffrast is non-commercial; `mesh-texture-paint`
 uses neither. A repainted texture also carries the licence of the mesh it was painted onto: link it
 `depends-on` the generated GLB.
+
+**A repainted texture's source is the paint run's.** `paint_loop.py` writes the backend it painted
+with as `licence_source` in its `report.json` (`p-h3-image-local` or `qwen-image-edit-2511`), and its
+`gates.json` `record` carries the matching `licence` (source and territory), so `ingest` records it
+unchanged. A view redrawn by `part_views.py` / `hand_views.py` names its `licence_source` in the gate
+report and the plan's `views.redraw`: record the redrawn views with that source and the row's
+`territory` and link the part mesh `depends-on` them, or, when only the mesh is recorded, give the
+mesh that `licence`; never a source typed from memory. Repainting an approved texture with the other
+backend is a new revision with the new `licence`; `check` then reads the new territory.
 
 Before a source here is relied on for a shipped asset, confirm its current licence text still says
 the same; if it changed, record the new `territory` on a new revision and run `check`. A source

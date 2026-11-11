@@ -130,3 +130,21 @@ joint positions and every clip made for the demo.
 views and job, S3b on the head, then re-enter at S3c and S6 (a new rig on the same contract).
 The clips carry over as on the upgrade track (§4, step 5); S9's prop and drift checks, S11 and S12
 run again, and the ledger's `stale` lists what the new rig replaces.
+
+## 6. The sales territory and the edit model
+
+Three steps repaint with an image-edit model: the part and hand view redraws before a part is
+generated (S3, `comfyui-asset-generation` `part_views.py`, which runs `hand_views.py` for the hands), the texture repaint
+(S3b) and the game mesh's repaint (S5b). Each takes `--backend p-h3|qwen`; the repaints default to
+`p-h3`, the redraws to `qwen` (P-H3 opt-in: it redraws a head off its silhouette):
+
+| Backend | Model | Licence source (`art-asset-registry` → `reference/licences.md`) | For |
+|---|---|---|---|
+| `p-h3`, the repaint default | P-H3-Image, built on MiniMax H3, local weights | `p-h3-image-local`: excludes the US, the EU, the UK and Korea, outputs included; a commercial game shows "MiniMax H3" in its UI; above USD 20 million yearly revenue, MiniMax's prior written authorization; no output used to improve another AI model | a game sold only outside those four |
+| `qwen` | Qwen-Image-Edit-2511, local weights, Apache-2.0 | `qwen-image-edit-2511`: worldwide | a game sold worldwide or in any of the four |
+
+Write `Sales territory:` in `ART_DIRECTION.md` before the first redraw, and pick the backend from
+it. Every run writes its `licence_source` into its report; S13 records it, and `check` follows the
+links: a part mesh generated from a P-H3 view, the assembly and the rig made from it all carry the
+exclusion. Moved later into an excluded territory, the redraws and repaints go again with
+`--backend qwen` (`reference/upstream-changes.md`).

@@ -113,6 +113,8 @@ claude plugin install unity-dev@unity-dev
 图生 3D 的形状做得好，颜色却浑浊。这里保留网格、UV 和烘好的法线与 AO 贴图，只在你自己的 ComfyUI 上
 一个机位一个机位地重画 base color。每个视角写进贴图前都要和渲染图比对（轮廓、多人拼贴、颜色漂移、
 背景发白），头部另有近拍，让脸更清楚。
+默认的编辑模型是基于 MiniMax H3 的 P-H3-Image，其许可连同输出一起排除美国、欧盟、英国和韩国；
+在这些地区或全球发售的游戏，用 `--backend qwen` 改由 Qwen-Image-Edit（Apache-2.0）重画。
 
 ### 从一张画稿到一个会动、绑好骨架的角色
 

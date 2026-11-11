@@ -122,6 +122,9 @@ Image-to-3D gets the shape right and the colours muddy. This keeps the mesh, its
 normal and occlusion maps, and repaints only the base colour, one camera at a time, on your own
 ComfyUI. Every view is checked against the render before it touches the texture (outline, collage,
 colour drift, a washed-out background), and a close-up pass on the head sharpens the face.
+The default edit model is P-H3-Image, on MiniMax H3: its licence excludes the US, the EU, the UK and
+Korea, outputs included. For a game sold there or worldwide, `--backend qwen` repaints with
+Qwen-Image-Edit (Apache-2.0).
 
 ### From one drawing to a moving, rigged character
 

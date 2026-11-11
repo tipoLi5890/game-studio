@@ -97,8 +97,25 @@ left, back and right. Per generated part and view:
    chin only the neck span is kept, and the plan's hanging hair (`views.hanging`: a ponytail kept to
    the part's bottom). Rows below `clip_row` (the part's bottom, `part_bottom_y`, about a tenth of the
    head height under the anchor's clean-neck band, or the foot of a covered neck) are black.
-4. **Redraw.** Qwen-Image-Edit-2511 + Lightning through `mesh-texture-paint`'s `qwen_paint.py`, with
-   the guide as **both** pictures, at denoise 1.0 (4 steps, cfg 1). The prompt asks for the same head,
+4. **Redraw.** `--backend` picks the image-edit model (`mesh-texture-paint` holds both graphs):
+   - `qwen` (default): Qwen-Image-Edit-2511 + Lightning through `qwen_paint.py`, with the guide as
+     **both** pictures, at denoise 1.0 (4 steps, cfg 1).
+   - `p-h3` (opt-in): P-H3-Image through `ph3_paint.py`. Picture 1 is the guide, sent again as an
+     unnamed picture 2 (`--ph3-ref guide`, the default); the prompt is one `Edit <Picture 1>: …`
+     sentence (a long "Picture 1 is …" prompt with a reference drifts). `--ph3-ref view` sends the
+     clean view the box was cut from as picture 2, named for its colours and details only; the full
+     view re-proportions a head (bigger hair, a wider neck: `part.redraw_iou`, `part.neck_width`) and
+     can widen a hand's back view (`part.redraw_inside`). A head often misses `part.redraw_iou` on
+     P-H3 with either reference (`views` warns): heads go to `--backend qwen`.
+
+   P-H3 is under the MiniMax H3 Community License (excluded territories, outputs included:
+   `art-asset-registry` `reference/licences.md`); a game sold there redraws with `--backend qwen`. The
+   gate report and the plan's `views.redraw` record `backend`, `licence_source` (`p-h3-image-local` or
+   `qwen-image-edit-2511`) and, for P-H3, `reference`; `--accept` refuses a redraw another backend made,
+   `--models` refuses the other backend's model files, and `generate --paint` hands `--backend` to
+   `paint_loop.py`: views redrawn with P-H3 refuse a `--backend qwen` paint before any job (the part's
+   mesh is made from P-H3 outputs, so the ledger row must carry that licence; paint with `--backend
+   p-h3` or redraw with Qwen first). Both prompts ask for the same head,
    pixel for pixel, the shaded column painted as a straight bare neck cut flat at the bottom edge, no
    hood, and a true 90° profile in the side views. The back view has a prompt of its own: the back of
    the head, no face, and no `prompt_hint`. Asked for "the same face" over a guide of hair above a skin
@@ -175,8 +192,10 @@ python3 scripts/part_views.py generate ArtDirection/parts/courier/courier.parts.
   mesh's). The forearm the sleeve hid is a **shaded cylinder** of 0.8 × the forearm radius with a flat
   end at the part's bottom plane, painted in the visible forearm's colour where the keep mask dropped
   pixels. `prompt_hint` names the glove (`a fingerless orange and black glove with a black wrist strap`).
-- **Redraw.** The prompt asks for pure black gaps between the fingers (cloth between them is
-  background) and a bare forearm cut flat, no sleeve. Only the three views that see the hand are
+- **Redraw.** The part views' `--backend` and `--ph3-ref` (Qwen, the default: the guide as both; P-H3:
+  the guide alone, or with `--ph3-ref view` the clean view the hand's box was cut from as picture 2,
+  which can widen the back view past `part.redraw_inside`). The prompt asks for pure black gaps between the fingers
+  (cloth between them is background) and a bare forearm cut flat, no sleeve. Only the three views that see the hand are
   redrawn; the **hidden view** (the right hand's left view) is the source's redraw flipped, its box
   mirrored. Asked for a palm, the model keeps the back of the hand and can leave a grey ghost hand.
 - **Gates** per view, a failing view retrying the next seed:
@@ -226,9 +245,9 @@ python3 scripts/part_views.py generate ArtDirection/parts/courier/courier.parts.
 
 ## GPU order and cost
 
-One family at a time, the queue empty before every submission (`reference/operations.md`): every Qwen
-redraw of every part with the model kept loaded → `/free` → BiRefNet → every Pixal3D part job →
-`/free` → the paint loop (Qwen) → `/free`. `--wait-idle` waits for an empty queue on a shared server.
+One family at a time, the queue empty before every submission (`reference/operations.md`): every
+redraw of every part with the image-edit model kept loaded (Qwen, or P-H3 with `--backend p-h3`) →
+`/free` → BiRefNet → every Pixal3D part job → `/free` → the paint loop (the same backend) → `/free`. `--wait-idle` waits for an empty queue on a shared server.
 
 A part job fills its sparse grid, so it costs more than the whole body: about 2–3.5× the time and up
 to twice the VRAM (a head job: 3–6 minutes, 12–17 GiB). `three` adds the four redraws (seconds each),
@@ -238,9 +257,12 @@ another on a failed gate) and a paint loop per hand (the longest step, about 10�
 
 ## Avoid
 
-- **Partial denoise**: the Lightning schedule returns the blur at any denoise below 1.
-- **A full-body view (or the turnaround sheet) as picture 2** for the front and back: the face is
-  redrawn slimmer and the head narrower. The crop itself is the reference.
+- **Partial denoise** (Qwen): the Lightning schedule returns the blur at any denoise below 1.
+- **A full-body view (or the turnaround sheet) as picture 2** for the front and back, on either
+  backend: Qwen redraws the face slimmer and the head narrower, P-H3 the hair bigger and the neck
+  wider; the crop itself is the reference (Qwen: the guide as both; P-H3: `--ph3-ref guide`).
+- **Another side's view as P-H3's picture 2** (the front for the back view, the sheet): the front is
+  painted onto the back.
 - **Rectangle neck fills**: they become a box-shaped neck. Paint the shaded cylinder and let the redraw
   draw the neck.
 - **Colour-segmented masks**: closing over colours fills real gaps; the keep mask is geometry.

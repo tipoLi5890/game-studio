@@ -102,6 +102,7 @@ SELFTESTS = [
     ('mesh-texture-paint/scripts/concept_match.py', ['--selftest'], ['numpy', 'pillow', 'scipy']),
     ('mesh-texture-paint/scripts/mvtex.py', ['--selftest'], ['numpy', 'pillow', 'scipy']),
     ('mesh-texture-paint/scripts/paint_loop.py', ['--selftest'], ['numpy', 'pillow', 'scipy']),
+    ('mesh-texture-paint/scripts/ph3_paint.py', ['--selftest'], ['stdlib']),
     ('mesh-texture-paint/scripts/qwen_paint.py', ['--selftest'], ['stdlib']),
     ('sprite-from-video/scripts/video_canvas.py', ['--selftest'], ['numpy', 'pillow']),
     ('sprite-from-video/scripts/video_frames.py', ['--selftest'], ['numpy', 'pillow', 'ffmpeg']),

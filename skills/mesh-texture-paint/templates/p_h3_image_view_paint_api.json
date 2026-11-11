@@ -1,0 +1,20 @@
+{
+  "client_id": "mesh-texture-paint-view-paint",
+  "prompt": {
+    "1": {"class_type":"UNETLoader","inputs":{"unet_name":"minimax_h3_fl2va_pruned_int8_convrot.safetensors","weight_dtype":"default"}},
+    "2": {"class_type":"LoraLoaderModelOnly","inputs":{"model":["1",0],"lora_name":"p-h3-image_lora_bf16.safetensors","strength_model":1.0}},
+    "3": {"class_type":"MiniMaxH3SigmaShift","inputs":{"model":["2",0],"shift_video":1.0,"shift_audio":1.0}},
+    "4": {"class_type":"CLIPLoader","inputs":{"clip_name":"p-h3-image_text_encoder_int8_convrot.safetensors","type":"minimax","device":"default"}},
+    "5": {"class_type":"VAELoader","inputs":{"vae_name":"p-h3-image_vae_int8_convrot.safetensors"}},
+    "40": {"class_type":"LoadImage","inputs":{"image":"REPLACE_WITH_GUIDE_RENDER.png"}},
+    "41": {"class_type":"LoadImage","inputs":{"image":"REPLACE_WITH_REFERENCE.png"}},
+    "9": {"class_type":"PH3ImageConditioning","inputs":{"clip":["4",0],"vae":["5",0],"prompt":"Aspect ratio: 1:1\nRequest: REPLACE_WITH_PROMPT","width":0,"height":0,"images.image_1":["40",0],"images.image_2":["41",0]}},
+    "10": {"class_type":"BasicGuider","inputs":{"model":["3",0],"conditioning":["9",0]}},
+    "11": {"class_type":"KSamplerSelect","inputs":{"sampler_name":"er_sde"}},
+    "12": {"class_type":"RandomNoise","inputs":{"noise_seed":42}},
+    "13": {"class_type":"ManualSigmas","inputs":{"sigmas":"1.0, 0.984753, 0.967905, 0.951688, 0.925372, 0.881923, 0.810083, 0.528718, 0.0"}},
+    "14": {"class_type":"SamplerCustomAdvanced","inputs":{"noise":["12",0],"guider":["10",0],"sampler":["11",0],"sigmas":["13",0],"latent_image":["9",1]}},
+    "15": {"class_type":"VAEDecode","inputs":{"samples":["14",0],"vae":["5",0]}},
+    "16": {"class_type":"SaveImage","inputs":{"images":["15",0],"filename_prefix":"mesh-texture-paint/view"}}
+  }
+}

@@ -29,6 +29,7 @@ infer permission to upload private inputs unless the user authorizes those actio
 | Four views cleaned before upload: BiRefNet removal, RGBA + mask preview + black composite, mask polarity checked per tool, unique upload names | `reference/image-to-3d.md` (Background removal for four views) |
 | A character to be rigged: multi-view only, four A-pose views at one scale, the preset the class's row names | `reference/image-to-3d.md` (A character); `templates/four_view_background_removal_api.json` (the four views' backgrounds out first), `templates/pixal3d_multiview_to_model_api.json` |
 | A character in parts (`three`: body, head, hair; `fine` adds the hands): the parts plan, part views redrawn from the clean views and gated, one job per part on top of the whole-body anchor | `reference/image-to-3d-parts.md`, `scripts/part_views.py`, `scripts/hand_views.py` |
+| P-H3 image edit (the default repaint model, an opt-in part redraw; `--backend qwen` for Qwen-Image-Edit-2511): its files, its family (shares a file with H3 video, still its own), its licence territory | `reference/server-inventory.md` (P-H3-Image), `reference/operations.md`; the graph is `mesh-texture-paint`'s `ph3_paint.py` |
 | A layered 2D character (front or side view) for Unity 2D Animation or Live2D: fills, the geometric cut, rig2d.json, PSB/PSD | `reference/layered-2d.md`; `scripts/layer_split.py`, `scripts/psd_write.py`, `scripts/cubism_psd.py` |
 | A 2D scene split into parallax depth layers (Qwen-Image-Layered), props apart | `reference/layered-2d.md` §3; `scripts/scene_layers.py` |
 | Before tuning: the project graph against the official template, node by node | `scripts/graph_diff.py`; `reference/image-to-3d-tuning.md` (Diff against the official template) |
@@ -93,8 +94,9 @@ with the Codex host — display name, one-line summary, and the
   `blender-character-rig`), its clips from `humanoid-motion` or `blender-retarget`, in the order
   `game-character-pipeline` sets.
 - **Repainting a generated mesh's texture** — the image-to-3D texture is a guess, kept as the
-  prior; the base colour is repainted view by view from the concept art with a Qwen image-edit
-  model on this server: `mesh-texture-paint`. This skill generates the mesh.
+  prior; the base colour is repainted view by view from the concept art with an image-edit model
+  on this server (P-H3-Image by default, Qwen-Image-Edit-2511 with `--backend qwen`):
+  `mesh-texture-paint`. This skill generates the mesh.
 - **What a class of asset may cost** — the generation preset ladder and the `3D budgets` row:
   `unity-3d-models`. This skill generates the presets it compares.
 - **A video turned into a 3D humanoid clip** — a two-camera H3 video solved onto the rig:
@@ -127,4 +129,7 @@ review sheet composer), `mesh-texture-paint` (the texture repainted), `unity-3d-
   authenticated private overlay network.
 - Open weights do not imply unrestricted commercial rights. Check the applicable
   model and output license when commercial use matters; an image-to-3D graph
-  loads several components, so check the licence of each one's weights.
+  loads several components, so check the licence of each one's weights. P-H3-Image (the default
+  texture repaint) is under the MiniMax H3 Community License, which excludes some territories and their
+  outputs: a game sold there redraws and repaints with `--backend qwen` (Apache-2.0); the territory
+  rows are in `art-asset-registry` `reference/licences.md`.

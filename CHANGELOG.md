@@ -2,6 +2,56 @@
 
 Versions are the plugin's, in `.claude-plugin/plugin.json`.
 
+## 0.52.0
+
+A second edit model for texture repaint. P-H3-Image (Pruna AI, on MiniMax H3) is the default
+backend of `mesh-texture-paint`, painting from a flat context; Qwen-Image-Edit-2511 stays as
+`--backend qwen` for a game sold where the MiniMax H3 licence does not reach. The territory
+travels with every repainted texture. A new gate refuses a try handed back unchanged. The game
+mesh's texture can be repainted after the bake (S5b). Part and hand redraws take either backend
+and stay on Qwen by default. Limits of existing gates are unchanged.
+
+- **P-H3 backend** (`ph3_paint.py`, `templates/p_h3_image_view_paint_api.json`, `painting.md`).
+  - Same shape as `qwen_paint.py`: `MODELS`, `load_models`, `graph`, `paint`, `--selftest`,
+    `--graph-only`, content-hashed uploads; one to nine pictures, picture 1 edited.
+  - The graph: the FL2VA model with the P-H3 LoRA, sigma shift 1.0/1.0, the `minimax` text
+    encoder, `PH3ImageConditioning`, eight manual sigmas with `er_sde`; prompts wrapped
+    `Aspect ratio: 1:1` / `Request: …`. The prompt upsampler is off unless `--upsample`.
+- **`paint_loop.py --backend p-h3|qwen`** (default `p-h3`).
+  - `--context` now defaults by backend: `flat` for P-H3, `fill` for Qwen. Shown the prior,
+    P-H3 often hands the guide back; on a flat context it paints. An explicit `--context` wins.
+  - P-H3 prompts are one `Edit <Picture 1>: …` sentence. References: a main view tries the
+    sheet, then the fitted nearest view with the sheet; an unzoomed back camera starts from the
+    nearest view; a detail pass alternates the region cut and the cut with the front.
+  - The Qwen path keeps its references, prompts, order and seeds.
+  - `report.json` gains `backend`, `edit_model`, `model_files`, `licence_source` and
+    `texture_written`; `gates.json`'s record carries `params.backend` and `licence`, so `ingest`
+    records the territory with the texture. `--resume` under the other backend exits 1; `--models`
+    naming the other backend's files exits 1.
+- **New gate `unchanged`** (`gates.md`). A try whose prior-showing pixels are mostly unchanged
+  is refused (`--max-unchanged`, default 0.65; a detail pass over its figure,
+  `--max-unchanged-detail`, default 0.75), for every backend. Some Qwen tries the old loop kept
+  are now refused; `--max-unchanged 1 --max-unchanged-detail 1` paints as before.
+- **S5b: repaint the game mesh** (`pipeline.md` §7, `game-mesh.md`, the pipeline's S5 row).
+  `paint_loop.py <name>_game.glb --prior self … --write-texture textures/<name>_BaseColor.png`
+  writes the repaint over the baked map that `<name>_game.blend` links; `turntable.png` with
+  `--compare` is the approval picture, and rerunning `game_mesh.py` rebakes over it.
+- **Part and hand redraws** (`part_views.py`, `hand_views.py`, `image-to-3d-parts.md`).
+  `--backend p-h3|qwen`, default `qwen`: P-H3 re-proportions a head and widens a hand's back
+  view. With P-H3, `--ph3-ref guide` (default) or `view`; a P-H3 head warns. The gate report and
+  the plan's `views.redraw` record the backend and `licence_source`; `--accept` and
+  `generate --paint` refuse a mixed-backend result that would drop the territory.
+- **Licence** (`licences.md`, `THIRD_PARTY_NOTICES.md`, `VERSIONS.md`, `start-gate.md` §6).
+  New sources `p-h3-image-local` (excludes US, EU, UK, KR, outputs included; a commercial
+  product shows "MiniMax H3"; above USD 20 million yearly revenue, MiniMax's written
+  authorisation; no training on outputs) and `qwen-image-edit-2511` (worldwide). The start gate
+  routes an excluded territory to `--backend qwen`.
+- **Host** (`server-inventory.md`, `operations.md`). P-H3-Image is its own model family though
+  it loads the H3 video's FL2VA file: free models before switching to or from it.
+- Selftests: `ph3_paint.py` joins `run-selftests.py` and CI; new `paint_loop`, `part_views` and
+  `hand_views` cases for the backend switch, references, prompts, the gate, the licence record
+  and the defaults.
+
 ## 0.51.0
 
 The open items from earlier releases, worked through. The skull top under hair, a spike gate

@@ -317,9 +317,44 @@ Artefacts, each with its hash in the ledger (skill `art-asset-registry`), the sh
 its parent:
 
 - `ArtDirection/sources/Runner_game.blend` — the game mesh, unrigged, saved before S6 starts;
-- the baked maps, `ArtDirection/sources/textures/Runner_*.png`;
+- the baked maps, `ArtDirection/sources/textures/Runner_*.png` (after S5b, the repainted base colour);
 - `ArtDirection/previews/Runner_game_vs_showcase.png` — the approval image;
 - the inspect JSON of the exported GLB.
 
-Then stage S6: rig once, on this file — this skill's pipeline, or the Auto-Rig Pro route in
+## S5b — repaint the game mesh's base colour (optional)
+
+The rebake carries the showcase's base colour over as it was, faults included. Repaint it when the
+sheet or `<name>_bake_miss.png` shows one of these where the game camera looks:
+
+- leftovers of `game.bake_miss`: red texels the gate allowed, in an armpit, between fingers, at a
+  collar;
+- a hem floor that took the colour of the wall or the leg behind it (read the view from below);
+- a texture that lost sharpness in the bake: the face, stitching, small print (`game.bake_delta`
+  reads mean colour, not detail).
+
+`mesh-texture-paint` repaints the game GLB as S3b repainted the showcase, with the same concept
+views and turnaround sheet, the game mesh's own bake as the prior, and its map size:
+
+```bash
+python3 mesh-texture-paint/scripts/paint_loop.py ArtDirection/sources/Runner_game.glb --prior self \
+        --concept concept/ --sheet turnaround.png --res 2048 --out paint/runner_game \
+        --compare ArtDirection/sources/Runner_game.glb \
+        --write-texture ArtDirection/sources/textures/Runner_BaseColor.png
+python3 comfyui-asset-generation/scripts/inspect_glb.py paint/runner_game/Runner_game_painted.glb \
+        --max-triangles 8000 --texture-size 2048 --require base,normal,occlusion
+```
+
+`--res` is the run's `--tex-px`, so `--write-texture` (a copy of the run's `basecolor.png`)
+replaces the map texel for texel. The backend follows the sales territory as at S3b
+(`--backend qwen` where the default's licence does not reach: `game-character-pipeline` →
+`reference/start-gate.md` §6). `Runner_game.blend` links
+`textures/Runner_BaseColor.png`, so it carries the repaint and S6 rigs it as it would have;
+`Runner_game_painted.glb` is the same mesh with the new map, the GLB to hand a route that reads one
+(`character-autorig` `autorig.py all`), while `Runner_game.glb` stays the bake's record. Do not run
+`game_mesh.py` again to redraw its sheet: it rebakes and writes the map back. The approval picture
+is the run's `turntable.png`, whose first row is the bake (`--compare`) and second the repaint, with
+its gates in `gates.json`. Record the repaint as S3b's is recorded (`registry.py ingest` of its
+`gates.json`, whose `record` carries the backend's `licence`), `depends-on` the game mesh.
+
+Then stage S6: rig once, on `Runner_game.blend` (a GLB route: `Runner_game_painted.glb` after S5b) — this skill's pipeline, or the Auto-Rig Pro route in
 `blender-retarget` → `reference/arp-route.md`.

@@ -16,6 +16,7 @@ hint, not a substitute for live validation — verify every name with
 | MiniMax H3 multi-frame reference | `video_minimax_h3_multiframe_reference.json` |
 | Pixal3D / TRELLIS.2 image to model | `3d_pixal3d_trellis2_image_to_model.json` |
 | Pixal3D multi-view to model | `3d_pixal3d_multi_views.json` |
+| P-H3-Image image edit | `image_p_h3_image_edit.json` |
 
 ## H3 model-family mapping
 
@@ -51,9 +52,9 @@ the encoder and both VAEs and schedule as one family.
 
 ## Image edit components
 
-The image-edit family `mesh-texture-paint` paints each view with (Qwen-Image-Edit-2511 and its
-4-step Lightning LoRA, both Apache-2.0). It is a separate model family from H3 and 3D: free the
-3D models before the first paint job.
+The Qwen image-edit family (Qwen-Image-Edit-2511 and its 4-step Lightning LoRA, both Apache-2.0):
+`mesh-texture-paint`'s view repaint and the part redraws with `--backend qwen`. It is a separate model
+family from H3, P-H3-Image and 3D: free the 3D models before the first paint job.
 
 | Role | Folder | Installed filename |
 |---|---|---|
@@ -63,6 +64,33 @@ The image-edit family `mesh-texture-paint` paints each view with (Qwen-Image-Edi
 | Lightning LoRA, 4 steps | `loras` | `Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors` |
 
 The 2D layer fills (`scripts/layer_split.py`) use the same image-edit files.
+
+## P-H3-Image components
+
+P-H3-Image (Pruna AI, built on MiniMax H3 FL2VA) is the default image edit for `mesh-texture-paint`'s
+view repaint (`--backend p-h3`; `--backend qwen` takes the Qwen files above) and an opt-in one for this
+skill's part and hand redraws (`part_views.py --backend p-h3`; Qwen is their default). Its graph is `mesh-texture-paint`'s `scripts/ph3_paint.py` (`PH3ImageConditioning`:
+`image_1` is the picture edited, `image_2`… the references, named `<Picture N>` in the prompt;
+`MiniMaxH3SigmaShift`, `ManualSigmas`, `er_sde`, `SamplerCustomAdvanced`); for a single manual edit
+use that skill's `ph3_paint.py GUIDE REF OUT --prompt ...` (its
+`templates/p_h3_image_view_paint_api.json` is the same graph), not the saved UI workflow.
+
+| Role | Folder | Installed filename | Licence |
+|---|---|---|---|
+| Diffusion model (the same file as H3 video FL2VA) | `diffusion_models` | `minimax_h3_fl2va_pruned_int8_convrot.safetensors` | MiniMax H3 Community License |
+| P-H3-Image LoRA | `loras` | `p-h3-image_lora_bf16.safetensors` | MiniMax H3 Community License |
+| Text encoder (`CLIPLoader` type `minimax`) | `text_encoders` | `p-h3-image_text_encoder_int8_convrot.safetensors` | MiniMax H3 Community License; its Qwen3-VL-4B parts Apache-2.0 |
+| Prompt upsampler (optional, off by default) | `text_encoders` | `p-h3-image_prompt_upsampler_w4a8.safetensors` | Apache-2.0 (Qwen3.5-9B) |
+| VAE | `vae` | `p-h3-image_vae_int8_convrot.safetensors` | MiniMax H3 Community License |
+
+The MiniMax H3 Community License excludes some territories, outputs included, asks a commercial
+product to name MiniMax H3 in its UI, needs MiniMax's written authorization above a revenue threshold
+and forbids training other models on the outputs: the ledger's licence source is `p-h3-image-local`
+(`art-asset-registry` `reference/licences.md`); a game sold in an excluded territory uses
+`--backend qwen` (`qwen-image-edit-2511`).
+
+It is its own model family although it loads the H3 video FL2VA file: the LoRA, text encoder and VAE
+differ, so free before switching to or from H3 video, Qwen image edit, Qwen-Image-Layered or 3D.
 
 ## Layered image components
 

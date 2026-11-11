@@ -61,7 +61,9 @@ crate is `--source purchased --license purchased:courier-pack` with `vendor: tru
 A video or a clip made with a model whose licence limits where it may be sold carries
 `"licence": {"source": "minimax-h3-local", "territory": {"excludes": ["US", "EU", "UK", "KR"]}}`
 in its partial record; what is made from it links back to it (`parent` or `depends-on`) and needs
-no copy (`reference/licences.md`). Turning a producer's own JSON output into this shape is `reference/ingest.md`.
+no copy (`reference/licences.md`). A repainted texture's `licence` comes from the paint run:
+`paint_loop.py`'s `gates.json` `record` carries it, its `report.json` names it as `licence_source`
+(`p-h3-image-local` excludes the same four; `qwen-image-edit-2511` is worldwide). Turning a producer's own JSON output into this shape is `reference/ingest.md`.
 
 **A headless character pipeline** (`blender-character-rig` → `reference/headless-pipeline.md`)
 records one row per shipped output: the character FBX (with its LOD levels inside), the prop FBX,

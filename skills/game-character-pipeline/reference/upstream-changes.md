@@ -9,7 +9,8 @@ Read with the stage table in `SKILL.md`; the ledger's `stale` names the downstre
 | The budget row, after the rig exists | S5, then **S6 again**: nothing taken on the old vertices carries over |
 | The views or the design | S1, and every stage after it |
 | The generation graph or a preset | S3; a drift from the official template is put back before any tuning |
-| The repaint: its views, prompts or reference | S3b; the mesh and UVs do not change, so the rig and clips stand: the new base colour replaces the texture in S4's file (and goes through S5's rebake on the ship track), then S11 and S12 |
+| The repaint: its views, prompts or reference | S3b; the mesh and UVs do not change, so the rig and clips stand: the new base colour replaces the texture in S4's file (and goes through S5's rebake on the ship track, which writes over an S5b repaint: run S5b again), then S11 and S12 |
+| The sales territory, into the US, the EU, the UK or Korea, or worldwide, after a P-H3 repaint | every record whose `licence` is `p-h3-image-local` again with `--backend qwen` (`check` names them): a redrawn part view sends its part back to S3, then S3c and **S6 again**; a texture repaint (S3b, S5b) changes no mesh, so the rig and clips stand and only S11 and S12 follow |
 | One clip's source, map or rest frame | S8 for that clip, then S9's checks, then S11 |
 | A weight repair or a prop grip | S9, then S11 and S12 |
 | The upgrade track: a cloud mesh | S4, `mesh_check`, S5 on the ship track, S6; clips carry over, S9's prop and drift checks again |

@@ -31,6 +31,7 @@ The output is key-masked against `#00FF00` before and after.
 | Background | `--max-bg-dev 40` | median max-channel distance of the background (12 px clear of the figure) from the key | a washed-out pale key — it comes with a washed-out figure |
 | Off-palette blob | `--max-off-blob 0.03`, every kind | the largest connected region (4-neighbour) of the off-palette pixels below, inside the pixels this view paints for the first time (a detail pass: every pixel it repaints), as a share of those pixels | one object drawn in a colour no concept view has: a pink braid on a blue coat, a navy glove. Hair sheen and small tints scatter into many small regions and stay under it |
 | Clay return | fixed: a quarter of the concept's coloured share, on a grey guide (the first view; `--context flat` or `clay`) | share of the registered figure with colour (max − min channel over 20), against the same share over the concept views' figures, or over the concept view nearest the camera when that is lower (a dark coat's back is held to the back drawing, not the colourful front; a view drawn with almost no colour cannot fail it) | the guide handed back as grey clay, often re-shaded: a brightness move alone counts as painted, so painted share and off palette alone can pass it. A hand seen from one framing comes back as clay on most seeds; another camera or seed paints it. A grey re-shade on part of the view (grey fingertips) passes |
+| Unchanged | `--max-unchanged 0.65`, every backend, every view after the first; a detail pass `--max-unchanged-detail 0.75` | share of the pixels showing the prior (unpainted surface, or the flat grey standing for it; not a back anchor's repaint texels, which show old paint), outside the disagreement band, that came back within 10 levels of the guide on every channel; a detail pass reads its whole registered figure, so its limit is higher: a close-up repaint keeps most of the coat and cap colours by design, a handed-back one keeps nearly all; a main view showing no prior is not read; read before despill | a try handed back as its guide: the prior returned as it was, which every other gate passes and the projection would write in as paint. P-H3 does it often when shown the prior (`--context fill`), and another seed rarely changes that: its default context is `flat`. Qwen does it now and then in `fill`, its default, and the next seed usually paints. P-H3 detail passes often come back unchanged on every seed; the full-body paint then stays. `1` turns either off (and accepts those tries as paint); `--backend qwen` with `--max-unchanged 1 --max-unchanged-detail 1` paints as before this gate |
 | Off palette | `--max-off-palette` (off: reported only; the parts route sets 0.03) | share of the pixels the view projects (outside the disagreement band; on a clay guide, clay the model left grey is not projected and not counted) whose colour is more than 15 from every concept colour, in Lab with a and b scaled up in dark colours, after a 2 px opening; the concept's colours are its figure pixels, the rarest 3 % dropped | a navy palm on a black glove, a silver or grey-streaked hand: colours no concept view has. Not a concept colour in the wrong place (a side panel's teal on the forearm). Off by default: hair sheen and small tints on whole characters and objects read off the flat concept; read `off_palette` and the pictures there |
 
 Notes on reading them:
@@ -38,12 +39,18 @@ Notes on reading them:
 - **IoU and outline distance are complementary.** IoU depends on how much of the frame the figure
   fills, so a thin side view and a wide front view score differently for the same error; the
   outline p90 is on one pixel scale for both, and a collage fails it even when its IoU passes.
-- **Painted share in the default `fill` context** counts unpainted pixels covered by the painted
+- **Painted share in the `fill` context** (Qwen's default) counts unpainted pixels covered by the painted
   silhouette, because the prior already looks painted and no colour test can tell old from new.
   With a grey or magenta marker (`--context flat|clay|magenta`) it counts only pixels that no
   longer show the marker.
-- The **first view** skips drift and dark-to-light (nothing is painted yet); **detail passes**
-  skip drift and painted share (they repaint painted surface on purpose).
+- The **first view** skips drift, dark-to-light and unchanged (nothing is painted yet; a clay guide
+  handed back is the clay gate's); **detail passes** skip drift and painted share (they repaint
+  painted surface on purpose) and read unchanged over the whole figure, at `--max-unchanged-detail`.
+- **Unchanged and painted share** read the unpainted pixels two ways: painted share asks
+  whether the drawing covers them, unchanged whether it changed the prior on them. In the `fill`
+  context the prior already looks painted, so a try that hands the guide back covers every unpainted
+  pixel and passes painted share; only unchanged refuses it. A view that repaints a small unpainted
+  patch and keeps the rest (a forearm stub on a finished glove) passes: the patch is what it reads.
 - **Off palette and the blob read the same pixels two ways.** The share counts every off-palette
   pixel the view projects, so on a whole character it sums sheen and tints and stays a reading; the
   blob counts the one largest region against what the view newly paints, so a single wrong object
@@ -99,6 +106,8 @@ reads. At the end it gains the totals:
 | `views_used`, `rejected` | views projected; views rejected or failed |
 | `stop` | why the main loop ended (`projection.md` §6) |
 | `sheet` | picture 2's sheet: `given` (`--sheet`), `composed` (from the concept views, `painting.md` §3) or null |
+| `backend`, `edit_model`, `model_files`, `licence_source` | the edit model the run painted with (`p-h3` P-H3-Image or `qwen` Qwen-Image-Edit-2511), the server file of each model role, and the licence source for `art-asset-registry` (`p-h3-image-local` or `qwen-image-edit-2511`; `painting.md` §8) |
+| `texture_written` | `--write-texture`: where the finished base colour was also copied, else null |
 | `unpainted` | report only: `seeable_texels`, `unpainted` (1 − `coverage_seeable`) and `causes`, the unpainted share split by the first cause that holds: `never_seen` (no used or rejected camera saw it), `rejected_only`, `outside_drawing` (a used view saw it outside the model's drawing), `outline_band` (§3), `edge_ramp` (on a silhouette or depth-step pixel), `other`; `causes` is null after `--resume` of a state saved before these records |
 | `coverage_plane` | `--coverage-plane` only, report only: `plane`, `coverage_seeable`, `coverage_seeable_all` and `unpainted` counted on the kept side of the plane (a hand past its wrist) |
 | `minutes` | wall time of this run |
@@ -113,15 +122,15 @@ Per view:
 | `yaw`, `pitch`, `source`, `zoom` | the camera; `source` is `anchor`, `nbv` or `detail` |
 | `unpainted_share` | share of the render that was unpainted |
 | `prompt_mode` | `first`, `context` or `detail` |
-| `seed`, `ref`, `paint_s` | the try kept: its seed, `sheet` / `nearest` / `front` / `front_head`, seconds |
+| `seed`, `ref`, `paint_s` | the try kept: its seed, its reference label (`sheet`, `nearest`, `nearest+sheet`, `front`, `front_head`, `front_head+front`; `painting.md` §3), seconds |
 | `iou_before`, `iou_after`, `scale`, `shift`, `edge_p90` | registration (§1) and the outline gate |
-| `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `coloured` | the other gates' values (`coloured` on a grey guide only); a try flagging over 1.5 % leaves `views/<name>_s<seed>_offpal.png` with the flagged colours in magenta, gated or not |
+| `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `coloured`, `unchanged` | the other gates' values (`coloured` on a grey guide only, `unchanged` after the first view); a try flagging over 1.5 % leaves `views/<name>_s<seed>_offpal.png` with the flagged colours in magenta, gated or not |
 | `match_gain`, `match_offset` or `match` | the colour match, or why it was skipped |
 | `texels`, `new_texels` | texels written; of those, newly painted |
 | `coverage`, `gain` | coverage after this view and what it added |
 | `status` | `used`, `rejected`, `skipped: …` or `failed: no output` (counts as a rejection) |
-| `fails` | a rejected view: the gates its kept try failed (`iou`, `edge`, `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `clay`) |
-| `tries` | every try in order: `seed`, `ref`, `iou_after`, `edge_p90`, `scale`, `shift`, `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `coloured` (a grey guide) and its `fails` (empty when it passed) |
+| `fails` | a rejected view: the gates its kept try failed (`iou`, `edge`, `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `clay`, `unchanged`) |
+| `tries` | every try in order: `seed`, `ref`, `iou_after`, `edge_p90`, `scale`, `shift`, `filled`, `drift`, `lighten`, `bg_dev`, `off_palette`, `off_blob`, `coloured` (a grey guide), `unchanged` (after the first view) and its `fails` (empty when it passed) |
 | `region` | a detail pass: `head` or `feet` |
 | `ref_fit` | a fitted nearest reference: its silhouette `iou`, x and y `scale` against the box fit and `shift` (`painting.md` §3) |
 | `repaint_texels` | a back anchor: painted texels it shows as unpainted and repaints (`painting.md` §3) |
@@ -150,7 +159,10 @@ reads the paint, and the registry reads the gate.
 
 The report also carries `path` (the painted GLB) and `record`: the tool, the painted GLB,
 `basecolor.png` and `report.json` as files, the GLB, the sheet and the concept views as inputs,
-and as params the kind, `coverage_for`, the models and the seed of every used view.
+as params the kind, `coverage_for`, the backend, the models and the seed of every used view, and
+`licence` — the backend's source and territory (`painting.md` §8), so a P-H3 texture carries its
+excluded territories into the ledger. Like the other per-try gates, `unchanged` stays in
+`report.json` (each try's value and `fails`); `gates.json` gates the run, not the views.
 
 ```bash
 python3 scripts/paint_loop.py prop.glb --concept views/backpack --out paint/backpack \

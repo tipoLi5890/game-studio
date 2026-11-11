@@ -141,16 +141,18 @@ faces of the straps staying on the prior.
 `--detail head` (characters) adds three close-ups after the main loop: yaw **0, 40, 320**, pitch
 5, aimed at the head — the top 16 % of the mesh height, centred 2 % of the height lower so the
 face sits mid-frame — at 1.3 × the head's extent. Each uses the detail prompt and gets
-`--detail-tries 6` seeds, picture 2 alternating between the front concept view and that drawing
-cut to the same head frame (`painting.md` §3); a `--detail-ref` replaces both. Their zoom weight
+`--detail-tries 6` seeds, on Qwen picture 2 alternating between the front concept view and that
+drawing cut to the same head frame; P-H3 starts with the cut and alternates it with the cut plus the
+front as picture 3 (`painting.md` §3); a `--detail-ref` replaces both. A pass reads `unchanged` over
+its whole figure at its own limit (`gates.md` §2); P-H3 often hands a close-up back unchanged. Their zoom weight
 (often the cap of 3) beats the earlier weight × 1.5, so they replace the face painted at
 full-body scale and give it sharp eyes and mouth. A detail pass that fails every try leaves the
 face as the full-body views painted it, often with a seam down the middle where the three-quarter
 views meet: check the face in `turntable.png` and the `tries` of the three passes.
 
 `--detail feet` adds three more on the feet: yaw 0, 40, 320 at pitch 15, aimed at the box of the
-bottom 12 % of the mesh height at 1.2 × its extent; picture 2 alternates between the front drawing
-and that drawing cut to its bottom 12 % the same way (`views/detail_ref_feet.png`). At full-body
+bottom 12 % of the mesh height at 1.2 × its extent, with the references of a head pass, cut to the
+bottom 12 % the same way (`views/detail_ref_feet.png`). At full-body
 scale a sneaker is a few dozen pixels and comes back in the skin's or the sock's colour, a sock's
 stripe drifts; the close-up paints them as drawn. `--detail head,feet` runs both, head first;
 `report.json` names each pass's `region`.
