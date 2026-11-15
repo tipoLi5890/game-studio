@@ -118,7 +118,24 @@ may set up blinking on import for a model that has them, and every tutorial assu
 | `ParamEyeLOpen` / `ParamEyeROpen` | 0 … 1 | Eyelids (blink) |
 | `ParamMouthOpenY` | 0 … 1 | Mouth opening (lip sync) |
 | `ParamBreath` | 0 … 1 | Breathing |
+| `ParamEyeBallX` / `ParamEyeBallY` | −1 … 1 | Gaze |
 | `ParamBodyAngleX` / `ParamBodyAngleY` / `ParamBodyAngleZ` | −10 … 10 | Body turn and lean |
+
+Route A's `FaceDriver2D` (`reference/auto-rig-2d.md` §6) uses the same ranges under these
+names, so gameplay code and animation curves written for one route carry to the other:
+
+| `FaceDriver2D` | Cubism ID | Note |
+|---|---|---|
+| `angleX`, `angleY`, `angleZ` | `ParamAngleX`, `ParamAngleY`, `ParamAngleZ` | Route A shifts layers by parallax; a Cubism model deforms them |
+| `bodyAngleX` | `ParamBodyAngleX` | |
+| `eyeOpen` | `ParamEyeLOpen` and `ParamEyeROpen` | Route A has one value for both eyes |
+| `eyeBallX`, `eyeBallY` | `ParamEyeBallX`, `ParamEyeBallY` | |
+| `mouthOpenY` | `ParamMouthOpenY` | Route A swaps closed / half / open; it has no `ParamMouthForm` |
+| (the idle motion of `RigDriver2D`) | `ParamBreath` | |
+
+The mapping is one of names and ranges only. The Cubism model itself (ArtMeshes, deformers,
+the parameters' keyforms, physics) is still made by a person in Cubism Editor (§3); nothing
+here builds it or checks it.
 
 ## 6. Checks
 

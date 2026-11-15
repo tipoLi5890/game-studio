@@ -282,8 +282,68 @@ def cut_at(L, y):
     return [up, lo]
 
 
+# Between the shared:gate_margin markers: a copy of tools/shared-blocks/gate_margin.py;
+# check-consistency keeps every copy equal.
+# >>> shared:gate_margin
+def gate_margin(value, limit, op=None):
+    """A gate's signed distance to its limit (gate/1 `margin`, schemas/README.md): positive is safe,
+    negative is failing, 0 sits on the limit. op "<=": (L - v) / |L|; ">=": (v - L) / |L|; "range"
+    (limit [lo, hi]): min(v - lo, hi - v) / ((hi - lo) / 2). A zero |L| or hi - lo keeps the plain
+    difference. With op None a string limit such as "<= 0.08" or ">= 0.9" gives both. None when the
+    value or limit is a bool, a string, not finite, or the op is not known: write no margin then."""
+    import math
+
+    def num(x):
+        if isinstance(x, bool) or not isinstance(x, (int, float)):
+            return None
+        return float(x) if math.isfinite(x) else None
+
+    if op is None and isinstance(limit, str):
+        s = limit.strip()
+        for o in ("<=", ">="):
+            if s.startswith(o):
+                try:
+                    op, limit = o, float(s[len(o):].strip())
+                except ValueError:
+                    return None
+                break
+    v = num(value)
+    if v is None:
+        return None
+    if op == "range":
+        if not isinstance(limit, (list, tuple)) or len(limit) != 2:
+            return None
+        lo, hi = num(limit[0]), num(limit[1])
+        if lo is None or hi is None or hi < lo:
+            return None
+        d = min(v - lo, hi - v)
+        half = (hi - lo) / 2
+        m = d / half if half > 0 else d
+    elif op in ("<=", ">="):
+        lim = num(limit)
+        if lim is None:
+            return None
+        d = lim - v if op == "<=" else v - lim
+        m = d / abs(lim) if lim != 0 else d
+    else:
+        return None
+    return round(m, 4) if math.isfinite(m) else None
+# <<< shared:gate_margin
+
+
+# each limit's direction, for the gate's margin
+GATE_OPS = {"scene.recomposite": "<=", "scene.coverage": ">=", "scene.alpha_clean": "<=", "scene.depth_order": ">=",
+            "scene.layers": ">=", "scene.ground_split": "<=", "scene.props_whole": ">="}
+
+
 def gate(name, value, limit, ok, **extra):
-    return {"name": name, "value": value, "limit": limit, "pass": bool(ok), **extra}
+    """One gate/1 gate. `margin` is added when the limit has a direction (GATE_OPS) and agrees with
+    the verdict: a gate that fails on a second condition carries none."""
+    g = {"name": name, "value": value, "limit": limit, "pass": bool(ok), **extra}
+    m = gate_margin(value, limit, GATE_OPS.get(name))
+    if m is not None and (m >= 0) == bool(ok):
+        g["margin"] = m
+    return g
 
 
 def analyse(source, layers, names=None, band=16, max_error=8.0, prop_min=400, props=True, ground=True):

@@ -36,7 +36,7 @@ Every picture follows these rules:
   on the deck in an open stance, a gap between the legs down to the deck, the deck about as long
   as the legs. Arms out for balance, clear of the body.
 - **Neutral face:** eyes open, mouth closed, looking along the view. The blink and talk frames
-  are edits of this one.
+  are edits of this one. Face motion asks more: see below.
 - **Even lighting:** flat or two-tone shading and the same outline weight all round. The split
   draws the outline back on a shoulder from the source's own outline colour.
 
@@ -81,6 +81,36 @@ end low behind his legs. His FAR arm carries a round riot shield strapped to the
 the body's far side. Legs in an open stride, a clear gap between them. One eye visible and open,
 mouth closed. Whole character, pole and shield in frame. Flat solid #FF00FF background.
 ```
+
+### A face that moves
+
+A character whose eyes blink and look, whose head turns and whose mouth talks is cut finer on
+the head, so the head is drawn for that cut:
+
+- **Eyes fully open:** the iris and the eye white are cut from the open eye, so a half-shut eye
+  leaves no iris to move.
+- **Fringe clear of the eyes and brows:** hair over an eye lands in the eye layer and slides
+  with the gaze.
+- **Mouth closed:** the half and open mouths are edits of the closed one.
+- **A large head:** the head box's side is at least 0.22 of the canvas height (about 340 px on
+  1024 × 1536), so the iris has pixels to travel over.
+- **Hair above the shoulders:** the back hair is cut from around the head only; longer hair
+  stays on the torso and tears when the head turns.
+- **Little cast shadow on the face:** a fringe or nose shadow is painted into the skin, stays
+  still while the features move, and shows as a patch where the head is filled under them.
+- **A front face symmetric and level:** both eyes are found by mirroring, and a tilted head
+  turns about the wrong axis.
+
+`layer_split.py fills` reads the source before it sends any fill and refuses with the gate
+`source.face`: the head box too small, an eye not found, or an eye covered by hair. Redraw the
+picture; no fill repairs it. `--head-base` is the recommended option for face motion: the head
+is redrawn once in the edit model's own line, so every later head fill aligns with it
+(`comfyui-asset-generation` → `reference/layered-2d.md`). The moving face is reviewed as
+pre-review stage A3 (`reference/pre-review.md` §5).
+
+Add to a front brief: `Eyes fully open, the fringe ending above the eyebrows; mouth closed; the
+head large, about a quarter of the image height; hair no longer than the jaw; no cast shadow on
+the face; the face level and symmetric.`
 
 **Several renders:** a call can return more than one image (`codex_generate.py` exits 5). Pick
 the one whose arms stand clearest of the body.

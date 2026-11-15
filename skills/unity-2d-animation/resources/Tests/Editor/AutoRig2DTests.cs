@@ -1,4 +1,4 @@
-// AutoRig2DTests — EditMode tests for AutoRig2D and RigDriver2D. A small layered character is
+// AutoRig2DTests — EditMode tests for AutoRig2D, RigDriver2D and FaceDriver2D. A small layered character is
 // written as a PSB in the test (raw channels, luni and lyid per layer), imported by the PSD
 // Importer and rigged from its layer names alone. Then: every layer has bones and every weight
 // sums to 1; every SpriteSkin of the generated prefab and of the variant is Ready; the face
@@ -9,8 +9,20 @@
 // normalises weights; a rig-file layer the PSB lacks is a problem; and on a board the push and the
 // ollie keep the feet planted, the push foot on the ground and the board down while riding.
 //
+// The face (FaceDriver2D), on the same courier and on one with an iris and an eye white per side
+// under lids with an opening, half states and back hair: the smoothing reaches its target and
+// never passes it; a blink closes fast and opens more slowly, through the half lids when the
+// library has them and on two states when it does not; the label swaps; offsets do not add up
+// from frame to frame under motion None; a rig file with no face block still rigs and blinks, and
+// a variant from before FaceDriver2D gets the component; the face gates pass the rig, catch an
+// iris pushed outside the eye opening and closed lids that leave it showing; a rig file's face
+// block is read and follows the bone renames; a part on four bones keeps its two weights per
+// vertex on the bones it named; the ordered composite's union is the unordered raster; and a
+// normal map of the document is repacked texel for texel to the importer's atlas.
+//
 // Drop into an Editor test assembly (UNITY_INCLUDE_TESTS) that references the assemblies holding
-// AutoRig2D.cs, Rig2DLayout.cs, SpriteLibraryBuilder.cs and RigDriver2D.cs, plus
+// AutoRig2D.cs, Rig2DLayout.cs, PoseRaster2D.cs, SpriteLibraryBuilder.cs, RigDriver2D.cs and
+// FaceDriver2D.cs, plus
 // Unity.2D.Animation.Runtime/.Editor and Unity.2D.Psdimporter.Editor. Needs graphics (not
 // -nographics): the layer alpha comes from a readable copy of the imported texture.
 using System.Collections.Generic;
@@ -31,14 +43,17 @@ namespace UnityDev.Rig2D.Tests
     {
         const string Folder = "Assets/AutoRig2DTests_Temp";
         const string Psb = Folder + "/Courier2D.psb";
+        const string FacePsb = Folder + "/Courier2D_face.psb";
         const int W = 200, H = 320;
-        AutoRig2D.Result _result;
+        AutoRig2D.Result _result, _faceResult;
         readonly List<GameObject> _made = new List<GameObject>();
+        readonly List<Object> _madeObjects = new List<Object>();
 
         [OneTimeSetUp]
         public void Build()
         {
             if (AssetDatabase.IsValidFolder(Folder)) AssetDatabase.DeleteAsset(Folder);
+            _faceResult = null;
             AssetDatabase.CreateFolder("Assets", "AutoRig2DTests_Temp");
             File.WriteAllBytes(Psb, SyntheticPsb.Courier(W, H));
             AssetDatabase.ImportAsset(Psb, ImportAssetOptions.ForceSynchronousImport);
@@ -52,7 +67,8 @@ namespace UnityDev.Rig2D.Tests
         public void TearDown()
         {
             foreach (GameObject go in _made) if (go) Object.DestroyImmediate(go);
-            _made.Clear();
+            foreach (Object o in _madeObjects) if (o) Object.DestroyImmediate(o);
+            _made.Clear(); _madeObjects.Clear();
         }
 
         GameObject Spawn(string path)
@@ -382,7 +398,8 @@ namespace UnityDev.Rig2D.Tests
         }
 
         // the synthetic courier, and beside it a rig2d/1 file with its bones (named like parts) plus extra
-        static void WriteWithRigFile(string psb, string extra)
+        // (keys after "bones") and extra bone rows
+        static void WriteWithRigFile(string psb, string extra, params string[] moreBones)
         {
             File.WriteAllBytes(psb, SyntheticPsb.Courier(W, H));
             var sb = new StringBuilder("{\"schema\":\"rig2d/1\",\"width\":" + W + ",\"height\":" + H + ",\"y_down\":true,\"view\":\"front\",\"bones\":[");
@@ -398,6 +415,7 @@ namespace UnityDev.Rig2D.Tests
                 B("thigh_" + k, "hips", X(114), 132, X(116), 86); B("shin_" + k, "thigh_" + k, X(116), 86, X(118), 40);
                 B("foot_" + k, "shin_" + k, X(118), 40, X(130), 18);
             }
+            rows.AddRange(moreBones);
             sb.Append(string.Join(",", rows)).Append(']').Append(extra).Append('}');
             File.WriteAllText(Path.ChangeExtension(psb, ".rig2d.json"), sb.ToString());
             AssetDatabase.ImportAsset(psb, ImportAssetOptions.ForceSynchronousImport);
@@ -431,6 +449,604 @@ namespace UnityDev.Rig2D.Tests
             Assert.IsFalse(rig.parts.ContainsKey("empty"), "an empty part is meshed by the tool, not read");
             Assert.IsFalse(Rig2DLayout.ReadRigJson("{\"canvas\":[1,1],\"bones\":[{\"name\":\"a\",\"parent\":\"x\",\"head\":[0,0],\"tail\":[0,1]}]}",
                                                    out _, problems = new List<string>()));
+        }
+
+        // ------------------------------------------------------------------ the face
+
+        // the courier with a face to animate (iris and eye white per side, lids with an opening,
+        // half states, back hair), rigged from its layers; built once, on first use
+        AutoRig2D.Result FaceRig()
+        {
+            if (_faceResult != null) return _faceResult;
+            File.WriteAllBytes(FacePsb, SyntheticPsb.Courier(W, H, true));
+            AssetDatabase.ImportAsset(FacePsb, ImportAssetOptions.ForceSynchronousImport);
+            return _faceResult = AutoRig2D.Rig(FacePsb, new AutoRig2D.Options());
+        }
+
+        // a variant's two drivers, bound, with every automatic source of the face off
+        (RigDriver2D drv, FaceDriver2D face) Quiet(GameObject go)
+        {
+            var drv = go.GetComponent<RigDriver2D>();
+            var face = go.GetComponent<FaceDriver2D>();
+            Assert.IsNotNull(face, "the variant has no FaceDriver2D");
+            face.blink = face.idleMotion = face.saccades = false;
+            face.voiceLevel = 0f;
+            drv.Bind();
+            face.Bind();
+            return (drv, face);
+        }
+
+        static List<string> Runs(IEnumerable<string> seq)
+        {
+            var runs = new List<string>();
+            foreach (string s in seq) if (runs.Count == 0 || runs[runs.Count - 1] != s) runs.Add(s);
+            return runs;
+        }
+
+        [Test]
+        public void SmoothingConvergesWithoutOvershoot()
+        {
+            float x = 0f, v = 0f, last = 0f;
+            for (int i = 0; i < 120; i++)
+            {
+                x = FaceDriver2D.Damp(x, 30f, ref v, 0.16f, 1f / 60f);
+                Assert.GreaterOrEqual(x, last - 1e-5f, "step " + i + " goes back");
+                Assert.LessOrEqual(x, 30f + 1e-4f, "step " + i + " passes the target");
+                last = x;
+            }
+            Assert.AreEqual(30f, x, 0.05f, "not there after two seconds");
+            // a long step is still short of the target, never past it
+            v = 0f;
+            Assert.LessOrEqual(FaceDriver2D.Damp(0f, 30f, ref v, 0.16f, 0.5f), 30f);
+
+            var (_, face) = Quiet(Spawn(_result.variant));
+            face.angleX = 30f; face.eyeBallX = -1f;
+            float a = 0f, e = 0f;
+            int headThere = -1, eyesThere = -1;
+            for (int i = 0; i < 120; i++)
+            {
+                face.Step(1f / 60f);
+                Assert.GreaterOrEqual(face.Current.angleX, a - 1e-4f);
+                Assert.LessOrEqual(face.Current.angleX, 30f + 1e-3f);
+                Assert.LessOrEqual(face.Current.eyeBallX, e + 1e-4f);
+                Assert.GreaterOrEqual(face.Current.eyeBallX, -1f - 1e-4f);
+                a = face.Current.angleX; e = face.Current.eyeBallX;
+                if (headThere < 0 && a > 27f) headThere = i;
+                if (eyesThere < 0 && e < -0.9f) eyesThere = i;
+            }
+            Assert.AreEqual(30f, a, 0.1f);
+            Assert.AreEqual(-1f, e, 0.01f);
+            Assert.Less(eyesThere, headThere, "the eyes arrive before the head");
+        }
+
+        [Test]
+        public void LookAtLeadsWithTheEyesAndAGazeJumpBlinks()
+        {
+            GameObject go = Spawn(_result.variant);
+            var (drv, face) = Quiet(go);
+            face.blink = true; face.blinkInterval = 100f; face.doubleBlink = 0f;
+            face.Restart();
+            var target = new GameObject("LookTarget");
+            _made.Add(target);
+            target.transform.position = Bone(go, "face").position + Vector3.right * 100f;
+            face.lookTarget = target.transform;
+            face.Step(1f / 60f);
+            Assert.IsTrue(face.Blinking, "a gaze jump across the eye blinks");
+            for (int i = 0; i < 5; i++) face.Step(1f / 60f);
+            Assert.Greater(face.Current.eyeBallX, 0.6f, "the eyes are on the target first");
+            Assert.Less(face.Current.angleX, 0.5f * 30f * face.headFollow, "the head is still on its way");
+            for (int i = 0; i < 300; i++) face.Step(1f / 60f);
+            Assert.AreEqual(30f * face.headFollow, face.Current.angleX, 0.3f, "the head takes its share of the look");
+            Assert.AreEqual(1f - face.headFollow, face.Current.eyeBallX, 0.02f, "the eyes give that share back");
+            Assert.AreEqual(10f * face.bodyFollow, face.Current.bodyAngleX, 0.2f);
+            Assert.IsFalse(face.Blinking);
+            // a slow pursuit does not blink: the target crosses the eyes' range at half an eye a second
+            float range = face.lookRange * face.headWidth / go.GetComponentInChildren<SpriteRenderer>().sprite.pixelsPerUnit;
+            Assert.Greater(range, 0f);
+            target.transform.position = Bone(go, "face").position + Vector3.right * 0.9f * range;
+            for (int i = 0; i < 60; i++) face.Step(1f / 60f);
+            float before = face.Current.eyeBallX + face.Current.angleX / 30f;
+            for (int i = 0; i < 180; i++)
+            {
+                target.transform.position += Vector3.left * range * 0.5f / 60f;
+                face.Step(1f / 60f);
+                Assert.IsFalse(face.Blinking, "a slow pursuit blinked at step " + i);
+            }
+            Assert.Less(face.Current.eyeBallX + face.Current.angleX / 30f, before - 0.5f, "the look did not follow the target");
+            // a spring bone swings at its own length; a stub falls back to 0.12 heights
+            int bag = System.Array.FindIndex(drv.springBones, t => t.name == "bag_pivot");
+            Assert.Greater(drv.springLengths[bag], 0.02f * drv.Height, "the bag's bone length was not filled in");
+            Assert.AreEqual(drv.springLengths[bag], drv.SpringLength(bag), 1e-5f);
+            drv.springLengths[bag] = 0.001f * drv.Height;
+            Assert.AreEqual(0.12f * drv.Height, drv.SpringLength(bag), 1e-5f);
+        }
+
+        [Test]
+        public void BlinkClosesFastOpensSlowerOnTwoStates()
+        {
+            var (drv, face) = Quiet(Spawn(_result.variant));
+            Assert.IsFalse(face.EyesHaveHalf, "the plain courier has no half lids");
+            face.blink = true; face.blinkInterval = 1f; face.doubleBlink = 0f; face.seed = 3;
+            face.Restart();
+            SpriteRenderer eyes = drv.eyes[0].GetComponent<SpriteRenderer>();
+            var shown = new List<string>();
+            int closing = 0, opening = 0, shut = 0;
+            float before = 1f;
+            for (int i = 0; i < 600; i++)
+            {
+                face.Step(1f / 60f);
+                float lid = face.Current.eyeOpen;
+                if (lid < before) closing++;
+                if (lid > before) opening++;
+                before = lid;
+                shown.Add(eyes.sprite.name);
+                if (eyes.sprite.name == "eyes_closed") shut++;
+            }
+            List<string> runs = Runs(shown);
+            int blinks = runs.Count(s => s == "eyes_closed");
+            Assert.GreaterOrEqual(blinks, 4, "ten seconds at a one-second interval: " + string.Join(" ", runs));
+            Assert.AreEqual("eyes_open", runs[runs.Count - 1]);
+            CollectionAssert.AreEquivalent(new[] { "eyes_open", "eyes_closed" }, runs.Distinct().ToList(), "two states only");
+            Assert.Less(closing, opening, "the lids close faster than they open");
+            float each = shut / 60f / blinks;
+            Assert.That(each, Is.InRange(0.06f, 0.3f), "seconds shut per blink");
+            // a double blink: the second follows within a fifth of a second
+            face.blink = false; face.doubleBlink = 1f; face.blinkInterval = 30f; face.Restart();
+            face.blink = true;
+            face.Blink();
+            shown.Clear();
+            for (int i = 0; i < 60; i++) { face.Step(1f / 60f); shown.Add(eyes.sprite.name); }
+            Assert.AreEqual(2, Runs(shown).Count(s => s == "eyes_closed"), "one blink asked, a second follows: " + string.Join(" ", Runs(shown)));
+        }
+
+        [Test]
+        public void ThreeStatesAndLabelSwapsOnTheFaceRig()
+        {
+            AutoRig2D.Result r = FaceRig();
+            Assert.IsTrue(r.Ok, r.ToJson());
+            GameObject go = Spawn(r.variant);
+            var (drv, face) = Quiet(go);
+            Assert.IsTrue(face.EyesHaveHalf && face.MouthHasHalf, "the library has no half label");
+            SpriteRenderer eyes = drv.eyes[0].GetComponent<SpriteRenderer>(), mouth = drv.mouths[0].GetComponent<SpriteRenderer>();
+            foreach (string hidden in new[] { "eyes_half", "eyes_closed", "mouth_half", "mouth_open" })
+                Assert.IsFalse(go.GetComponentsInChildren<Transform>(true).First(t => t.name == hidden).gameObject.activeSelf, hidden);
+            // label overloads on the driver; the bool forms still work; an unknown label changes nothing
+            drv.SetEyes("half"); Assert.AreEqual("eyes_half", eyes.sprite.name);
+            drv.SetEyes(false); Assert.AreEqual("eyes_closed", eyes.sprite.name);
+            drv.SetEyes("no_such_state"); Assert.AreEqual("eyes_closed", eyes.sprite.name);
+            drv.SetEyes(true); Assert.AreEqual("eyes_open", eyes.sprite.name);
+            drv.SetMouth("half"); Assert.AreEqual("mouth_half", mouth.sprite.name);
+            drv.SetMouth(false); Assert.AreEqual("mouth_closed", mouth.sprite.name);
+            // a blink passes through the half lids both ways
+            face.Blink();
+            var shown = new List<string>();
+            for (int i = 0; i < 40; i++) { face.Step(1f / 60f); shown.Add(eyes.sprite.name); }
+            CollectionAssert.AreEqual(new[] { "eyes_open", "eyes_half", "eyes_closed", "eyes_half", "eyes_open" }, Runs(shown), string.Join(" ", shown));
+            // the mouth follows a level into closed / half / open, and a line is crossed only by more than its band
+            face.mouthAttack = face.mouthRelease = 0f;
+            string At(float level) { face.voiceLevel = level; face.Step(1f / 60f); return mouth.sprite.name; }
+            Assert.AreEqual("mouth_closed", At(0.1f));
+            Assert.AreEqual("mouth_half", At(0.4f));
+            Assert.AreEqual("mouth_half", At(0.63f), "inside the band: no change");
+            Assert.AreEqual("mouth_open", At(0.7f));
+            Assert.AreEqual("mouth_open", At(0.57f), "inside the band: no change");
+            Assert.AreEqual("mouth_half", At(0.5f));
+            Assert.AreEqual("mouth_closed", At(0f));
+            // the talk motion plays the mouth with no voice
+            face.mouthAttack = 0.03f; face.mouthRelease = 0.09f;
+            drv.motion = RigDriver2D.Motion.Talk;
+            shown.Clear();
+            for (int i = 0; i < 120; i++) { drv.Tick(1f / 60f); shown.Add(mouth.sprite.name); }
+            Assert.Contains("mouth_open", shown);
+            Assert.Contains("mouth_closed", shown);
+            // an expression blends in as an offset and out again
+            drv.motion = RigDriver2D.Motion.Idle;
+            Assert.IsTrue(face.SetExpression("sleepy"));
+            Assert.IsFalse(face.SetExpression("no_such_expression", 1f, false));
+            for (int i = 0; i < 90; i++) face.Step(1f / 60f);
+            Assert.AreEqual("eyes_half", eyes.sprite.name, "sleepy lids");
+            Assert.Less(face.Current.angleY, -5f);
+            face.SetExpression("sleepy", 0f);
+            for (int i = 0; i < 90; i++) face.Step(1f / 60f);
+            Assert.AreEqual("eyes_open", eyes.sprite.name);
+        }
+
+        [Test]
+        public void FaceOffsetsDoNotAccumulateUnderMotionNone()
+        {
+            GameObject go = Spawn(_result.variant);
+            var (drv, face) = Quiet(go);
+            drv.motion = RigDriver2D.Motion.None;
+            face.headSmooth = 0f;
+            Assert.Greater(face.maxShift, 1f, "no shift to test with");
+            Transform faceBone = Bone(go, "face"), neck = Bone(go, "neck"), chest = Bone(go, "chest"), hair = Bone(go, "hair_front_pivot");
+            Vector3 face0 = faceBone.localPosition;
+            Quaternion neck0 = neck.localRotation, chest0 = chest.localRotation, hair0 = hair.localRotation;
+            float ppu = faceBone.GetComponentInParent<RigDriver2D>().GetComponentInChildren<SpriteRenderer>().sprite.pixelsPerUnit;
+            face.angleX = 30f; face.angleZ = 30f;
+            for (int i = 0; i < 200; i++)
+            {
+                drv.Tick(1f / 60f);
+                Assert.AreEqual(face.maxShift / ppu, (faceBone.localPosition - face0).magnitude, 1e-4f, "the head turn adds up, frame " + i);
+                Assert.AreEqual(face.tiltDegrees, Quaternion.Angle(neck0, neck.localRotation), 0.01f, "the tilt adds up, frame " + i);
+                Assert.LessOrEqual(Quaternion.Angle(hair0, hair.localRotation), drv.springMaxAngle + 0.5f, "the spring winds up, frame " + i);
+            }
+            // along the root's x whatever the neck's turn: the face bone's world move has no y in it
+            Vector3 moved = go.transform.InverseTransformVector(neck.TransformVector(faceBone.localPosition - face0));
+            Assert.AreEqual(face.maxShift / ppu, moved.x, 1e-4f);
+            Assert.AreEqual(0f, moved.y, 1e-4f);
+            face.angleX = 0f; face.angleZ = 0f;
+            for (int i = 0; i < 3; i++) drv.Tick(1f / 60f);
+            Assert.Less((faceBone.localPosition - face0).magnitude, 1e-6f, "back where it was");
+            Assert.Less(Quaternion.Angle(neck0, neck.localRotation), 1e-3f);
+            // the driver's own offsets: one flush per frame, the same guard
+            for (int i = 0; i < 10; i++) { drv.AddRot("chest", 2f); drv.AddRot("chest", 3f); drv.ApplyOffsets(); }
+            Assert.AreEqual(5f, Quaternion.Angle(chest0, chest.localRotation), 0.01f, "two calls add up within a frame, frames do not");
+            drv.ClearOffsets();
+            Assert.Less(Quaternion.Angle(chest0, chest.localRotation), 1e-3f);
+            // with a motion the pose is rebuilt each frame and the offset rides on it
+            drv.motion = RigDriver2D.Motion.Idle;
+            face.angleX = 30f;
+            for (int i = 0; i < 30; i++) drv.Tick(1f / 60f);
+            Assert.AreEqual(face.maxShift / ppu, (faceBone.localPosition - face0).magnitude, 1e-4f);
+        }
+
+        [Test]
+        public void HairLagsAHeadTurnAndSwingsBack()
+        {
+            float Swing(float sway, out float settled)
+            {
+                GameObject go = Spawn(_result.variant);
+                var (drv, face) = Quiet(go);
+                drv.motion = RigDriver2D.Motion.None;
+                face.hairSway = sway;
+                Transform hair = Bone(go, "hair_front_pivot");
+                for (int i = 0; i < 60; i++) drv.Tick(1f / 60f);
+                Quaternion rest = hair.localRotation;
+                face.angleX = 30f;
+                float most = 0f;
+                for (int i = 0; i < 300; i++)
+                {
+                    drv.Tick(1f / 60f);
+                    most = Mathf.Max(most, Quaternion.Angle(rest, hair.localRotation));
+                    Assert.LessOrEqual(Quaternion.Angle(rest, hair.localRotation), drv.springMaxAngle + 0.5f, "inside the clamp, frame " + i);
+                }
+                settled = Quaternion.Angle(rest, hair.localRotation);
+                return most;
+            }
+            float still = Swing(0f, out float _);
+            float swung = Swing(0.08f, out float settled);
+            Assert.Greater(swung, 1f, "the turn leaves the hair behind");
+            Assert.Greater(swung, still * 1.5f, "more than the carried pivot alone");
+            Assert.Less(settled, 0.5f, "and it comes back to rest");
+        }
+
+        [Test]
+        public void OldRigFileWithoutFaceStillRigsAndBlinks()
+        {
+            const string psb = Folder + "/Courier2D_old.psb";
+            WriteWithRigFile(psb, "");
+            AutoRig2D.Result r = AutoRig2D.Rig(psb, new AutoRig2D.Options());
+            Assert.IsTrue(r.Ok, r.ToJson());
+            Assert.IsTrue(r.faceDriver, "the variant has no FaceDriver2D: " + r.ToJson());
+            // on this skeleton (the bag rides the wrist, beside the hip) the body lean goes over the
+            // hole limit, which is reported and fails nothing
+            Assert.IsTrue(r.notes.Any(n => n.Contains("face.bodyAngleX-10") && n.Contains("report only")), r.ToJson());
+            Assert.AreEqual("layers", r.faceSource);
+            var (drv, face) = Quiet(Spawn(r.variant));
+            face.blink = true; face.blinkInterval = 0.5f; face.Restart();
+            SpriteRenderer eyes = drv.eyes[0].GetComponent<SpriteRenderer>();
+            var shown = new List<string>();
+            for (int i = 0; i < 180; i++) { drv.Tick(1f / 60f); shown.Add(eyes.sprite.name); }
+            List<string> runs = Runs(shown);
+            int shut = runs.IndexOf("eyes_closed");
+            Assert.GreaterOrEqual(shut, 1, "no blink in three seconds: " + string.Join(" ", runs));
+            Assert.Greater(runs.LastIndexOf("eyes_open"), shut, "the eyes never open again: " + string.Join(" ", runs));
+            Assert.AreEqual(0, face.parallax.Length, "no face bone in this rig file: nothing shifts");
+            // a variant from before FaceDriver2D: the next run adds the component and says so
+            GameObject root = PrefabUtility.LoadPrefabContents(r.variant);
+            Object.DestroyImmediate(root.GetComponent<FaceDriver2D>());
+            PrefabUtility.SaveAsPrefabAsset(root, r.variant);
+            PrefabUtility.UnloadPrefabContents(root);
+            Assert.IsNull(AssetDatabase.LoadAssetAtPath<GameObject>(r.variant).GetComponent<FaceDriver2D>());
+            AutoRig2D.Result again = AutoRig2D.Rig(psb, new AutoRig2D.Options());
+            Assert.IsTrue(again.Ok, again.ToJson());
+            Assert.IsTrue(again.notes.Any(n => n.Contains("FaceDriver2D added")), again.ToJson());
+            Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<GameObject>(r.variant).GetComponent<FaceDriver2D>());
+            AutoRig2D.Result third = AutoRig2D.Rig(psb, new AutoRig2D.Options());
+            Assert.IsTrue(third.notes.Any(n => n.StartsWith("variant kept as it is")), third.ToJson());
+        }
+
+        [Test]
+        public void FaceGatesPassTheFaceRigAndCatchAnIrisPushedOutside()
+        {
+            AutoRig2D.Result r = FaceRig();
+            Assert.IsTrue(r.Ok, r.ToJson());
+            Assert.AreEqual(2, r.faceGaze, "a pupil bone per iris: " + r.ToJson());
+            Assert.LessOrEqual(r.irisOutside, AutoRig2D.MaxIrisOutside, r.ToJson());
+            Assert.AreEqual(0, r.closedIris, r.ToJson());
+            Assert.GreaterOrEqual(r.featureInside, AutoRig2D.MinFeatureInside, r.ToJson());
+            Assert.That(r.faceStep, Is.GreaterThan(0f).And.LessThan(20f), "face.step: " + r.ToJson());
+            Assert.Greater(r.faceHoles.Count, 10, r.ToJson());
+            // the gaze really moves the iris, inside the white
+            GameObject go = Spawn(r.variant);
+            var (_, face) = Quiet(go);
+            Transform pupil = Bone(go, "pupil_L");
+            Vector3 at = pupil.position;
+            face.Pose(new FaceDriver2D.Values { eyeOpen = 1f, eyeBallX = 1f });
+            float ppu = go.GetComponentInChildren<SpriteRenderer>().sprite.pixelsPerUnit;
+            Assert.AreEqual(face.gaze[0].rx, (pupil.position.x - at.x) * ppu, 0.01f);
+            Assert.Greater(face.gaze[0].rx, 1f);
+            // a gaze travel too long for the eye: the iris leaves the opening onto the skin
+            float[] rx = Travel(r.variant, 14f);
+            try
+            {
+                AutoRig2D.Result bad = AutoRig2D.PoseCheck(FacePsb);
+                Assert.Greater(bad.irisOutside, AutoRig2D.MaxIrisOutside, bad.ToJson());
+                Assert.IsTrue((AutoRig2D.FaceGatesFail ? bad.problems : bad.notes).Any(p => p.Contains("face.iris_inside")), bad.ToJson());
+                Assert.AreEqual(AutoRig2D.FaceGatesFail, !bad.Ok);
+                Assert.IsFalse(bad.problems.Any(p => p.StartsWith("pose gate")), "only face gates fail: " + bad.ToJson());
+            }
+            finally { Travel(r.variant, 0f, rx); }
+            Assert.IsTrue(AutoRig2D.PoseCheck(FacePsb).Ok, "the variant was not put back");
+        }
+
+        // sets every gaze travel of a variant (or puts `back` back); returns what it was
+        static float[] Travel(string variant, float rx, float[] back = null)
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(variant);
+            var fd = root.GetComponent<FaceDriver2D>();
+            float[] was = fd.gaze.Select(g => g.rx).ToArray();
+            for (int i = 0; i < fd.gaze.Length; i++) fd.gaze[i].rx = back != null ? back[i] : rx;
+            PrefabUtility.SaveAsPrefabAsset(root, variant);
+            PrefabUtility.UnloadPrefabContents(root);
+            return was;
+        }
+
+        [Test]
+        public void ClosedLidsThatLeaveTheIrisShowingAreCaught()
+        {
+            // closed lids drawn as a thin line, as a careless split leaves them: the iris shows round it
+            const string psb = Folder + "/Courier2D_thin.psb";
+            File.WriteAllBytes(psb, SyntheticPsb.Courier(W, H, true, true));
+            AssetDatabase.ImportAsset(psb, ImportAssetOptions.ForceSynchronousImport);
+            AutoRig2D.Result r = AutoRig2D.Rig(psb, new AutoRig2D.Options());
+            Assert.Greater(r.closedIris, 0, r.ToJson());
+            Assert.IsTrue((AutoRig2D.FaceGatesFail ? r.problems : r.notes).Any(p => p.Contains("face.closed_hides_iris")), r.ToJson());
+            Assert.IsFalse(r.problems.Any(p => p.StartsWith("pose gate")), "only the face gate fails: " + r.ToJson());
+        }
+
+        [Test]
+        public void FaceBlockIsReadAndItsBonesRenamed()
+        {
+            const string json = "{\"schema\":\"rig2d/1\",\"width\":200,\"height\":320,\"y_down\":true,\"view\":\"front\",\"bones\":[" +
+                "{\"name\":\"hips\",\"parent\":\"\",\"hx\":100,\"hy\":175,\"tx\":100,\"ty\":134}," +
+                "{\"name\":\"head\",\"parent\":\"hips\",\"hx\":100,\"hy\":77,\"tx\":100,\"ty\":16}," +
+                "{\"name\":\"face\",\"parent\":\"head\",\"hx\":100,\"hy\":52,\"tx\":100,\"ty\":46}," +
+                "{\"name\":\"hair\",\"parent\":\"head\",\"hx\":100,\"hy\":20,\"tx\":100,\"ty\":32}," +
+                "{\"name\":\"hair_back\",\"parent\":\"head\",\"hx\":100,\"hy\":30,\"tx\":100,\"ty\":70}," +
+                "{\"name\":\"head_fwd\",\"parent\":\"head\",\"hx\":100,\"hy\":50,\"tx\":100,\"ty\":40}," +
+                "{\"name\":\"hair_fwd\",\"parent\":\"hair\",\"hx\":100,\"hy\":20,\"tx\":100,\"ty\":30}," +
+                "{\"name\":\"hair_back_fwd\",\"parent\":\"hair_back\",\"hx\":100,\"hy\":30,\"tx\":100,\"ty\":40}," +
+                "{\"name\":\"pupil_L\",\"parent\":\"face\",\"hx\":112,\"hy\":42,\"tx\":112,\"ty\":39}]," +
+                "\"face\":{\"head_w\":64,\"max_shift\":3.8,\"parallax\":[{\"bone\":\"face\",\"k\":1},{\"bone\":\"hair\",\"k\":1.4}," +
+                "{\"bone\":\"hair_back\",\"k\":-0.6},{\"bone\":\"head_fwd\",\"k\":1}],\"gaze\":[{\"bone\":\"pupil_L\",\"rx\":3,\"ry\":2}]}}";
+            var problems = new List<string>();
+            Assert.IsTrue(Rig2DLayout.ReadRigJson(json, out Rig2DLayout.RigFile rig, problems), string.Join("; ", problems));
+            Assert.IsNotNull(rig.face);
+            Assert.AreEqual("rig.json", rig.face.source);
+            Assert.AreEqual(64f, rig.face.headW, 1e-4f);
+            Assert.AreEqual(3.8f, rig.face.maxShift, 1e-4f);
+            Assert.AreEqual(("pupil_L", 3f, 2f), rig.face.gaze[0]);
+            var notes = new List<string>();
+            Rig2DLayout.NormalizeBoneNames(rig.bones, rig.parts, new[] { "head", "hair_front", "hair_back", "eyes_open", "iris_L" }, notes, rig.face);
+            CollectionAssert.AreEqual(new[] { "face", "hair_front_pivot", "hair_back_pivot", "head_fwd" }, rig.face.parallax.Select(p => p.bone).ToList());
+            CollectionAssert.AreEqual(new[] { 1f, 1.4f, -0.6f, 1f }, rig.face.parallax.Select(p => p.k).ToList());
+            Assert.AreEqual("hair_front_pivot", rig.bones.First(b => b.name == "hair_fwd").parent);
+            // the swinging bones are springs; the depth bones only shift
+            Assert.IsTrue(Rig2DLayout.IsSpring("hair_front_pivot") && Rig2DLayout.IsSpring("hair_back_pivot"));
+            Assert.IsFalse(Rig2DLayout.IsSpring("hair_fwd") || Rig2DLayout.IsSpring("hair_back_fwd") || Rig2DLayout.IsSpring("head_fwd"));
+            // a layer that takes a bone's name renames the bone, and the block follows
+            Assert.IsTrue(Rig2DLayout.ReadRigJson(json, out rig, problems = new List<string>()));
+            Rig2DLayout.NormalizeBoneNames(rig.bones, rig.parts, new[] { "face" }, notes, rig.face);
+            Assert.AreEqual("face_bone", rig.face.parallax[0].bone);
+            // a file with no block reads as before; a block naming a bone the file lacks is refused
+            Assert.IsTrue(Rig2DLayout.ReadRigJson(json.Substring(0, json.IndexOf(",\"face\":{")) + "}", out rig, problems = new List<string>()));
+            Assert.IsNull(rig.face);
+            Assert.IsFalse(Rig2DLayout.ReadRigJson(json.Replace("\"bone\":\"head_fwd\"", "\"bone\":\"neck_fwd\""), out _, problems = new List<string>()));
+            Assert.IsTrue(problems.Any(p => p.Contains("face names a missing bone neck_fwd")), string.Join("; ", problems));
+            // the new face layers: an iris rides its own pupil bone, and no side token is a swap state
+            Assert.IsTrue(Rig2DLayout.IsFace("iris_L") && Rig2DLayout.IsFace("eye_white_R") && Rig2DLayout.IsIris("iris_near"));
+            var groups = Rig2DLayout.SwapGroups(new[] { "eyes_open", "eyes_half", "eyes_closed", "iris_L", "iris_R", "eye_white_L", "eye_white_R", "mouth_closed", "mouth_half", "mouth_open", "hair_back" });
+            CollectionAssert.AreEquivalent(new[] { "eyes", "mouth" }, groups.Keys.ToList());
+            CollectionAssert.AreEquivalent(new[] { "open", "half", "closed" }, groups["eyes"].Select(x => x.label).ToList());
+        }
+
+        [Test]
+        public void RigFileFaceBlockDrivesAPartWithThreeBones()
+        {
+            // a rig file with a face block, a depth bone and a hair part that lists four bones (out
+            // of skeleton order, one of them unused) with two weights per vertex, as a splitter
+            // writes them for a head turn by depth
+            const string psb = Folder + "/Courier2D_depth.psb";
+            string Row(string n, string parent, float hx, float hy, float tx, float ty) =>
+                $"{{\"name\":\"{n}\",\"parent\":\"{parent}\",\"hx\":{hx},\"hy\":{H - hy},\"tx\":{tx},\"ty\":{H - ty}}}";
+            WriteWithRigFile(psb,
+                ",\"parts\":[{\"name\":\"hair_front\",\"bones\":[\"hair_fwd\",\"hair\",\"face\",\"head\"],\"verts\":[69,13,131,13,131,35,69,35]," +
+                "\"indices\":[0,1,2,0,2,3],\"bw\":[3,0.5,0,0.5, 1,0.7,0,0.3, 3,1,1,0, 1,0.6,3,0.4]}]," +
+                "\"face\":{\"head_w\":64,\"max_shift\":4,\"parallax\":[{\"bone\":\"face\",\"k\":1},{\"bone\":\"hair\",\"k\":1.4},{\"bone\":\"hair_fwd\",\"k\":1}],\"gaze\":[]}",
+                Row("face", "head", 100, 268, 100, 274), Row("hair", "head", 100, 302, 100, 288), Row("hair_fwd", "hair", 100, 302, 100, 292));
+            AutoRig2D.Result r = AutoRig2D.Rig(psb, new AutoRig2D.Options());
+            Assert.IsTrue(r.Ok, r.ToJson());
+            Assert.AreEqual("rig.json", r.faceSource);
+            Assert.AreEqual(3, r.faceParallax);
+            Assert.IsTrue(r.parts.Any(p => p.StartsWith("hair_front: hair_fwd+hair_front_pivot+face+neck v4 ")), "the rig file's mesh was not kept: " + r.ToJson());
+            GameObject go = Spawn(r.variant);
+            var (drv, face) = Quiet(go);
+            CollectionAssert.AreEqual(new[] { "face", "hair_front_pivot", "hair_fwd" }, face.parallax.Select(p => p.bone).ToList(), "the block's bones follow the renames");
+            Assert.AreEqual(4f, face.maxShift, 1e-4f);
+            Assert.IsFalse(drv.springBones.Any(t => t.name == "hair_fwd"), "a depth bone is not a spring");
+            Assert.IsTrue(drv.springBones.Any(t => t.name == "hair_front_pivot"));
+            SpriteSkin hair = go.GetComponentsInChildren<SpriteSkin>().First(k => k.name == "hair_front");
+            Assert.AreEqual(SpriteSkinState.Ready, AutoRig2D.SkinState(hair));
+            // the sprite's own bone list runs parents first, whatever order the part listed them in
+            CollectionAssert.AreEqual(new[] { "neck", "face", "hair_front_pivot", "hair_fwd" }, hair.boneTransforms.Select(t => t.name).ToList());
+            Sprite hairSprite = hair.GetComponent<SpriteRenderer>().sprite;
+            Vector3[] at = hairSprite.GetVertexAttribute<Vector3>(VertexAttribute.Position).ToArray();
+            BoneWeight[] bws = hairSprite.GetVertexAttribute<BoneWeight>(VertexAttribute.BlendWeight).ToArray();
+            Assert.AreEqual(4, bws.Length);
+            // each vertex keeps its two weights on the bones the file named: the top left one (image
+            // 69,13) is half neck, half hair_fwd
+            int topLeft = Enumerable.Range(0, 4).OrderBy(i => at[i].x - at[i].y).First();
+            var names = new Dictionary<string, float>();
+            void Add(int bone, float w) { if (w > 0f) names[hair.boneTransforms[bone].name] = w; }
+            Add(bws[topLeft].boneIndex0, bws[topLeft].weight0); Add(bws[topLeft].boneIndex1, bws[topLeft].weight1);
+            Add(bws[topLeft].boneIndex2, bws[topLeft].weight2); Add(bws[topLeft].boneIndex3, bws[topLeft].weight3);
+            CollectionAssert.AreEquivalent(new[] { "neck", "hair_fwd" }, names.Keys.ToList());
+            Assert.AreEqual(0.5f, names["neck"], 1e-3f);
+            foreach (BoneWeight b in hair.GetComponent<SpriteRenderer>().sprite.GetVertexAttribute<BoneWeight>(VertexAttribute.BlendWeight).ToArray())
+                Assert.AreEqual(1f, b.weight0 + b.weight1 + b.weight2 + b.weight3, 1e-3f);
+            // the head turned to +30: face 4 px, hair pivot 5.6 px, the depth bone 4 px more; each
+            // vertex moves by its two weights of those
+            float ppu = hairSprite.pixelsPerUnit;
+            Vector2[] rest = PoseRaster2D.Skin(hair);
+            float faceX = Bone(go, "face").position.x;
+            face.Pose(new FaceDriver2D.Values { eyeOpen = 1f, angleX = 30f });
+            Vector2[] turned = PoseRaster2D.Skin(hair);
+            Assert.AreEqual(4, rest.Length);
+            float[] moved = rest.Select((p, i) => (turned[i].x - p.x) * ppu).OrderBy(x => x).ToArray();
+            float[] want = { 0f, 0.6f * 5.6f, 0.5f * 9.6f, 0.7f * 5.6f + 0.3f * 9.6f };
+            for (int i = 0; i < 4; i++) Assert.AreEqual(want[i], moved[i], 0.05f, "vertex moves (px): " + string.Join(", ", moved));
+            for (int i = 0; i < 4; i++) Assert.AreEqual(0f, (turned[i].y - rest[i].y) * ppu, 0.05f);
+            Assert.AreEqual(4f, (Bone(go, "face").position.x - faceX) * ppu, 0.05f, "the face bone shifts by max_shift");
+        }
+
+        [Test]
+        public void CompositeUnionEqualsTheUnorderedRaster()
+        {
+            // the pose gate's numbers come from the union of the ordered composite: it is, cell for
+            // cell, what one unordered pass over the same triangles draws, at rest and posed
+            GameObject go = Spawn(_result.variant);
+            var drv = go.GetComponent<RigDriver2D>();
+            drv.Bind();
+            Texture2D tex = Readable();
+            SpriteSkin[] skins = go.GetComponentsInChildren<SpriteSkin>().Where(k => k.GetComponent<SpriteRenderer>().sprite != null).ToArray();
+            float ppu = skins[0].GetComponent<SpriteRenderer>().sprite.pixelsPerUnit;
+            Vector2 offset = new Vector2(W, H) * 0.5f;
+            int x0 = -W / 2, y0 = -H / 2, w = 2 * W, h = 2 * H;
+            foreach (string pose in new[] { "rest", "armup", "combo" })
+            {
+                drv.ResetPose();
+                if (pose != "rest") drv.PoseArmUp();
+                if (pose == "combo") { drv.PoseHeadTurn(); drv.PoseCrouch(); }
+                List<PoseRaster2D.Layer> layers = PoseRaster2D.Layers(skins, ppu, offset);
+                var tris = new List<PoseRaster2D.Tri>();
+                foreach (SpriteSkin sk in skins) tris.AddRange(PoseRaster2D.Layers(new[] { sk }, ppu, offset)[0].tris);   // the skins' own order
+                foreach (Texture2D t in new[] { tex, null })
+                {
+                    PoseRaster2D.Frame f = PoseRaster2D.Composite(layers, t, x0, y0, w, h);
+                    bool[] union = f.Union(), flat = Unordered(tris, t, x0, y0, w, h);
+                    int on = 0;
+                    for (int i = 0; i < union.Length; i++) { if (union[i] != flat[i]) Assert.Fail($"{pose}: cell {i % w},{i / w} differs"); if (union[i]) on++; }
+                    Assert.Greater(on, 5000, pose + ": nothing drawn");
+                    // each cell's layer is the frontmost that draws it
+                    for (int l = 0; l < layers.Count; l++)
+                    {
+                        bool[] own = PoseRaster2D.Own(layers[l], t, x0, y0, w, h);
+                        for (int i = 0; i < own.Length; i++)
+                        {
+                            if (f.top[i] == l) Assert.IsTrue(own[i], $"{pose}: {layers[l].name} is on top of a cell it does not draw");
+                            else if (own[i]) Assert.Greater(f.top[i], l, $"{pose}: {layers[l].name} is hidden by a layer behind it");
+                        }
+                    }
+                }
+                // the eyes are drawn over the head
+                Assert.Less(layers.FindIndex(l => l.name == "head"), layers.FindIndex(l => l.name == "eyes_open"));
+            }
+            Assert.AreEqual(PoseRaster2D.ClosingGain(new bool[9], 3, 3), 0);
+        }
+
+        // one pass over the triangles in the order given, a cell on once any triangle draws it
+        static bool[] Unordered(List<PoseRaster2D.Tri> tris, Texture2D tex, int x0, int y0, int W, int H)
+        {
+            var on = new bool[W * H];
+            foreach (var tr in tris)
+            {
+                float den = (tr.b.y - tr.c.y) * (tr.a.x - tr.c.x) + (tr.c.x - tr.b.x) * (tr.a.y - tr.c.y);
+                if (Mathf.Abs(den) < 1e-9f) continue;
+                int xa = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(tr.a.x, Mathf.Min(tr.b.x, tr.c.x))) - x0), xb = Mathf.Min(W - 1, Mathf.CeilToInt(Mathf.Max(tr.a.x, Mathf.Max(tr.b.x, tr.c.x))) - x0);
+                int ya = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(tr.a.y, Mathf.Min(tr.b.y, tr.c.y))) - y0), yb = Mathf.Min(H - 1, Mathf.CeilToInt(Mathf.Max(tr.a.y, Mathf.Max(tr.b.y, tr.c.y))) - y0);
+                for (int y = ya; y <= yb; y++)
+                    for (int x = xa; x <= xb; x++)
+                    {
+                        if (on[y * W + x]) continue;
+                        float px = x0 + x + 0.5f, py = y0 + y + 0.5f;
+                        float l1 = ((tr.b.y - tr.c.y) * (px - tr.c.x) + (tr.c.x - tr.b.x) * (py - tr.c.y)) / den;
+                        float l2 = ((tr.c.y - tr.a.y) * (px - tr.c.x) + (tr.a.x - tr.c.x) * (py - tr.c.y)) / den;
+                        float l3 = 1f - l1 - l2;
+                        if (l1 < -1e-4f || l2 < -1e-4f || l3 < -1e-4f) continue;
+                        Vector2 u = l1 * tr.ua + l2 * tr.ub + l3 * tr.uc;
+                        if (tex == null || tex.GetPixelBilinear(u.x, u.y).a >= 0.5f) on[y * W + x] = true;
+                    }
+            }
+            return on;
+        }
+
+        [Test]
+        public void NormalMapIsRepackedToTheAtlasLayout()
+        {
+            // a normal map over the document whose red is the pixel's x and green half its y: after
+            // the repack every sprite's atlas rectangle holds the texels of its own layer
+            const string psb = Folder + "/Courier2D_lit.psb";
+            string normal = Folder + "/Courier2D_lit.normal.png";
+            File.WriteAllBytes(psb, SyntheticPsb.Courier(W, H));
+            AssetDatabase.ImportAsset(psb, ImportAssetOptions.ForceSynchronousImport);
+            var doc = new Texture2D(W, H, TextureFormat.RGBA32, false, true);
+            var px = new Color32[W * H];
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) px[y * W + x] = new Color32((byte)x, (byte)(y / 2), 255, 255);
+            doc.SetPixels32(px);
+            File.WriteAllBytes(normal, doc.EncodeToPNG());
+            Object.DestroyImmediate(doc);
+            AutoRig2D.Result r = AutoRig2D.Rig(psb, new AutoRig2D.Options { normals = normal });
+            Assert.IsTrue(r.Ok, r.ToJson());
+            Assert.IsNotNull(r.normals, r.ToJson());
+            var packed = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+            _madeObjects.Add(packed);
+            Assert.IsTrue(packed.LoadImage(File.ReadAllBytes(r.normals)));
+            var f = new SpriteDataProviderFactories();
+            f.Init();
+            var dp = f.GetSpriteEditorDataProviderFromObject(AssetImporter.GetAtPath(psb));
+            dp.InitSpriteEditorDataProvider();
+            var cd = dp.GetDataProvider<UnityEditor.U2D.Animation.ICharacterDataProvider>().GetCharacterData();
+            Sprite[] sprites = AssetDatabase.LoadAllAssetsAtPath(psb).OfType<Sprite>().ToArray();
+            Assert.AreEqual(SyntheticPsb.LayerCount, sprites.Length);
+            Assert.AreEqual(sprites[0].texture.width, packed.width, "the normal atlas is the size of the sprite atlas");
+            Assert.AreEqual(sprites[0].texture.height, packed.height);
+            int checkedTexels = 0;
+            foreach (SpriteRect rect in dp.GetSpriteRects())
+            {
+                Sprite s = sprites.First(x => x.name == rect.name);
+                var secondary = new SecondarySpriteTexture[s.GetSecondaryTextureCount()];
+                s.GetSecondaryTextures(secondary);
+                Assert.IsTrue(secondary.Any(t => t.name == "_NormalMap" && t.texture != null), rect.name + " has no _NormalMap");
+                RectInt d = cd.parts.First(p => p.spriteId == rect.spriteID.ToString()).spritePosition;
+                Assert.AreEqual(d.width, Mathf.RoundToInt(s.textureRect.width), rect.name);
+                // the sprite's own texture rectangle (what its UVs address), corner to corner
+                foreach (var (ox, oy) in new[] { (0, 0), (d.width - 1, 0), (0, d.height - 1), (d.width - 1, d.height - 1), (d.width / 2, d.height / 2) })
+                {
+                    Color32 n = packed.GetPixel(Mathf.RoundToInt(s.textureRect.x) + ox, Mathf.RoundToInt(s.textureRect.y) + oy);
+                    Assert.AreEqual((byte)(d.x + ox), n.r, $"{rect.name} texel {ox},{oy}: x");
+                    Assert.AreEqual((byte)((d.y + oy) / 2), n.g, $"{rect.name} texel {ox},{oy}: y");
+                    checkedTexels++;
+                }
+            }
+            Assert.AreEqual(5 * SyntheticPsb.LayerCount, checkedTexels);
+            // a map of another size is refused
+            var small = new Texture2D(8, 8, TextureFormat.RGBA32, false, true);
+            File.WriteAllBytes(normal, small.EncodeToPNG());
+            Object.DestroyImmediate(small);
+            AutoRig2D.Result bad = AutoRig2D.Rig(psb, new AutoRig2D.Options { normals = normal });
+            Assert.IsTrue(bad.problems.Any(p => p.Contains("the document is")), bad.ToJson());
         }
 
         static Texture2D Readable()
@@ -560,12 +1176,16 @@ namespace UnityDev.Rig2D.Tests
             static Shape Capsule(float ax, float ay, float bx, float by, float r) => (x, y) =>
                 Rig2DLayout.SegmentDistance(new Vector2(x, y), new Vector2(ax, ay), new Vector2(bx, by)) <= r;
             static Shape Or(Shape a, Shape b) => (x, y) => a(x, y) || b(x, y);
+            static Shape Minus(Shape a, Shape b) => (x, y) => a(x, y) && !b(x, y);
 
-            public static byte[] Courier(int w, int h)
+            /// <summary>The courier. With `face`, a face to animate: an eye white and an iris per
+            /// side under lids with an opening (open, half, closed), a half-open mouth and back
+            /// hair; `thinLids` draws the closed lids as a line that leaves the iris showing.</summary>
+            public static byte[] Courier(int w, int h, bool face = false, bool thinLids = false)
             {
                 // bottom to top, as the file stores them
-                var hidden = new HashSet<string> { "eyes_closed", "mouth_open" };   // saved hidden, as a splitter does
-                var layers = new (string name, Shape shape, Color32 colour)[]
+                var hidden = new HashSet<string> { "eyes_closed", "mouth_open", "eyes_half", "mouth_half" };   // saved hidden, as a splitter does
+                var layers = new List<(string name, Shape shape, Color32 colour)>
                 {
                     ("leg_R", Capsule(86, 140, 82, 32, 12), new Color32(40, 50, 90, 255)),
                     ("foot_R", Ellipse(78, 24, 16, 9), new Color32(30, 30, 30, 255)),
@@ -585,6 +1205,27 @@ namespace UnityDev.Rig2D.Tests
                     ("hand_L", Circle(147, 142, 10), new Color32(240, 200, 170, 255)),
                     ("hair_front", Ellipse(100, 296, 30, 10), new Color32(60, 40, 30, 255)),
                 };
+                if (face)
+                {
+                    // the character's left eye is on screen right
+                    Shape lidL = Box(103, 271, 121, 285), lidR = Box(79, 271, 97, 285);
+                    Shape Lids(float cy, float ry) => Or(Minus(lidL, Ellipse(112, cy, 6, ry)), Minus(lidR, Ellipse(88, cy, 6, ry)));
+                    var skin = new Color32(225, 180, 150, 255);
+                    int at = layers.FindIndex(l => l.name == "eyes_open");
+                    layers.RemoveAll(l => l.name == "eyes_open" || l.name == "eyes_closed");
+                    layers.InsertRange(at, new (string, Shape, Color32)[]
+                    {
+                        ("eye_white_R", Ellipse(88, 278, 7, 5), new Color32(250, 250, 250, 255)),
+                        ("eye_white_L", Ellipse(112, 278, 7, 5), new Color32(250, 250, 250, 255)),
+                        ("iris_R", Circle(88, 278, 3), new Color32(40, 90, 160, 255)),
+                        ("iris_L", Circle(112, 278, 3), new Color32(40, 90, 160, 255)),
+                        ("eyes_open", Lids(278, 4), skin),
+                        ("eyes_half", Lids(277, 2), skin),
+                        ("eyes_closed", thinLids ? Or(Box(103, 277, 121, 279), Box(79, 277, 97, 279)) : Or(lidL, lidR), skin),
+                    });
+                    layers.Insert(layers.FindIndex(l => l.name == "mouth_open"), ("mouth_half", Ellipse(100, 256, 6, 3), new Color32(100, 30, 30, 255)));
+                    layers.Insert(layers.FindIndex(l => l.name == "head"), ("hair_back", Ellipse(100, 270, 35, 28), new Color32(50, 34, 26, 255)));
+                }
                 var b = new List<byte>();
                 void U16(int v) { b.Add((byte)(v >> 8)); b.Add((byte)v); }
                 void U32(long v) { for (int s = 24; s >= 0; s -= 8) b.Add((byte)(v >> s)); }
@@ -598,11 +1239,11 @@ namespace UnityDev.Rig2D.Tests
                 U32(0); U32(0);                              // colour mode data, image resources
                 int lmi = b.Count; U64(0);
                 int li = b.Count; U64(0);
-                U16(layers.Length);
+                U16(layers.Count);
                 // records: crop each layer to its opaque box (image rows, y down)
                 var crops = new List<(int top, int left, int bottom, int right, byte[][] planes)>();
                 var comp = new Color32[w * h];
-                for (int n = 0; n < layers.Length; n++)
+                for (int n = 0; n < layers.Count; n++)
                 {
                     var (name, shape, colour) = layers[n];
                     int top = h, left = w, bottom = 0, right = 0;

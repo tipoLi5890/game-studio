@@ -17,6 +17,8 @@ hint, not a substitute for live validation — verify every name with
 | Pixal3D / TRELLIS.2 image to model | `3d_pixal3d_trellis2_image_to_model.json` |
 | Pixal3D multi-view to model | `3d_pixal3d_multi_views.json` |
 | P-H3-Image image edit | `image_p_h3_image_edit.json` |
+| Marigold v2 depth | `image_marigold_v2_depth_estimation.json` |
+| Marigold v2 surface normals | `image_marigold_v2_surface_normal_estimation.json` |
 
 ## H3 model-family mapping
 
@@ -91,6 +93,26 @@ and forbids training other models on the outputs: the ledger's licence source is
 
 It is its own model family although it loads the H3 video FL2VA file: the LoRA, text encoder and VAE
 differ, so free before switching to or from H3 video, Qwen image edit, Qwen-Image-Layered or 3D.
+
+## Depth and normal components
+
+Marigold v2 (Apache-2.0; ledger source `marigold-v2`) estimates a relative depth map and a surface
+normal map from one picture: `scripts/depth_map.py` with `templates/marigold_v2_depth_api.json` and
+`templates/marigold_v2_normals_api.json`. Each task is a LoRA, a fine-tuned VAE decoder and a stored
+conditioning on the Qwen-Image-Edit-2509 diffusion model; no text encoder is loaded. Nodes:
+`ConditioningLoader`, `ModelSamplingAuraFlow` with `sampling: img_to_img_velocity`, `ManualSigmas`
+`"0.5, 0"`, `MarigoldV2PostProcess`, and `SaveImageAdvanced` for a 32-bit float EXR or a 16-bit PNG.
+It is its own model family (the 2509 base is not the 2511 image-edit file): free before and after.
+
+| Role | Folder | Installed filename |
+|---|---|---|
+| Qwen-Image-Edit-2509 diffusion model (base) | `diffusion_models` | `qwen_image_edit_2509_int8_convrot.safetensors` |
+| Depth LoRA | `loras` | `marigold_v2_depth_log_stage2.safetensors` |
+| Depth VAE | `vae` | `marigold_v2_depth_log_stage2_vae.safetensors` |
+| Depth conditioning | `embeddings` | `marigold_v2_depth_conditioning.safetensors` |
+| Normals LoRA | `loras` | `marigold_v2_normals.safetensors` |
+| Normals VAE | `vae` | `marigold_v2_normals_vae.safetensors` |
+| Normals conditioning | `embeddings` | `marigold_v2_normals_conditioning.safetensors` |
 
 ## Layered image components
 

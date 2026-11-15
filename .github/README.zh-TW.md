@@ -194,7 +194,7 @@ claude plugin install unity-dev@unity-dev
 [`unity-2d-animation`](../skills/unity-2d-animation/SKILL.md) →
 [`unity-2d-rendering`](../skills/unity-2d-rendering/SKILL.md)
 
-圖在你自己的 ComfyUI 上拆成每個會動的部位一層，手臂和頭髮擋住的地方由 Qwen-Image-Edit 補畫，Unity 再替 PSB 寫入骨頭、網格和權重，不必進 Skinning Editor；街景由 Qwen-Image-Layered 依深度拆層（兩者都是 Apache-2.0），做成視差捲動，道具不會和自己的複本並排。同一套圖層也會輸出成 Live2D Cubism 可直接匯入的 PSD，再由人在 Cubism Editor 裡依 Live2D 自己的授權綁定。
+圖在你自己的 ComfyUI 上拆成每個會動的部位一層，手臂和頭髮擋住的地方由 Qwen-Image-Edit 補畫，Unity 再替 PSB 寫入骨頭、網格和權重，不必進 Skinning Editor；街景由 Qwen-Image-Layered 依深度拆層（兩者都是 Apache-2.0），做成視差捲動，道具不會和自己的複本並排。同一套圖層也會輸出成 Live2D Cubism 可直接匯入的 PSD，再由人在 Cubism Editor 裡依 Live2D 自己的授權綁定。臉部由與 Cubism 相同範圍的參數驅動（頭部角度、睜眼、視線、張嘴），內建眨眼、視線跟隨與口型同步，轉頭依 Marigold v2（Apache-2.0）的深度位移；保留原姿勢的圖則做成會呼吸、眨眼、說話的立繪。
 
 ### 2D 綁骨上的道具和滑板
 

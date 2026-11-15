@@ -409,6 +409,12 @@ versions and each licence's limits (commercial use, territory, attribution).
   <https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning>,
   <https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct>, <https://huggingface.co/Qwen/Qwen-Image>
 - **Qwen-Image-Layered** — Apache-2.0: <https://huggingface.co/Qwen/Qwen-Image-Layered>
+- **Marigold v2** (depth and surface normals; HUAWEI Bayer Lab, EPFL, University of Bologna) on
+  **Qwen-Image-Edit-2509** — Apache-2.0: <https://huggingface.co/huawei-bayerlab/marigold-v2-0>
+  (repackaged at <https://huggingface.co/Comfy-Org/marigold-v2-0>),
+  <https://huggingface.co/Qwen/Qwen-Image-Edit-2509>; its training sets' terms:
+  <https://europe.naverlabs.com/proxy-virtual-worlds-vkitti-2/> (CC BY-NC-SA 3.0),
+  <https://github.com/apple/ml-hypersim> (CC BY-SA 3.0)
 - **P-H3-Image** (Pruna AI), based on MiniMax H3 — MiniMax H3 Community License Agreement:
   <https://huggingface.co/PrunaAI/p-h3-image-comfy>, <https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE>;
   its **Qwen3-VL-4B** text-encoder parts and its **Qwen3.5-9B** prompt upsampler — Apache-2.0:

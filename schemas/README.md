@@ -160,8 +160,21 @@ old dialect.
 - **`layers`** is the layer order, top to bottom, and every name is the PSB layer's name: a renamed
   layer loses its rig, so the auto-rig runs again after any rename.
 - **`view`** is `front` (sides `R`, `L`: the character's own) or `side` (sides `near`, `far`, with
-  `facing` `right` or `left`). **`swaps`** names the layer pairs a Sprite Resolver switches
-  (eyes open/closed, mouth closed/open).
+  `facing` `right` or `left`). **`swaps`** names the layers a Sprite Resolver switches, per
+  category, with one label each: eyes open, half, closed; mouth closed, half, open. The half state is
+  there only when its fill read as one, so a reader takes the labels it finds.
+- **`face`** (optional) is what the head turn and the gaze move, in canvas pixels: `head_w`,
+  `max_shift` (the largest shift the split's gate found safe; 0 when the face has no room),
+  `parallax` `[{bone, k}]` and `gaze` `[{bone, rx, ry}]`. A parallax bone is translated by
+  (angle / 30) x k x `max_shift` px, along x for angleX and y for angleY. Turning by group, the list
+  is `face` 1, `hair` 1.4, `hair_back` -0.6. Turning by depth, it starts with `head_fwd` 1: the head
+  layer names `[head, head_fwd]` and each vertex's weight on `head_fwd` is how far forward it stands,
+  with `face` and `hair` at the depth they ride at. A gaze bone (`pupil_R`, `pupil_L`, `pupil_near`)
+  travels `rx`, `ry` px at eyeBall = 1. Bone names are the file's own, before a reader renames any.
+  A file without `face` is a rig from before it: the reader turns the `face` bone alone.
+- **A part names one to four bones, and a vertex takes two of them.** `bw` holds two (index, weight)
+  pairs per vertex, so a part with three bones (the fringe as a two-segment chain, behind
+  `split --hair-chain`) gives each vertex its two largest weights.
 
 ## exam/1
 

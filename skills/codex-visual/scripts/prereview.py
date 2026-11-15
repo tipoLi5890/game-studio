@@ -98,6 +98,10 @@ SHEETS = {
     "S8": "one clip's rest and wrist stills, beside the source",
     "S12": "the Unity screenshot under the game camera",
     "A2": "a 2D clip's frames in order, one cell each, after the approved still (codex-visual PHASE 3A)",
+    "A3": "a layered 2D character's face motion, one sheet a motion, each in time order: source and rest; "
+          "blink (blink_open, blink_half, blink_closed); gaze and turn (left, right, up, down at the end of "
+          "travel); talk (talk_closed, talk_half, talk_open); hair (hair_start, hair_lag, hair_over, "
+          "hair_settle after a head turn stops)",
 }
 
 # The checklists: stage -> [{id, question, views?}]. Every question asks about a defect, so "defect"
@@ -282,10 +286,41 @@ CHECKLISTS: dict[str, list[dict[str, Any]]] = {
         {"id": "a2.loop", "question": "For a loop: does the last frame fail to lead back into the first?",
          "views": ["first", "last"]},
     ],
+    "A3": [
+        {"id": "a3.source_eyes", "question": "In the source picture, is an eye less than fully open, does the "
+         "fringe cover part of an eye or a brow, or is the head so small that an iris is only a few pixels "
+         "wide?", "views": ["source"]},
+        {"id": "a3.source_face", "question": "In the source picture, is the mouth open, a front face tilted or "
+         "lopsided, a cast shadow lying across the face, or the hair hanging below the shoulders?",
+         "views": ["source"]},
+        {"id": "a3.rest", "question": "Does the rest frame differ from the source picture on the head (a "
+         "feature moved, a skin-coloured patch, a seam or a hole)?", "views": ["rest", "source"]},
+        {"id": "a3.double_feature", "question": "Does a second eye, brow or mouth show under or beside a "
+         "feature that has moved or changed state?"},
+        {"id": "a3.iris_outside", "question": "Does an iris cross the lid line or lie on the skin outside the "
+         "eye opening at any gaze?", "views": ["gaze_left", "gaze_right", "gaze_up", "gaze_down"]},
+        {"id": "a3.closed_iris", "question": "Does any iris or eye white show through or beside the closed "
+         "lids?", "views": ["blink_closed"]},
+        {"id": "a3.blink_half", "question": "Does the half-closed eye read as fully open or fully closed, or do "
+         "the lids change place, size or colour between the three states?",
+         "views": ["blink_open", "blink_half", "blink_closed"]},
+        {"id": "a3.feature_off_face", "question": "At the end of a head turn, does an eye, a brow or the mouth "
+         "cross the face's outline or sit on the hair or the background?",
+         "views": ["turn_left", "turn_right", "turn_up", "turn_down"]},
+        {"id": "a3.turn_gap", "question": "At the end of a head turn, does a gap, a hole or a flat patch open "
+         "between the hair and the head or between the head and the neck?",
+         "views": ["turn_left", "turn_right", "turn_up", "turn_down"]},
+        {"id": "a3.mouth_states", "question": "Do the mouth states read as different mouths (a jump in place, "
+         "width or colour), or does the half-open mouth fail to sit between closed and open?",
+         "views": ["talk_closed", "talk_half", "talk_open"]},
+        {"id": "a3.hair", "question": "Does the hair move with the head as one rigid piece, snap from one "
+         "frame to the next, stand off the head, or fail to settle back to rest?",
+         "views": ["hair_start", "hair_lag", "hair_over", "hair_settle"]},
+    ],
 }
 STAGES = tuple(CHECKLISTS)
 # Stages whose cells are a sequence in time: sheet b reverses them instead of shuffling.
-SEQUENCE_STAGES = ("S8", "A2")
+SEQUENCE_STAGES = ("S8", "A2", "A3")
 
 
 class UsageParser(argparse.ArgumentParser):
@@ -735,8 +770,14 @@ def selftest() -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             return fn(*a, **k)
 
-    checks.append(("nine stages", list(STAGES) == ["S1", "S3", "S3b", "S3c", "S5", "S6", "S8", "S12", "A2"]
-                   and set(SHEETS) == set(STAGES)))
+    checks.append(("ten stages", list(STAGES) == ["S1", "S3", "S3b", "S3c", "S5", "S6", "S8", "S12", "A2", "A3"]
+                   and set(SHEETS) == set(STAGES) and SEQUENCE_STAGES == ("S8", "A2", "A3")))
+    a3 = {i["id"]: i for i in CHECKLISTS["A3"]}
+    checks.append(("A3: source and motion items", {"a3.source_eyes", "a3.source_face", "a3.double_feature",
+                                                   "a3.iris_outside", "a3.closed_iris", "a3.feature_off_face",
+                                                   "a3.mouth_states", "a3.hair"} <= set(a3)
+                   and a3["a3.source_eyes"]["views"] == ["source"]
+                   and a3["a3.closed_iris"]["views"] == ["blink_closed"]))
     checks.append(("6-12 items a stage", all(6 <= len(c) <= 12 for c in CHECKLISTS.values())))
     all_ids = [i["id"] for c in CHECKLISTS.values() for i in c]
     checks.append(("ids unique, prefixed", len(all_ids) == len(set(all_ids)) and all(
@@ -984,6 +1025,13 @@ def selftest() -> int:
         sq = json.loads((t / "review" / "seq.review.json").read_text()) if code == 0 else {"sheets": []}
         checks.append(("A2 sheets: each b sheet reversed", [x["order"] for x in sq["sheets"] if x["name"] == "b"]
                        == [[1, 0], [3, 2, 1, 0]] and all(x["seed"] is None for x in sq["sheets"] if x["name"] == "b")))
+        code, _ = cmd_new("A3", t / "rig.json", t / "runner.glb", t / "review" / "face", [], "claude", None, False)
+        fq = json.loads((t / "review" / "face.review.json").read_text()) if code == 0 else {"sheets": [], "checklist": []}
+        checks.append(("A3 sheets: a sequence, each b sheet reversed", code == 0 and shape_errors(fq) == []
+                       and fq["stage"] == "A3"
+                       and [x["order"] for x in fq["sheets"] if x["name"] == "b"] == [[1, 0], [3, 2, 1, 0]]
+                       and all(x["seed"] is None for x in fq["sheets"] if x["name"] == "b")
+                       and [i["id"] for i in fq["checklist"]] == list(a3)))
         for name, mangle in (("a sheet named in a only", lambda d: d["sheets"].pop()),
                              ("named and unnamed sheets mixed", lambda d: d["sheets"][0].pop("sheet")),
                              ("a sheet twice in one pass", lambda d: d["sheets"][1].update(sheet="markers"))):

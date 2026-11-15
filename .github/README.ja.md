@@ -194,7 +194,7 @@ Unity の中での作業には、アセットパイプラインや動画のツ�
 [`unity-2d-animation`](../skills/unity-2d-animation/SKILL.md) →
 [`unity-2d-rendering`](../skills/unity-2d-rendering/SKILL.md)
 
-絵は自分の ComfyUI で動く部位ごとに一枚のレイヤーに切り分けられ、腕や髪に隠れた部分は Qwen-Image-Edit が描き足し、Unity が PSB にボーン、メッシュ、ウェイトを書き込むので Skinning Editor の作業はいらず、通りは Qwen-Image-Layered が奥行きで分けて（どちらも Apache-2.0）視差スクロールにし、小物が自分のコピーと並ぶことはありません。同じレイヤーは Live2D Cubism にそのまま読み込める PSD としても出力され、Live2D のライセンスのもとで人が Cubism Editor でリグを組みます。
+絵は自分の ComfyUI で動く部位ごとに一枚のレイヤーに切り分けられ、腕や髪に隠れた部分は Qwen-Image-Edit が描き足し、Unity が PSB にボーン、メッシュ、ウェイトを書き込むので Skinning Editor の作業はいらず、通りは Qwen-Image-Layered が奥行きで分けて（どちらも Apache-2.0）視差スクロールにし、小物が自分のコピーと並ぶことはありません。同じレイヤーは Live2D Cubism にそのまま読み込める PSD としても出力され、Live2D のライセンスのもとで人が Cubism Editor でリグを組みます。顔は Cubism と同じ範囲のパラメータ（頭の角度、目の開き、視線、口の開き）で動き、まばたき、視線追従、リップシンクを備え、首振りは Marigold v2（Apache-2.0）の深度でずらします。描かれたポーズのままの絵は、呼吸し、まばたきし、話す立ち絵になります。
 
 ### 2D リグに小物とスケートボード
 

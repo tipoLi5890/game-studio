@@ -23,7 +23,7 @@ A pre-review never approves anything. The person still approves with
 - **Position bias is real.** A judge reads some cells of a grid more carefully than others. Each
   checklist is answered twice: on sheet a (the spec's cell order) and on sheet b (the same cells
   shuffled, labels moving with their images). Two passes that disagree are flagged. A sequence
-  (S8's stills, A2's frames) is reversed on sheet b instead, so each frame keeps its neighbours and
+  (S8's stills, A2's frames, A3's face motion) is reversed on sheet b instead, so each frame keeps its neighbours and
   a one-frame pop or a loop seam can still be read.
 
 ## 2. The flow
@@ -60,8 +60,8 @@ python3 <skill>/scripts/prereview.py new --spec out/runner/prereview.spec.json \
 
 1. **`new`** reads a `contact_sheet.py` spec with `items` (one sheet) or `sheets` (several, below).
    It writes `NAME.a.png` in the spec's order, `NAME.b.png` with `contact_sheet.py --order` (the
-   seed is taken from the subject's sha256, so the same subject always gives the same b; S8 and A2
-   reverse the spec instead, `seed` null), and `NAME.review.json`, a draft: the stage's checklist
+   seed is taken from the subject's sha256, so the same subject always gives the same b; S8, A2 and
+   A3 reverse the spec instead, `seed` null), and `NAME.review.json`, a draft: the stage's checklist
    copied in, no answers. `--subject` is the file the sheet shows (the GLB, the painted
    GLB, the rig's `.blend`); its sha256 pins the review to those bytes. `--require` refuses as on
    `contact_sheet.py`: nothing is written while a numeric check fails. An existing review is kept
@@ -157,9 +157,30 @@ checklists live only in the script.
 | S8 | one clip's rest and wrist stills, beside the source | `rest`, the frames |
 | S12 | the Unity screenshot under the game camera | — |
 | A2 | a 2D clip's frames in order, after the approved still (`codex-visual` PHASE 3A; run `audit_identity.py` first) | `still`, `first`, `last`, the frame labels |
+| A3 | a layered 2D character's face motion, one sheet a motion, each in time order (below) | `source`, `rest`; `blink_open`, `blink_half`, `blink_closed`; `gaze_left`, `gaze_right`, `gaze_up`, `gaze_down`; `turn_left`, `turn_right`, `turn_up`, `turn_down`; `talk_closed`, `talk_half`, `talk_open`; `hair_start`, `hair_lag`, `hair_over`, `hair_settle` |
 
 Label the cells with those names where they apply: a `view` must be one of the sheets' labels.
 A stage with two kinds of picture (S5, S6) is one review of several sheets.
+
+**A3 face motion.** The subject is the character's layered PSB; the sheets are captures of the
+rigged character with one parameter at a time driven to the end of its range:
+
+| Sheet | Cells, in time order | Shows |
+|---|---|---|
+| `rest` | `source`, `rest` | the source picture's head beside the rig at rest |
+| `blink` | `blink_open`, `blink_half`, `blink_closed` | the eye states; a two-state rig leaves `blink_half` out |
+| `gaze` | `gaze_left`, `gaze_right`, `gaze_up`, `gaze_down` | the eyes at the end of the iris travel |
+| `turn` | `turn_left`, `turn_right`, `turn_up`, `turn_down` | the head at the end of each turn |
+| `talk` | `talk_closed`, `talk_half`, `talk_open` | the mouth states |
+| `hair` | `hair_start`, `hair_lag`, `hair_over`, `hair_settle` | a head turn that stops: the stop, the hair behind, the hair past, the hair at rest |
+
+Crop every cell to the head, so an iris is more than a few pixels. `a3.source_eyes` and
+`a3.source_face` read the source picture against the drawing rules for face motion
+(`reference/layered-2d-source.md`); a defect there sends the picture back to be redrawn, since
+no rig setting repairs it. The other items read the motion: no second eye or mouth under a
+moved feature, the iris inside the eye opening, closed lids over the iris, features on the face
+at the turn's end, one mouth across its states, hair that lags and settles. A cell the rig does
+not have (no half state, no gaze) is left out, and its item is answered `unsure`, which `check` flags for the person (exit 2).
 
 **S6 markers.** The chin marker sits on the face's surface by design: a dot in front of the face
 at the chin is not a stray marker. `s6.spine_head` asks whether the head-top marker is on the top

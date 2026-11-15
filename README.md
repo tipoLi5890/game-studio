@@ -225,7 +225,7 @@ each gate has to catch.
 [`unity-2d-animation`](skills/unity-2d-animation/SKILL.md) →
 [`unity-2d-rendering`](skills/unity-2d-rendering/SKILL.md)
 
-The drawing is cut into one layer per moving part on your own ComfyUI, with what the arms and hair hide filled in by Qwen-Image-Edit, and Unity gives the PSB its bones, meshes and weights without a Skinning Editor step; the street is split by depth with Qwen-Image-Layered (both Apache-2.0) and scrolls as parallax with no prop beside its own copy. The same layers also come as a PSD ready for Live2D Cubism, which a person rigs in Cubism Editor under Live2D's own licence.
+The drawing is cut into one layer per moving part on your own ComfyUI, with what the arms and hair hide filled in by Qwen-Image-Edit, and Unity gives the PSB its bones, meshes and weights without a Skinning Editor step; the street is split by depth with Qwen-Image-Layered (both Apache-2.0) and scrolls as parallax with no prop beside its own copy. The same layers also come as a PSD ready for Live2D Cubism, which a person rigs in Cubism Editor under Live2D's own licence. The face is driven by parameters in Cubism's ranges (head angle, eye open, gaze, mouth open) with blink, look-at and lip sync, the head turn shifted by Marigold v2 depth (Apache-2.0); a picture kept in its own pose becomes a standing portrait that breathes, blinks and talks.
 
 ### Props and a skateboard on the 2D rig
 

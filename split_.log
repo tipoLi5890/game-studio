@@ -1,0 +1,5 @@
+usage: layer_split.py split [-h] --fills FILLS --out OUT [--overlap OVERLAP]
+                            [--psb PSB] [--far-arm {shown,hidden}]
+                            [--depth DEPTH] [--hair-chain]
+                            keyed
+layer_split.py split: error: argument --out: expected one argument

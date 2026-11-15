@@ -10,6 +10,9 @@ A layered PSB/PSD is the shared format for two routes:
 This skill makes the layers. `codex-visual` → `reference/layered-2d-source.md` draws the picture
 they are cut from.
 
+A picture that only has to idle in the pose it was drawn in (a versus screen, a dialogue bust)
+is not cut at all: `reference/portrait-2d.md`.
+
 ## 1. Which tool splits what
 
 | Input | Tool | Why |
@@ -27,14 +30,16 @@ The courier-run runner, drawn twice: once from the front, once from the side fac
 S=skills/comfyui-asset-generation/scripts
 # 1. key the concept (codex-visual); the fills step keys its own edits
 python3 skills/codex-visual/scripts/key_unmix.py runner_front.png --out keyed/runner_front.png --edge tint
-# 2. the fills, one job at a time on an idle queue (--cubism adds the blank face)
-python3 $S/layer_split.py fills runner_front.png --view front --out front/fills --cubism \
+# 2. the fills, one job at a time on an idle queue; the source is checked first (gate source.face)
+python3 $S/layer_split.py fills runner_front.png --view front --out front/fills \
   --hint "The jacket is teal with a grey chest stripe and a dark crossbody strap." --keep-loaded
-python3 $S/layer_split.py fills runner_side.png --view side --facing right --out side/fills --cubism
-# 3. the split, the rig file, the PSB for Unity
+python3 $S/layer_split.py fills runner_side.png --view side --facing right --out side/fills
+# 3. optional: a depth map of the keyed source, for a head that turns by depth
+python3 $S/depth_map.py run front/fills/source_keyed.png --out front/depth --fills front/fills/fills.json
+# 4. the split, the rig file, the PSB for Unity
 python3 $S/layer_split.py split front/fills/source_keyed.png --fills front/fills/fills.json \
-  --out front/layers --psb Runner2D_front.psb
-# 4. optional: the Cubism-ready PSD
+  --out front/layers --psb Runner2D_front.psb --depth front/depth/depth.npy
+# 5. optional: the Cubism-ready PSD
 python3 $S/cubism_psd.py front/layers --fills front/fills/fills.json --out front/cubism --name Runner2D_front
 ```
 
@@ -69,7 +74,8 @@ The fills:
 | `bald` | the head crop | the head layer; brows complete under the fringe |
 | `eyes_closed` | the head crop | the blink swap |
 | `mouth_open` | the head crop | the talk swap; Cubism's mouth inside |
-| `face_blank` | the head crop (`--cubism`) | Cubism's face |
+| `face_blank` | the head crop | hair, eyes, brows and mouth removed: the skin painted under the moving features, and what the iris, eye white and brow layers are cut against. It is an edit of the `bald` fill when that passed (the eyes, brows and mouth only: asked for hair and features in one edit the model redraws a head with big hair or a hat), else of the source. `--cubism` is accepted and does nothing more |
+| `eyes_half`, `mouth_half` | the head crop (optional; `--no-half` skips them) | the half-closed eyes and the half-open mouth: a third state between each swap's two |
 
 **Gates** (`fills.gate.json`):
 
@@ -81,8 +87,39 @@ The fills:
 - `fill.changed`: the closed-eyes and open-mouth fills change ≥ 1 % of the head box by more
   than 40. This only catches a fill that changed nothing; `split.swap_visible` checks the swap.
 
-A failing fill retries the next of `--seeds`. The armless fill usually widens the jacket into
-the gaps beside the arms. That is expected, because `split` clips it to the source.
+- `fill.blank`: of the eye and mouth pixels the source draws (where the `eyes_closed` and
+  `mouth_open` fills changed it, more than 40 from the skin round them), the blank face paints
+  ≥ 0.9 as skin. An edit asked for a blank face can keep the eyes.
+- `fill.changed` and `fill.between` on a half state, both report only: the half state changes
+  ≥ 0.003 of the head, and ≥ 0.9 of what it changes lies where its full state changes the
+  picture (grown 1.2 % of the head box) with ≥ 0.1 of the full state's change still different
+  from it. A fill for which both would hold is `usable`.
+
+A failing fill retries the next of `--seeds`; a half state retries until one is `usable`. The
+armless fill usually widens the jacket into the gaps beside the arms. That is expected, because
+`split` clips it to the source.
+
+**The half states are optional.** A half state that fails, or comes back as the open or the
+closed picture, is left out: `fills` still exits 0, prints it under `two_state`, and that swap
+keeps its two states. `fills --only eyes_half --seeds 4,5,6` tries more seeds. In
+`fills.gate.json` a half state's gates carry `optional: true`: the report's `pass` reads the
+other fills only, so a reader that ands every gate leaves those out.
+
+**The source check** runs before any fill is queued (gate `source.face`, also in
+`fills.gate.json`; `face_split.py check KEYED.png --view front` runs it alone, exit 2 on a
+failure):
+
+| Reason | The source | Redraw |
+|---|---|---|
+| `head_small` | the head box's side is under 0.22 of the canvas height | a larger head in the frame |
+| `eyes_missing` | no eye white found (two on a front view, one on a side view) | eyes fully open, whites showing |
+| `eyes_covered` | one eye found, or one much smaller than the other | the fringe clear of both eyes |
+
+`fills` then exits 1 with the reason and the hint and writes `OUT/source.gate.json`; nothing is
+queued. With `--props` a prop above the head is in the silhouette, so a failure there is decided
+once the props' own fills give the head box without them. `--skip-source-check` queues the fills
+anyway (a character drawn with closed eyes). The drawing rules are in `codex-visual` →
+`reference/layered-2d-source.md`.
 
 Each fill in `fills.json` keeps the `record` of the job that made it: the client's partial
 ledger record, with `workflow_sha256` of the graph as submitted, `overrides`, `prompt_id`, the
@@ -100,7 +137,9 @@ a sleeve is coloured as the jacket.
   - **Crotch:** the row where the two legs merge, followed up from the shins.
   - **Hem:** the row where most of the trunk's width changes colour at once.
   - **Ankle:** each leg's narrowest row near its bottom.
-  - **Armpit:** the first row with three runs.
+  - **Armpit:** the first row with three runs whose islands are arm sized (1 % of the figure):
+    an earring or a lock hanging beside the neck makes three runs too. With no island that
+    large, the first such row.
 - **Arms:**
   - Below the armpit, each arm is an island of its own. An arm held out level (no island under
     an armpit row) is the part of the silhouette that sticks out of the torso fill, and its
@@ -142,6 +181,61 @@ a sleeve is coloured as the jacket.
     neck shows. The chin and neck go to the head layer, with a margin under the torso, so a
     turned head carries its chin. The narrowest row only decides where the torso layer starts:
     under a hood it is at mouth height.
+  - **The head layer** is the bald fill inside the source's silhouette (a skull the model draws
+    larger than the hair never shows round it), plus what hangs from the head past the neck row
+    clear of the trunk: an earring stays on the head. Small holes the hair encloses are hair
+    (blond hair on fair skin reads as scalp in patches), and pale hair on fair skin (silver
+    over a light forehead) is told from the scalp by hue where it joins hair found by value.
+- **The face in motion** (`face_split.py`, shared with the Cubism PSD):
+  - **Swap states:** each category is one patch, the union of what its fills change, so every
+    state binds on the same mesh: eyes `open`, `half`, `closed`; mouth `closed`, `half`, `open`.
+    A half state is there only when its fill is `usable`.
+  - **Eyes** (with a blank face that passed `fill.blank`): per eye, the opening (the white and
+    the iris the lids leave showing) is cut out of `eyes_open`. `eye_white_<side>` is the white
+    drawn whole under the iris. `iris_<side>` is the iris, told from the lash by its thickness, an
+    ellipse fitted to its edge against the white, cut at the lid line and completed under the lid
+    from its mirror image. It rides on `pupil_<side>`, a child of `face`. The eye patch grows a
+    tenth of an eye's width, so every state still hides a moved iris.
+  - **Gaze travel** (`face.gaze`): as far as the iris goes each way with 85 % of what shows at
+    rest still in the opening, the same left and right, at most 0.3 of the opening's width and
+    0.12 of its height, and all of it under the eye patch. Both eyes take the smaller reach of the
+    two. An iris a lid cuts looks down only as far as its cut edge stays under that lid (the white
+    it uncovers above itself stays within 3 % of the iris), which is often a pixel or two: such
+    eyes look sideways freely and up or down very little.
+  - **Brows:** `brow_<side>`, what the bald fill draws and the blank face does not, above each
+    eye: complete under the fringe, on the `face` bone. A lash's tail past the eye's outer
+    corner is no brow, and a brow too faint to cut whole stays on the head layer.
+  - **Underpaint:** the head layer is painted skin under the eye, brow and mouth patches, from
+    the blank face, or without one from the skin round the patches. The patches cover it at
+    rest, so the rest pose is unchanged; a feature that moves uncovers skin, not a second copy of
+    itself.
+  - **The safe shift** (`face.max_shift`): the largest shift up to 0.06 head widths at which the
+    patches, moved left, right, up and down, uncover ≤ 0.02 of the drawn features, stay ≥ 0.995
+    on the head layer, and each hides ≤ 0.02 of its own area of what the head layer draws beside
+    it (the face's outline, the nose). `reach_px` in the gate lists each direction.
+  - **Hair:** the hair standing clear of the bald head is `hair_back`, a layer under the head on
+    its own spring bone, run on under the head by the safe shift and 2 px. The rest is
+    `hair_front`. A spring bone hangs: its pivot sits 35 % down its layer, the top stays on the
+    head and the lower half swings. The locks at the skull's edge stay on the head, so a fringe
+    slides over the forehead and never off the skull. `--hair-chain` gives the fringe two
+    segments (`hair`, `hair_tip`); the part then names three bones and each vertex keeps its
+    two largest weights.
+  - **The head turn** (`face.parallax`), by group: `face` 1, `hair` 1.4, `hair_back` -0.6 times
+    the safe shift at 30°.
+  - **By depth** (`split --depth OUT/depth.npy`, used only when `OUT/depth.gate.json` passed):
+    the head layer names `[head, head_fwd]` and each vertex weighs on `head_fwd` by how far
+    forward it stands, from the 10th percentile of the face's skin (0) to the eyes and mouth (1),
+    fading out over 12 % of the head width inside the skull's edge and down the neck, so the
+    outline holds and the nose and cheeks move with the features. `face` and `hair` then carry
+    the depth they ride at. A map that failed its gate, is on another canvas or is flat leaves
+    the group turn and a note in `split.gate.json`.
+  - **A blank face that failed its gates** (it kept the eyes, or the model redrew the head:
+    common under a hat or big hair): the blank is made from the `bald` fill instead, skin spread
+    over its eyes, mouth and what it draws above each eye, and the iris, eye white and brow
+    layers are cut against that. `split.gate.json` carries a note.
+  - **Fills from an older run, with no blank face at all:** no iris, eye white or brow layers,
+    two-state or three-state swaps as the fills allow, and a note. `fills --only face_blank`
+    adds it.
 - **Held props** (`fills --props "pole=the long wooden guard pole;shield=the round shield"`):
   - The body is cut from the source with each prop replaced by its `noprop_<name>` fill, so the arms,
     hands and legs behind a pole are whole.
@@ -183,15 +277,21 @@ Layer names are the contract, top to bottom:
 
 | View | Layers |
 |---|---|
-| front | `hand_R arm_R hand_L arm_L torso hair_front eyes_open eyes_closed mouth_closed mouth_open head pelvis foot_R leg_R foot_L leg_L` |
-| side | `hand_near arm_near torso hair_front eyes_open eyes_closed mouth_closed mouth_open head foot_near leg_near pelvis foot_far leg_far hand_far arm_far` |
+| front | `hand_R arm_R hand_L arm_L torso hair_front eyes_open eyes_half eyes_closed iris_R iris_L eye_white_R eye_white_L brow_R brow_L mouth_closed mouth_half mouth_open head hair_back pelvis foot_R leg_R foot_L leg_L` |
+| side | `hand_near arm_near torso hair_front eyes_open eyes_half eyes_closed iris_near eye_white_near brow_near mouth_closed mouth_half mouth_open head hair_back foot_near leg_near pelvis foot_far leg_far hand_far arm_far` |
 
 - `_R` and `_L` are the character's own right and left, so `_R` is on screen left.
 - `_near` is the limb drawn over the body. A side view's near arm is the one whose sleeve runs
   onto the torso (where the picture differs from the armless fill), wherever its hand points;
   when neither does, the one toward the facing direction. Legs: the one toward the facing
   direction.
-- `eyes_closed` and `mouth_open` are written hidden.
+- Every swap state but `eyes_open` and `mouth_closed` is written hidden.
+- The order inside the head is the clipping: `eyes_open` (its opening cut out) over the hidden
+  lids, over the iris, over the eye white, over the head. A closed or half state is the whole
+  patch, so it hides the iris.
+- `eyes_half`, `mouth_half`, the iris, eye white and brow layers and `hair_back` are there when
+  their fills allow (above). No layer is named `face`, and no other layer starts with `eyes_` or
+  `mouth_`: a reader takes those as swap states.
 - With `--props`, a `prop_<name>_<side>` layer per prop (`prop_<name>` for a board or a worn prop) joins the stack where it recomposites best.
 - **A renamed layer loses its rig in Unity.** Never rename one; if you must, run the auto-rig
   again.
@@ -203,7 +303,10 @@ Layer names are the contract, top to bottom:
 - `parts[]`: `{name, bones, verts, indices, bw}`, where `bw` holds `i0, w0, i1, w1` per vertex.
   Two-bone smoothstep weights across each joint.
 - `layers`, `view`, `facing`, `sides`, `swaps`, `joints` and `landmarks`.
-- `unity-2d-animation` reads it.
+- `face`: `head_w`, `max_shift`, `parallax` `[{bone, k}]` and `gaze` `[{bone, rx, ry}]`, in pixels
+  (`schemas/README.md`). A split with no eye or mouth patch writes none.
+- `unity-2d-animation` reads it (`reference/auto-rig-2d.md`: `FaceDriver2D` turns the parameters
+  into bone shifts and labels).
 
 **Gates** (`split.gate.json`, gate/1):
 
@@ -221,12 +324,40 @@ Layer names are the contract, top to bottom:
 | `split.sleeve_own` | ≤ 0.05 of a sleeve's own band (armband, badge) repainted |
 | `split.swap_visible` | ≥ 0.9 of each swap's changed pixels still show in the stack with the swap on. Eyes under hair are exempt |
 | `split.head_pivot` | the head bone's pivot ≥ 0.5 eye-to-mouth distances below the mouth and above the armpit, and ≤ 0.05 of the chin and neck skin drawn by the torso |
+| `split.face_under` | ≤ 0.02 of the drawn eye, brow and mouth pixels still drawn by the head layer and uncovered when the patches move 0.06 head widths. `max_shift`, `reach_px` and `limited_by` say how far the face may go |
+| `split.iris` | ≥ 0.98 of each iris layer's pixels that show at rest lie in its eye's opening, and its eye white draws ≥ 0.99 of that opening |
+| `split.hair_back` | the back hair runs under ≥ 0.95 of what the layers above it draw within the safe shift and 2 px of where it shows |
 | `split.prop_layer` | `--props`: each prop is a layer bound to one bone; ≤ 0.1 of its pixels still drawn in its colours by the body layers under it, ≤ 0.02 left with nothing behind it |
 | `split.prop_whole` | `--props`: ≤ 0.01 of a prop's pixels are a band another layer cut through it and left empty (the prop on both sides within its own thickness, 8-64 px, along a row, column or diagonal; a round prop inside its ellipse) |
 | `split.prop_contact` | `--props`: a prop under both soles (≥ 0.3 of each) is on the `board` bone with the feet as contacts, never on a hand or one foot |
 
+Every gate with a numeric limit carries `margin` (gate/1). `notes` in `split.gate.json` lists each
+fallback taken: a depth map not used, a blank face not used, a half state left out, a face with
+no room to shift.
+
 `pose.png` shows the rest pose and both arms raised 120°. Look at the shoulders: the gates see
 notches and missing outline, not every odd shape.
+
+**What stays a person's job on the body:**
+
+- Look at `noarms.png`: an edit that lowered the arms to the sides instead of removing them
+  passes the fill gates and fails `split.composite_iou` later. Redo it with another seed and a
+  `--hint` that says the arms are bare (`fills --only noarms --seeds 2`).
+- A sleeveless top: the arm layer can cover a strip of the shoulder strap, which reads in
+  `split.composite_px40`. Repaint the top of `arm_<side>.png` when it shows.
+
+**What stays a person's job on the face:**
+
+- Look at the moving face: blink, gaze to each side, the head turned both ways, the mouth states
+  (`codex-visual` → `reference/pre-review.md`). The gates read cover and containment, not charm.
+- A lash or a shadow drawn across the iris stays on the lid layer and does not follow the gaze;
+  repaint `iris_<side>.png` and `eyes_open.png` when it shows.
+- An iris hidden mostly by its lid is completed from its mirror image: check the top of
+  `iris_<side>.png` with the eye looking down.
+- A half state is the edit model's drawing of one. Open `eyes_half.png` beside the open and the
+  closed eyes before shipping a blink that passes through it.
+- A depth map is relative and reads line art as relief (`depth.smooth`); compare the depth turn
+  with the group turn and keep the one that looks right.
 
 ### Draw it for the job
 
@@ -304,18 +435,22 @@ reads them with that too.
 `cubism_psd.py` follows Live2D's Editor manual:
 
 - **Format:** 8-bit RGB, one part per layer, unique names, no masks or effects, normal blend.
-- **Folders** follow the depth order.
-- **Face, split on the 1024 px head crops** and scaled back with soft edges:
-  - `face`: the blank fill.
-  - Per eye, `eye_white_*` (drawn whole under the iris), `iris_*` (completed to its hull) and
-    `eyelash_*`.
-  - `brow_*`, from the bald fill.
-  - `nose` (only when it differs from the blank face).
-  - `mouth_line`.
-  - `mouth_inside`, hidden in a `Mouth` folder.
+- **Folders** follow the depth order: `Arms`, `Body` (torso and pelvis), `Head`, `Hair back`,
+  `Legs`, `Props`; a side view's far limbs are `Arms back` and `Legs back`.
+- **The face is the split's own**, not a second cut: the same layers the Unity route binds,
+  grouped and named for Cubism. The split needs its eye layers, so the fills need a blank face
+  that passed; without them `cubism_psd.py` exits 1.
+  - `face_skin`: the split's head layer, skin under the features.
+  - Per eye, `eye_white_*`, `iris_*` and `eyelash_*` (the split's `eyes_open`, one per eye: the
+    lids and lashes with the opening cut out).
+  - `brow_*`, `mouth_line` (the split's `mouth_closed`).
+  - Hidden folders: `Mouth` with `mouth_inside` (the split's `mouth_open`) and `mouth_half`;
+    `Lids` with `eyes_half` and `eyes_closed`, the drawn states to deform toward.
 
-**Gates:** composite IoU ≥ 0.99, ≤ 100 layers (the FREE edition's ArtMesh cap), unique names,
-read back as version 1, 8 bit, RGB, and the mouth folder hidden.
+**Gates:** composite IoU ≥ 0.99 and ≤ 0.005 of pixels more than 40 off, ≤ 100 layers (the FREE
+edition's ArtMesh cap), unique names, read back as version 1, 8 bit, RGB, the mouth folder
+hidden, and the face parts present (eye white, iris, eyelash, brow, mouth line, a drawn mouth
+inside).
 
 What it cannot do: build the model. The ArtMeshes, deformers and parameters are made by a person
 in the Cubism Editor. The Editor and the Cubism SDK come from Live2D (live2d.com), under
@@ -330,8 +465,8 @@ Live2D's licences:
 
 ## 6. Housekeeping on a shared GPU
 
-- **One family at a time:** run every fill (front, side, Cubism) in one family, with
-  `--keep-loaded` on all but the last. Call `/free`, then run the layered scene. The two models
-  are separate families.
+- **One family at a time:** run every fill (front, side) in one family, with `--keep-loaded` on
+  all but the last. Call `/free`, then run the depth map or the layered scene. Each is a
+  separate family.
 - **The queue:** each job waits for an empty queue first, and nothing is queued behind another
   user's job.

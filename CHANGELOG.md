@@ -2,6 +2,60 @@
 
 Versions are the plugin's, in `.claude-plugin/plugin.json`.
 
+## 0.53.0
+
+A layered 2D character with a face that moves, and a standing portrait that idles in its own
+pose. One picture in; parameters in Cubism's ranges out, driven in Unity 2D Animation. Head
+depth from Marigold v2 makes the head turn a shift by depth. Limits of existing gates are
+unchanged.
+
+- **A parameter layer** (`FaceDriver2D.cs`, `auto-rig-2d.md`). `angleX/Y/Z`, `bodyAngleX`,
+  `eyeOpen`, `eyeBallX/Y`, `mouthOpenY` as public floats an Animator, a Timeline or code writes;
+  critically damped smoothing, a look-at target, a blink that closes fast and opens slow with
+  an occasional double, eyes that lead the head, idle motion, lip sync from an `AudioSource`'s
+  level or `motion = Talk`, expression presets, `Step(dt)` for tests.
+  - `RigDriver2D` stays the one writer of bones and resolvers and runs pose → face → springs
+    in `LateUpdate`; springs take each bone's own length.
+  - **Changed:** `blink`, `blinkInterval` and `mouthOpen` moved from `RigDriver2D` to
+    `FaceDriver2D`; values serialized on an existing variant are lost. `BuildVariant` adds the
+    component; a rig file with no `face` key runs two-state.
+- **The face cut for motion** (`face_split.py`, new; `layer_split.py`, `layered-2d.md`).
+  - Three-state swaps (`eyes_half`, `mouth_half` fills, taken only when they read as between);
+    `iris_X` and `eye_white_X` layers with `pupil_X` bones, brows, a `hair_back` layer on its
+    own pivot; the head painted skin under the features (`face_blank` fill, or the bald fill
+    with skin painted over its eyes, brows and mouth when no blank passes).
+  - `rig2d/1` gains the optional `face` key: `head_w`, `max_shift`, `parallax`, `gaze`.
+  - `fills` checks the source first (`source.face`): head size, both eyes found and uncovered.
+  - Sturdier cuts: an earring is not an arm and stays on the head; the head layer stays inside
+    the source's silhouette; holes the hair encloses are hair; pale hair on fair skin is told
+    from scalp by hue; the back hair's margin is spread from inner colour; a lash's tail is
+    no brow, and a brow too faint to cut whole stays on the head.
+  - `cubism_psd.py` takes the same face layers instead of cutting its own.
+- **Depth and normals** (`depth_map.py`, `templates/marigold_v2_*_api.json`). Marigold v2 on
+  Qwen-Image-Edit-2509 (Apache-2.0; its training sets include Virtual KITTI 2, CC BY-NC-SA 3.0,
+  noted in `THIRD_PARTY_NOTICES.md` and `licences.md`). `split --depth` weights the head on
+  `head_fwd` by depth, so a turn moves the face more than the outline; with no depth or a
+  failed depth gate the turn is the grouped parallax. `--view side` leaves the symmetry gate
+  out. `--normals` writes a normal map; `AutoRig2D -rig2dNormals` binds it as `_NormalMap`.
+- **A standing portrait** (`portrait_rig.py`, `portrait-2d.md`). A picture kept in its pose:
+  only the eyes and mouth are redrawn, the body is one mesh weighted up the hips-to-neck axis,
+  and it breathes, sways, blinks and talks. The patches are found by comparing the fills with
+  each other, since an edit model redraws the crop's line. No gaze, no separate hair.
+- **Gates.** New: `source.face`, `fill.between`, `split.face_under`, `split.iris`,
+  `split.hair_back`, `depth.face_forward`, `depth.symmetry`, `depth.smooth`,
+  `portrait.composite`, `portrait.swap_visible`, `portrait.face_under`, `portrait.mesh_cover`;
+  in Unity `face.iris_inside`, `face.closed_hides_iris`, `face.feature_inside` (problems) and
+  `face.step` (report only). `layer_split`, `cubism_psd` and `scene_layers` gates carry `margin`.
+  `PoseGate` composites layer by layer in draw order (`PoseRaster2D.cs`).
+- **Pre-review** gains stage A3, a layered character's face motion: ten stages.
+- **Known limits.** The vertical gaze is a pixel or less where the lid cuts the iris. The head
+  turn is a shift of a few pixels, not a rotation. A half state falls back to two-state when
+  the fill does not read as between. The side view, the Cubism PSD in Cubism Editor and
+  PlayMode are not verified. The earring, head-silhouette, hole and pale-hair rules of the
+  cut and the portrait's mouth-patch rules have no synthetic selftest. On the bench: three
+  layered characters and one portrait rig in Unity with no problem; one layered character
+  fails `split.alpha_clean` (0.0175, soft arm edges), the rest pass every split gate.
+
 ## 0.52.0
 
 A second edit model for texture repaint. P-H3-Image (Pruna AI, on MiniMax H3) is the default

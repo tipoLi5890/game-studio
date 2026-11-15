@@ -1,19 +1,25 @@
 // RigDriver2D.cs — procedural motion for a layered character that AutoRig2D rigged: breathing
-// idle, blinks, talking, a run cycle drawn for a front or a side view, a poke attack, a skateboard
+// idle, a talking nod, a run cycle drawn for a front or a side view, a poke attack, a skateboard
 // push and ollie when the rig has a `board` bone (a prop stood on), plus an optional 2D spring on
 // hair, bags and tails. Every pose is an offset from the bind pose read at Bind(), and
 // a bone the rig does not have is skipped, so a sheet with fewer layers still plays.
 //
-// Copy into a Runtime assembly that references Unity.2D.Animation.Runtime. AutoRig2D's variant
-// adds it with the resolvers and spring bones filled in. Bones are AutoRig2D's joint names: hips,
-// chest, neck, face, shoulder_/elbow_/wrist_ and hip_/knee_/ankle_ with _L / _R (front) or
-// _near / _far (side).
+// It is the only writer of the bones and the face resolvers. FaceDriver2D (head turn, gaze,
+// blink, lip sync) on the same object writes through AddRot / AddMove / SetEyes / SetMouth here.
+//
+// Copy beside FaceDriver2D.cs into a Runtime assembly that references Unity.2D.Animation.Runtime.
+// AutoRig2D's variant adds both with the resolvers and spring bones filled in. Bones are
+// AutoRig2D's joint names: hips, chest, neck, face, shoulder_/elbow_/wrist_ and hip_/knee_/ankle_
+// with _L / _R (front) or _near / _far (side).
 // Positive degrees turn counter-clockwise; in a front view the screen-left limbs are _R.
 //
-// Drives the bones in Update, before SpriteSkin deforms. Leave `motion` at None when an Animator
-// owns the bones: the blink, the mouth and the springs still run. Tests and captures call
-// Evaluate(t) and StepSprings(dt) themselves. The spring borrows SpringSolver's ideas (Verlet,
-// rates per 1/60 s converted per substep, carry, a pull to the animated pose, an angle clamp).
+// One place per frame, LateUpdate (after the Animator, before SpriteSkin deforms: the execution
+// order below puts it ahead of the package's own LateUpdate), runs Tick: the pose, then the face,
+// then the springs, so hair reacts to a head turn in the same frame. Leave `motion` at None when
+// an Animator owns the bones: the face and the springs still run. Tests and captures call
+// Tick(dt), or Evaluate(t), FaceDriver2D.Step(dt) and StepSprings(dt) themselves. The spring
+// borrows SpringSolver's ideas (Verlet, rates per 1/60 s converted per substep, carry, a pull to
+// the animated pose, an angle clamp).
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -22,6 +28,7 @@ using UnityEngine.U2D.Animation;
 namespace UnityDev.Rig2D
 {
     [DisallowMultipleComponent]
+    [DefaultExecutionOrder(-200)]
     public sealed class RigDriver2D : MonoBehaviour
     {
         public enum View { Front, Side }
@@ -42,18 +49,16 @@ namespace UnityDev.Rig2D
         [Tooltip("Seconds per ollie: crouch, pop, air, land.")] [Min(0.3f)] public float olliePeriod = 1.2f;
         [Tooltip("The foot that pushes; empty: the one behind (over the tail).")] public string pushSide = "";
 
-        [Header("Face")]
-        public bool blink = true;
-        [Min(0.3f)] public float blinkInterval = 3f;
-        [Tooltip("0..1 from a lip-sync source overrides the talk pattern; below 0 leaves it.")]
-        [Range(-1f, 1f)] public float mouthOpen = -1f;
+        [Header("Face (FaceDriver2D picks the state)")]
         public SpriteResolver[] eyes = new SpriteResolver[0];
         public SpriteResolver[] mouths = new SpriteResolver[0];
-        public string openLabel = "open", closedLabel = "closed";
+        public string openLabel = "open", closedLabel = "closed", halfLabel = "half";
 
         [Header("Spring")]
         public bool springs = true;
         public Transform[] springBones = new Transform[0];
+        [Tooltip("Each spring bone's length in the root's units, in springBones order; missing or under 0.02 heights: 0.12 heights.")]
+        public float[] springLengths = new float[0];
         [Tooltip("Pull back to the animated pose, per 1/60 s.")] [Range(0f, 1f)] public float springStiffness = 0.12f;
         [Range(0f, 1f)] public float springDrag = 0.1f;
         [Tooltip("Share of the pivot's motion the tip follows without lag.")] [Range(0f, 1f)] public float springCarry = 0.6f;
@@ -65,20 +70,29 @@ namespace UnityDev.Rig2D
         readonly Dictionary<Transform, Vector3> _restPos = new Dictionary<Transform, Vector3>();
         Vector2[] _tip, _prev, _pivot;
         Quaternion[] _before, _after;
+        int[] _springOrder;
         float _height = 1f, _time;
-        int _eyesState = -1, _mouthState = -1;
+        string _eyesLabel, _mouthLabel;
+        FaceDriver2D _face;
 
         /// <summary>Character height in the root's local units, measured at Bind().</summary>
         public float Height => _height;
         public bool Has(string bone) => _bones.ContainsKey(bone);
+        /// <summary>The bone of that name, or null.</summary>
+        public Transform Bone(string bone) => _bones.TryGetValue(bone, out Transform t) ? t : null;
 
         void OnEnable() { Bind(); }
 
-        void Update()
+        void LateUpdate() { Tick(Time.deltaTime); }
+
+        /// <summary>One frame: the pose of the current motion, the face on top of it, then the
+        /// springs. The only place the three run, in that order.</summary>
+        public void Tick(float dt)
         {
-            float dt = Time.deltaTime;
             _time += dt * speed;
             Evaluate(_time);
+            if (_face != null && _face.enabled && _face.gameObject.activeInHierarchy) _face.Step(dt);
+            else if (_addRot.Count + _addMove.Count + _added.Count > 0) ApplyOffsets();
             StepSprings(dt);
         }
 
@@ -86,6 +100,7 @@ namespace UnityDev.Rig2D
         /// their bind pose. Call again after the hierarchy changes.</summary>
         public void Bind()
         {
+            if (_added.Count > 0) ClearOffsets();      // the bind pose is the pose without our offsets
             _bones.Clear(); _restRot.Clear(); _restPos.Clear();
             var renderers = GetComponentsInChildren<SpriteRenderer>(true);
             foreach (Transform t in GetComponentsInChildren<Transform>(true))
@@ -102,7 +117,9 @@ namespace UnityDev.Rig2D
                 _height = Mathf.Max(b.size.y / Mathf.Max(Mathf.Abs(transform.lossyScale.y), 1e-6f), 1e-3f);
             }
             _tip = null;
-            _eyesState = _mouthState = -1;
+            _eyesLabel = _mouthLabel = null;
+            _addRot.Clear(); _addMove.Clear(); _added.Clear();
+            _face = GetComponent<FaceDriver2D>();
             BindBoard(renderers);
         }
 
@@ -124,16 +141,121 @@ namespace UnityDev.Rig2D
             if (_bones.TryGetValue(bone, out Transform t)) t.localPosition = _restPos[t] + (Vector3)(d * _height);
         }
 
-        public void SetEyes(bool open) => Swap(eyes, open, ref _eyesState);
-        public void SetMouth(bool open) => Swap(mouths, open, ref _mouthState);
+        // ------------------------------------------------------------------ offsets on a pose
 
-        void Swap(SpriteResolver[] rs, bool open, ref int state)
+        readonly Dictionary<Transform, float> _addRot = new Dictionary<Transform, float>();
+        readonly Dictionary<Transform, Vector2> _addMove = new Dictionary<Transform, Vector2>();
+        struct Added { public bool rot, pos; public Quaternion rot0, rot1; public Vector3 pos0, pos1; }
+        readonly Dictionary<Transform, Added> _added = new Dictionary<Transform, Added>();
+
+        /// <summary>Queues a turn of deg on top of whatever pose the bone has when ApplyOffsets
+        /// runs (the motion's, an Animator's). Calls for one bone add up. No-op for a bone the
+        /// rig lacks.</summary>
+        public void AddRot(string bone, float deg)
         {
-            int s = open ? 1 : 0;
-            if (s == state || rs == null) return;
-            state = s;
+            if (!_bones.TryGetValue(bone, out Transform t)) return;
+            _addRot.TryGetValue(t, out float a);
+            _addRot[t] = a + deg;
+        }
+
+        /// <summary>Queues a move by d on top of the bone's pose: in the root's local units along
+        /// the root's own axes (the picture's x and y), whichever way the parent bone points.
+        /// Calls for one bone add up.</summary>
+        public void AddMove(string bone, Vector2 d)
+        {
+            if (!_bones.TryGetValue(bone, out Transform t)) return;
+            _addMove.TryGetValue(t, out Vector2 a);
+            _addMove[t] = a + d;
+        }
+
+        /// <summary>Applies the queued offsets, once per frame, after the pose and before the
+        /// springs (Tick and FaceDriver2D.Step do it). The offsets do not add up from frame to
+        /// frame: a bone nothing re-posed since the last call (motion None, no Animator on it)
+        /// first goes back to the pose it had before that call. A bone with no offset this time
+        /// goes back the same way.</summary>
+        public void ApplyOffsets()
+        {
+            UndoSprings();
+            foreach (var kv in _added)
+            {
+                Transform t = kv.Key;
+                if (!t) continue;
+                Added a = kv.Value;
+                if (a.rot && Same(t.localRotation, a.rot1)) t.localRotation = a.rot0;
+                if (a.pos && Same(t.localPosition, a.pos1)) t.localPosition = a.pos0;
+            }
+            _added.Clear();
+            // turns first: a move is given along the root's axes and converted in the parent's
+            // frame as it is posed now
+            foreach (var kv in _addRot)
+            {
+                Transform t = kv.Key;
+                if (!t) continue;
+                var a = new Added { rot = true, rot0 = t.localRotation };
+                t.localRotation = a.rot0 * Quaternion.Euler(0, 0, kv.Value);
+                a.rot1 = t.localRotation;
+                _added[t] = a;
+            }
+            foreach (var kv in _addMove)
+            {
+                Transform t = kv.Key;
+                if (!t) continue;
+                _added.TryGetValue(t, out Added a);
+                a.pos = true; a.pos0 = t.localPosition;
+                Vector3 d = transform.TransformVector(kv.Value);
+                t.localPosition = a.pos0 + (t.parent ? t.parent.InverseTransformVector(d) : d);
+                a.pos1 = t.localPosition;
+                _added[t] = a;
+            }
+            _addRot.Clear(); _addMove.Clear();
+        }
+
+        /// <summary>Takes the last offsets back (where nothing re-posed the bone) and drops the
+        /// queue: FaceDriver2D calls it when it is disabled.</summary>
+        public void ClearOffsets()
+        {
+            _addRot.Clear(); _addMove.Clear();
+            if (_added.Count > 0) ApplyOffsets();
+        }
+
+        // exact, not Unity's approximate ==: a pose that moved less than the tolerance since the
+        // last frame is still a new pose
+        static bool Same(Quaternion a, Quaternion b) => a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+        static bool Same(Vector3 a, Vector3 b) => a.x == b.x && a.y == b.y && a.z == b.z;
+
+        // ------------------------------------------------------------------ face states
+
+        public void SetEyes(bool open) => SetEyes(open ? openLabel : closedLabel);
+        public void SetMouth(bool open) => SetMouth(open ? openLabel : closedLabel);
+        /// <summary>Shows the eyes' state of that label (open, half, closed). A resolver whose
+        /// category lacks the label keeps what it shows.</summary>
+        public void SetEyes(string label) => Swap(eyes, label, ref _eyesLabel);
+        public void SetMouth(string label) => Swap(mouths, label, ref _mouthLabel);
+        public bool HasEyes(string label) => HasLabel(eyes, label);
+        public bool HasMouth(string label) => HasLabel(mouths, label);
+        /// <summary>The label last set through SetEyes / SetMouth, or null.</summary>
+        public string EyesLabel => _eyesLabel;
+        public string MouthLabel => _mouthLabel;
+
+        static bool InLibrary(SpriteResolver r, string label, bool unknown)
+        {
+            var lib = r.GetComponentInParent<SpriteLibrary>(true);
+            return lib == null ? unknown : lib.GetSprite(r.GetCategory(), label) != null;
+        }
+
+        static bool HasLabel(SpriteResolver[] rs, string label)
+        {
+            if (rs == null || string.IsNullOrEmpty(label)) return false;
+            foreach (SpriteResolver r in rs) if (r && InLibrary(r, label, false)) return true;
+            return false;
+        }
+
+        void Swap(SpriteResolver[] rs, string label, ref string state)
+        {
+            if (rs == null || string.IsNullOrEmpty(label) || label == state) return;
+            state = label;
             foreach (SpriteResolver r in rs)
-                if (r) r.SetCategoryAndLabel(r.GetCategory(), open ? openLabel : closedLabel);
+                if (r && InLibrary(r, label, true)) r.SetCategoryAndLabel(r.GetCategory(), label);
         }
 
         /// <summary>The pose at time t of the current motion, from the bind pose.</summary>
@@ -153,17 +275,6 @@ namespace UnityDev.Rig2D
             // a board stays on the ground under the feet whatever the body does (not in a run)
             if (_board && motion != Motion.None && motion != Motion.Run && motion != Motion.Push && motion != Motion.Ollie)
             { BoardPose(Vector2.zero, 0f, _boardPos0); PlantOnBoard(SideKeys()); }
-            if (mouthOpen >= 0f) SetMouth(mouthOpen > 0.35f);
-            else if (motion != Motion.Talk) SetMouth(false);
-            SetEyes(!blink || !Blinking(t));
-        }
-
-        bool Blinking(float t)
-        {
-            int k = Mathf.FloorToInt(t / blinkInterval);
-            float jitter = Mathf.Repeat(Mathf.Sin(k * 12.9898f) * 43758.547f, 1f);     // a fixed, uneven rhythm
-            float at = (k + 0.55f + 0.35f * jitter) * blinkInterval;
-            return t >= at && t < at + 0.12f;
         }
 
         public void Idle(float t)
@@ -187,14 +298,10 @@ namespace UnityDev.Rig2D
             if (!springs) foreach (Transform s in springBones) if (s) Rot(s.name, 2.5f * Mathf.Sin(t * Mathf.PI * 2f / 1.7f));
         }
 
+        /// <summary>The talking nod. The mouth is FaceDriver2D's: with no voice it plays a
+        /// pattern while the motion is Talk.</summary>
         public void Talk(float t)
         {
-            if (mouthOpen < 0f)
-            {
-                int k = Mathf.FloorToInt(t * 8f);
-                int[] pattern = { 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0 };
-                SetMouth(pattern[k % pattern.Length] == 1);
-            }
             Rot("neck", 2.5f * Mathf.Sin(t * 5f));
         }
 
@@ -533,30 +640,58 @@ namespace UnityDev.Rig2D
 
         // ------------------------------------------------------------------ spring
 
+        /// <summary>A spring bone's length in world units: its own (springLengths, the rig's bone
+        /// length), or 0.12 heights when it has none or one too short to swing (a stub that only
+        /// marks a pivot would hit the angle limit at every step).</summary>
+        public float SpringLength(int i)
+        {
+            float own = springLengths != null && i < springLengths.Length ? springLengths[i] : 0f;
+            return (own > 0.02f * _height ? own : 0.12f * _height) * Mathf.Abs(transform.lossyScale.y);
+        }
+
+        static int Depth(Transform t) { int d = 0; for (; t != null; t = t.parent) d++; return d; }
+
+        static readonly Quaternion NoTurn = new Quaternion(0, 0, 0, 0);
+
+        // a spring bone nothing re-posed since the spring's last turn goes back to the pose it had
+        // before that turn; whatever offsets come next start from there
+        void UndoSprings()
+        {
+            if (_tip == null || springBones == null || _tip.Length != springBones.Length) return;
+            for (int i = 0; i < springBones.Length; i++)
+            {
+                Transform b = springBones[i];
+                if (b && Same(b.localRotation, _after[i])) { b.localRotation = _before[i]; _after[i] = NoTurn; }
+            }
+        }
+
         /// <summary>Turns each spring bone toward a simulated tip that lags its animated one.
-        /// Call after the pose for this frame is set.</summary>
+        /// Call after the pose for this frame is set. A chain is solved parent first, so a child
+        /// swings from where its parent ended up this frame.</summary>
         public void StepSprings(float dt)
         {
             if (!springs || springBones == null || springBones.Length == 0 || dt <= 0f) return;
             int n = springBones.Length;
-            float tall = _height * Mathf.Abs(transform.lossyScale.y), len = 0.12f * tall;
+            float tall = _height * Mathf.Abs(transform.lossyScale.y);
             if (_tip == null || _tip.Length != n)
             {
                 _tip = new Vector2[n]; _prev = new Vector2[n]; _pivot = new Vector2[n];
                 _before = new Quaternion[n]; _after = new Quaternion[n];
-                for (int i = 0; i < n; i++) if (springBones[i]) { ResetSpring(i, len); _after[i] = new Quaternion(0, 0, 0, 0); }
+                _springOrder = Enumerable.Range(0, n).OrderBy(i => springBones[i] ? Depth(springBones[i]) : 0).ToArray();
+                foreach (int i in _springOrder) if (springBones[i]) { ResetSpring(i, SpringLength(i)); _after[i] = NoTurn; }
             }
             int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 60f), 1, 4);
             float h = Mathf.Min(dt, 0.1f) / steps;
             float stiff = PerSubstep(springStiffness, h), drag = PerSubstep(springDrag, h);
-            Vector2 g = Vector2.down * springGravity * 9.81f * len;
-            for (int i = 0; i < n; i++)
+            foreach (int i in _springOrder)
             {
                 Transform b = springBones[i];
                 if (!b) continue;
+                float len = SpringLength(i);
+                Vector2 g = Vector2.down * springGravity * 9.81f * len;
                 // nothing re-posed this bone since our last turn (motion None, no Animator on it):
                 // start from the pose it had before that turn, or the turn would add up
-                if (b.localRotation == _after[i]) b.localRotation = _before[i];
+                if (Same(b.localRotation, _after[i])) b.localRotation = _before[i];
                 _before[i] = b.localRotation;
                 Vector2 pivot = b.position;
                 if ((pivot - _pivot[i]).magnitude > 0.5f * tall) { ResetSpring(i, len); _after[i] = b.localRotation; continue; }   // teleported
@@ -581,6 +716,17 @@ namespace UnityDev.Rig2D
                 if (!float.IsNaN(turn)) b.rotation = Quaternion.Euler(0, 0, turn) * b.rotation;
                 _after[i] = b.localRotation;
             }
+        }
+
+        /// <summary>Leaves every spring tip behind by d (the root's local units, along the root's
+        /// axes) before the next StepSprings: FaceDriver2D gives the hair the head turn's inertia
+        /// this way, since the turn itself moves a pivot only a few pixels. No-op before the
+        /// springs have run once.</summary>
+        public void PushSprings(Vector2 d)
+        {
+            if (!springs || _tip == null || springBones == null || _tip.Length != springBones.Length) return;
+            Vector2 w = transform.TransformVector(d);
+            for (int i = 0; i < _tip.Length; i++) _tip[i] += w;
         }
 
         void ResetSpring(int i, float len)

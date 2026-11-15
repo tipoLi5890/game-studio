@@ -15,6 +15,9 @@
 //   pelvis                                   hips
 //   head                                     neck (from the neck to the top of head and hair)
 //   eyes_* eye_* mouth_* brow* nose* blush*  face, a child of neck
+//   eyelash* lash*
+//   iris_X pupil_X                           pupil_X, a child of face (the gaze moves it); with
+//                                            no side, face
 //   arm_X  or  upperarm_X + forearm_X        shoulder_X → elbow_X (shoulder at the end nearer
 //                                            the neck)
 //   hand_X                                   elbow_X, wrist_X
@@ -103,12 +106,13 @@ namespace UnityDev.Rig2D
 
     public static class Rig2DLayout
     {
-        static readonly string[] FaceHeads = { "eyes", "eye", "mouth", "brow", "brows", "nose", "blush", "face" };
+        static readonly string[] FaceHeads = { "eyes", "eye", "mouth", "brow", "brows", "nose", "blush", "face", "iris", "pupil", "eyelash", "lash" };
         static readonly string[] SpringHeads = { "hair", "bag", "tail", "scarf", "cape", "ponytail", "ribbon" };
         static readonly string[] SideTokens = { "l", "r", "front", "back", "near", "far", "upper", "lower" };
 
         public static string Lower(string s) => (s ?? "").Trim().ToLowerInvariant();
-        static string Head(string name) { string n = Lower(name); int i = n.IndexOf('_'); return i < 0 ? n : n.Substring(0, i); }
+        /// <summary>The name up to its first underscore, lower case: `iris` of iris_L.</summary>
+        public static string Head(string name) { string n = Lower(name); int i = n.IndexOf('_'); return i < 0 ? n : n.Substring(0, i); }
 
         /// <summary>The side suffix as bones spell it: "L", "R" (a front view: the character's
         /// own left and right), "near", "far" (a side view), or "".</summary>
@@ -124,18 +128,23 @@ namespace UnityDev.Rig2D
 
         public static bool IsFace(string name) => FaceHeads.Contains(Head(name));
         public static string PivotName(string layer) => Lower(layer) + "_pivot";
+        /// <summary>An iris layer (iris_X, pupil_X): the gaze moves it inside the eye.</summary>
+        public static bool IsIris(string name) { string h = Head(name); return h == "iris" || h == "pupil"; }
+        /// <summary>The bone an iris layer rides: pupil_X, or "" for a layer with no side.</summary>
+        public static string PupilName(string layer) { string s = Side(layer); return s == "" ? "" : "pupil_" + s; }
 
         // The first layer splitter named bones after the parts; the importer renames a bone that
         // shares a layer's name, so those names are mapped to the joint names here.
         static readonly (string from, string to)[] Legacy =
         {
-            ("head", "neck"), ("hair", "hair_front_pivot"), ("upperarm_", "shoulder_"), ("forearm_", "elbow_"),
+            ("head", "neck"), ("hair", "hair_front_pivot"), ("hair_back", "hair_back_pivot"), ("upperarm_", "shoulder_"), ("forearm_", "elbow_"),
             ("hand_", "wrist_"), ("thigh_", "hip_"), ("shin_", "knee_"), ("foot_", "ankle_"),
         };
 
         /// <summary>Maps the old part-named bones to joint names, then gives any bone that still
-        /// shares a layer's name a `_bone` suffix. Part bone lists follow. Notes list each rename.</summary>
-        public static void NormalizeBoneNames(List<Bone2D> bones, Dictionary<string, Part2D> parts, ICollection<string> layers, List<string> notes)
+        /// shares a layer's name a `_bone` suffix. Part bone lists and the face block's bone names
+        /// follow. Notes list each rename.</summary>
+        public static void NormalizeBoneNames(List<Bone2D> bones, Dictionary<string, Part2D> parts, ICollection<string> layers, List<string> notes, FaceRig face = null)
         {
             var layerSet = new HashSet<string>(layers, StringComparer.Ordinal);
             var map = new Dictionary<string, string>();
@@ -151,8 +160,19 @@ namespace UnityDev.Rig2D
             string M(string x) => x != null && map.TryGetValue(x, out string y) ? y : x;
             foreach (Bone2D b in bones) { b.name = M(b.name); b.parent = M(b.parent); }
             foreach (Part2D p in parts.Values) p.bones = p.bones.Select(M).ToArray();
+            if (face == null) return;
+            for (int i = 0; i < face.parallax.Count; i++) face.parallax[i] = (M(face.parallax[i].bone), face.parallax[i].k);
+            for (int i = 0; i < face.gaze.Count; i++) face.gaze[i] = (M(face.gaze[i].bone), face.gaze[i].rx, face.gaze[i].ry);
         }
-        public static bool IsSpring(string name) => SpringHeads.Any(h => Lower(name).StartsWith(h));
+
+        /// <summary>A layer or bone that swings on a spring: hair, bag, tail … by its name's start.
+        /// A `_fwd` bone is the head turn's depth bone (hair_fwd, hair_back_fwd): it shifts, it
+        /// never swings.</summary>
+        public static bool IsSpring(string name)
+        {
+            string n = Lower(name);
+            return !n.EndsWith("_fwd") && SpringHeads.Any(h => n.StartsWith(h));
+        }
 
         /// <summary>Face layers that are states of one swappable part: `prefix_state` where another
         /// layer shares the prefix, the prefix is a face part and the last token is not a side
@@ -262,6 +282,13 @@ namespace UnityDev.Rig2D
                     foreach (Layer2D l in face) c += l.Centroid;
                     c /= face.Count;
                     bones.Add(new Bone2D("face", "neck", c, c + Vector2.up * 0.1f * (head.MaxY - head.MinY)));
+                    // an iris with a side gets its own bone under the face, for the gaze to move
+                    foreach (Layer2D l in face)
+                    {
+                        string pupil = PupilName(l.name);
+                        if (!IsIris(l.name) || pupil == "" || l.Count == 0 || bones.Any(b => b.name == pupil)) continue;
+                        bones.Add(new Bone2D(pupil, "face", l.Centroid, l.Centroid + Vector2.up * Mathf.Max(0.5f * l.rect.height, 1f)));
+                    }
                 }
             }
             else notes.Add("no head layer: no head or face bone");
@@ -338,6 +365,7 @@ namespace UnityDev.Rig2D
             if (n == "torso" || n == "body") want.AddRange(new[] { "hips", "chest" });
             else if (n == "pelvis") want.Add("hips");
             else if (n == "head") want.Add("neck");
+            else if (IsIris(n) && bones.ContainsKey(PupilName(n))) want.Add(PupilName(n));
             else if (IsFace(n)) want.Add(bones.ContainsKey("face") ? "face" : "neck");
             else if (IsSpring(n) && bones.ContainsKey(pivot)) { want.Add(bones[pivot].parent); want.Add(pivot); }
             else if (s != "" && (n.StartsWith("arm_") || n.StartsWith("upperarm") || n.StartsWith("upper_arm") || n.StartsWith("forearm") || n.StartsWith("lowerarm")))
@@ -351,6 +379,41 @@ namespace UnityDev.Rig2D
             var have = want.Where(b => !string.IsNullOrEmpty(b) && bones.ContainsKey(b)).Distinct().ToList();
             if (have.Count == 0) have.Add(Nearest(bones.Values, layer.Centroid).name);
             return have.ToArray();
+        }
+
+        // ------------------------------------------------------------------ face
+
+        /// <summary>What the head turn and the gaze move, in document pixels: a rig file's `face`
+        /// block, or InferFace's guess. Bone names are the rig's own until NormalizeBoneNames.</summary>
+        public sealed class FaceRig
+        {
+            public float headW, maxShift;
+            public readonly List<(string bone, float k)> parallax = new List<(string, float)>();
+            public readonly List<(string bone, float rx, float ry)> gaze = new List<(string, float, float)>();
+            public string source = "layers";
+        }
+
+        /// <summary>The face block for a rig with none: the `face` bone alone shifts, by the 0.012
+        /// heights the head-turn pose uses, and each pupil_X bone travels half the gap between
+        /// its iris and its eye white (a quarter of the iris's size with no eye_white_X layer).</summary>
+        public static FaceRig InferFace(ICollection<Layer2D> layers, IList<Bone2D> bones)
+        {
+            var f = new FaceRig();
+            if (layers.Count == 0) return f;
+            float lo = layers.Min(l => l.MinY), hi = layers.Max(l => l.MaxY);
+            Layer2D head = layers.FirstOrDefault(l => Lower(l.name) == "head");
+            if (head != null) f.headW = head.rect.width;
+            if (bones.Any(b => b.name == "face")) { f.maxShift = 0.012f * (hi - lo); f.parallax.Add(("face", 1f)); }
+            foreach (Layer2D iris in layers.Where(l => IsIris(l.name)))
+            {
+                string pupil = PupilName(iris.name);
+                if (pupil == "" || bones.All(b => b.name != pupil) || f.gaze.Any(g => g.bone == pupil)) continue;
+                Layer2D white = layers.FirstOrDefault(l => Lower(l.name) == "eye_white_" + Lower(Side(iris.name)));
+                float rx = white != null ? 0.5f * (white.rect.width - iris.rect.width) : 0.25f * iris.rect.width;
+                float ry = white != null ? 0.5f * (white.rect.height - iris.rect.height) : 0.15f * iris.rect.height;
+                f.gaze.Add((pupil, Mathf.Max(rx, 0f), Mathf.Max(ry, 0f)));
+            }
+            return f;
         }
 
         // ------------------------------------------------------------------ mesh and weights
@@ -478,6 +541,8 @@ namespace UnityDev.Rig2D
             public List<Bone2D> bones = new List<Bone2D>();
             public Dictionary<string, Part2D> parts = new Dictionary<string, Part2D>(StringComparer.OrdinalIgnoreCase);
             public string view = "", facing = "";
+            /// <summary>The `face` block, or null when the file has none.</summary>
+            public FaceRig face;
         }
 
         /// <summary>Reads a layer splitter's rig file, in image pixels with y down, flipped here.
@@ -486,7 +551,10 @@ namespace UnityDev.Rig2D
         /// indices, bw:[i0,w0,i1,w1 per vertex]}]}. The older nested form, {"canvas":[W,H],
         /// "bones":[{name, parent, head:[x,y], tail:[x,y]}], "parts":{layer:{bones, vertices:[[x,y]],
         /// indices, weights:[[[i,w],..]]}}}, is read too. Parts are optional; a layer they leave
-        /// out is meshed here. Returns false with the reason in problems.</summary>
+        /// out is meshed here. A part may list any number of bones; each vertex keeps its two
+        /// largest weights. The optional "face":{"head_w", "max_shift", "parallax":[{bone, k}],
+        /// "gaze":[{bone, rx, ry}]} (pixels) is read into RigFile.face. Returns false with the
+        /// reason in problems.</summary>
         public static bool ReadRigJson(string json, out RigFile rig, List<string> problems)
         {
             rig = new RigFile();
@@ -552,6 +620,17 @@ namespace UnityDev.Rig2D
                     }
                     rig.parts[name] = part;
                 }
+                if (o.TryGetValue("face", out object fo) && fo is Dictionary<string, object> fd)
+                {
+                    var f = new FaceRig { source = "rig.json" };
+                    if (fd.TryGetValue("head_w", out object hw)) f.headW = Num(hw);
+                    if (fd.TryGetValue("max_shift", out object ms)) f.maxShift = Num(ms);
+                    if (fd.TryGetValue("parallax", out object px) && px is List<object> pxl)
+                        foreach (object x in pxl) { var d = (Dictionary<string, object>)x; f.parallax.Add(((string)d["bone"], Num(d["k"]))); }
+                    if (fd.TryGetValue("gaze", out object gz) && gz is List<object> gzl)
+                        foreach (object x in gzl) { var d = (Dictionary<string, object>)x; f.gaze.Add(((string)d["bone"], Num(d["rx"]), Num(d["ry"]))); }
+                    rig.face = f;
+                }
             }
             catch (Exception e) when (e is KeyNotFoundException || e is InvalidCastException || e is ArgumentOutOfRangeException || e is NullReferenceException)
             { problems.Add("rig.json: unexpected shape (" + e.GetType().Name + ")"); return false; }
@@ -560,6 +639,9 @@ namespace UnityDev.Rig2D
                 if (!string.IsNullOrEmpty(b.parent) && !names.Contains(b.parent)) problems.Add($"rig.json: bone {b.name} names a missing parent {b.parent}");
             foreach (Part2D p in rig.parts.Values)
                 foreach (string b in p.bones) if (!names.Contains(b)) problems.Add($"rig.json: part {p.name} names a missing bone {b}");
+            if (rig.face != null)
+                foreach (string b in rig.face.parallax.Select(x => x.bone).Concat(rig.face.gaze.Select(x => x.bone)))
+                    if (!names.Contains(b)) problems.Add($"rig.json: face names a missing bone {b}");
             return problems.Count == 0;
         }
 

@@ -1,11 +1,13 @@
 // AutoRig2D.cs — rigs a layered PSB with no Skinning Editor step: bones from the layer names
 // and positions (or a layer splitter's rig.json), a grid mesh and two-bone weights per layer,
 // written through the same data providers the Skinning Editor's Apply uses. Then a Sprite
-// Library of the swappable face states, and a Prefab Variant with resolvers and RigDriver2D.
+// Library of the swappable face states, and a Prefab Variant with resolvers, RigDriver2D and
+// FaceDriver2D (head turn, gaze, blink, lip sync; filled from the rig file's `face` block).
 //
-// Copy beside Rig2DLayout.cs and SpriteLibraryBuilder.cs into an Editor folder whose asmdef
-// references Unity.2D.Animation.Runtime, Unity.2D.Animation.Editor, Unity.2D.Psdimporter.Editor,
-// Unity.2D.Sprite.Editor and the runtime assembly holding RigDriver2D.cs.
+// Copy beside Rig2DLayout.cs, PoseRaster2D.cs and SpriteLibraryBuilder.cs into an Editor folder
+// whose asmdef references Unity.2D.Animation.Runtime, Unity.2D.Animation.Editor,
+// Unity.2D.Psdimporter.Editor, Unity.2D.Sprite.Editor and the runtime assembly holding
+// RigDriver2D.cs and FaceDriver2D.cs.
 // REQUIRES com.unity.2d.animation and com.unity.2d.psdimporter (13.x/12.x on 6000.3, 14.x/13.x
 // on 6000.4).
 //
@@ -20,13 +22,21 @@
 //       [-rig2dView front|side] [-rig2dFacing right|left]   the variant's run cycle (default:
 //                                                     what the rig file says, else front, right)
 //       [-rig2dOverwrite]                             replace a rig not written by this tool
+//       [-rig2dNormals Art/Runner/normal.png]         a normal map of the whole document, repacked
+//                                                     to the importer's atlas and attached as the
+//                                                     sprites' _NormalMap (one per PSB, comma separated)
 //       [-rig2dReport Logs/autorig2d.json]
 //   exits 0 rigged, 2 a gate failed or a hand rig was left alone, 1 usage error, 3 harness error.
 //
 // Gates (report "problems"): every layer gets bones; every weight sums to 1; every SpriteSkin
 // of the generated prefab is Ready; the pose gate (PoseGate) skins the prefab in the standard
 // poses and finds no layer pixel left undrawn at rest, no seam opening at a bending joint and
-// every limb joint covered. Bone GUIDs are a hash of the bone name, so a re-run over a
+// every limb joint covered. Face gates (FaceGatesFail: problems, or notes only): the same hole
+// and joint limits with every face parameter at its ends (the body lean's holes are report
+// only); face.iris_inside, the iris stays in
+// the eye opening over the gaze sweep; face.closed_hides_iris, closed lids show no iris;
+// face.feature_inside, the features stay on the head at the ends of the head turn; face.step
+// (report only), the largest vertex move per 1/60 s. Bone GUIDs are a hash of the bone name, so a re-run over a
 // repainted file keeps every binding, and a rig whose GUIDs are not ours is a hand rig.
 // Renaming a layer makes it a new sprite with no rig: re-run this after any rename.
 using System;
@@ -63,6 +73,13 @@ namespace UnityDev.Rig2D
         // sole is within MaxPushGap of the ground while it pushes, and a riding board stays down
         // (all in character heights).
         public const float MaxFootMiss = 0.01f, MaxSink = 0.006f, MaxPushGap = 0.01f;
+        // Face gates. One switch: true puts a failed face.* gate (and a face pose over the hole or
+        // joint limits above) in `problems`, false in `notes`.
+        public static readonly bool FaceGatesFail = true;
+        // Over the gaze sweep, at most this share of an iris's pixels shows outside the eye
+        // opening (the eye white, or the hole in the lids); closed lids show none of it; at the
+        // ends of the head turn every face layer keeps this share of its pixels on the head.
+        public const float MaxIrisOutside = 0.005f, MinFeatureInside = 0.995f;
         static readonly string[] LimbJoints = { "elbow_", "wrist_", "hip_", "knee_", "ankle_" };
         static readonly float[] SkatePush = { 0.2f, 0.32f, 0.45f, 0.57f, 0.72f }, SkateOllie = { 0.2f, 0.3f, 0.5f, 0.66f, 0.8f };
 
@@ -75,11 +92,12 @@ namespace UnityDev.Rig2D
             public bool? facesRight;          // null: the rig file's facing, else right
             public bool overwrite;            // replace bones another tool or a person wrote
             public bool variant = true;       // write <name>_Rig.prefab when it does not exist
+            public string normals;            // a document-sized normal map to attach as _NormalMap
         }
 
         public sealed class Result
         {
-            public string psb, source = "layers", library, variant;
+            public string psb, source = "layers", library, variant, normals;
             public int sprites, rigged, badWeights, skins, skinsReady, bones;
             public readonly List<string> parts = new List<string>();
             public readonly List<string> notes = new List<string>();
@@ -92,7 +110,26 @@ namespace UnityDev.Rig2D
             public string jointWorst = "";
             /// <summary>Per skate pose (a rig with a board): foot miss, sink, push gap, board lift.</summary>
             public readonly List<(string pose, float miss, float sink, float gap, float lift)> contacts = new List<(string, float, float, float, float)>();
+            /// <summary>The face: whether the prefab carries a FaceDriver2D, where its block came
+            /// from ("rig.json" or "layers"), and the block (pixels).</summary>
+            public bool faceDriver;
+            public string faceSource = "";
+            public float faceHeadW, faceMaxShift;
+            public int faceParallax, faceGaze;
+            /// <summary>Per face pose: background cells opened inside the silhouette; the worst
+            /// limb-joint cover over the face poses.</summary>
+            public readonly List<(string pose, int holes)> faceHoles = new List<(string, int)>();
+            public float faceJointCover = 1f;
+            public string faceJointWorst = "";
+            /// <summary>face.iris_inside (worst share outside the opening), face.closed_hides_iris
+            /// (most iris cells seen through closed lids; -1 not run), face.feature_inside (worst
+            /// share on the head), face.step (pixels per 1/60 s). NaN: not run.</summary>
+            public float irisOutside = float.NaN, featureInside = float.NaN, faceStep = float.NaN;
+            public int closedIris = -1;
+            public string irisWorst = "", featureWorst = "";
             public bool Ok => problems.Count == 0;
+
+            static string F(float v, string format) => float.IsNaN(v) ? "null" : v.ToString(format, CultureInfo.InvariantCulture);
 
             public string ToJson()
             {
@@ -106,7 +143,17 @@ namespace UnityDev.Rig2D
                   .Append(",\"jointWorst\":").Append(Str(jointWorst))
                   .Append(",\"poseHoles\":{").Append(string.Join(",", poseHoles.Select(p => Str(p.pose) + ":" + p.holes))).Append('}')
                   .Append(",\"contacts\":{").Append(string.Join(",", contacts.Select(c => Str(c.pose) + ":[" + string.Join(",", new[] { c.miss, c.sink, c.gap, c.lift }.Select(v => float.IsNaN(v) ? "null" : v.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture))) + "]"))).Append('}')
+                  .Append(",\"face\":{\"driver\":").Append(faceDriver ? "true" : "false").Append(",\"source\":").Append(Str(faceSource))
+                  .Append(",\"headW\":").Append(F(faceHeadW, "0.##")).Append(",\"maxShift\":").Append(F(faceMaxShift, "0.##"))
+                  .Append(",\"parallax\":").Append(faceParallax).Append(",\"gaze\":").Append(faceGaze)
+                  .Append(",\"holes\":{").Append(string.Join(",", faceHoles.Select(p => Str(p.pose) + ":" + p.holes))).Append('}')
+                  .Append(",\"jointCover\":").Append(F(faceJointCover, "0.###")).Append(",\"jointWorst\":").Append(Str(faceJointWorst))
+                  .Append(",\"irisOutside\":").Append(F(irisOutside, "0.####")).Append(",\"irisWorst\":").Append(Str(irisWorst))
+                  .Append(",\"closedIris\":").Append(closedIris < 0 ? "null" : closedIris.ToString(CultureInfo.InvariantCulture))
+                  .Append(",\"featureInside\":").Append(F(featureInside, "0.####")).Append(",\"featureWorst\":").Append(Str(featureWorst))
+                  .Append(",\"step\":").Append(F(faceStep, "0.##")).Append('}')
                   .Append(",\"library\":").Append(Str(library)).Append(",\"variant\":").Append(Str(variant))
+                  .Append(",\"normals\":").Append(Str(normals))
                   .Append(",\"parts\":[").Append(string.Join(",", parts.Select(Str))).Append(']')
                   .Append(",\"notes\":[").Append(string.Join(",", notes.Select(Str))).Append(']')
                   .Append(",\"problems\":[").Append(string.Join(",", problems.Select(Str))).Append(']')
@@ -173,9 +220,14 @@ namespace UnityDev.Rig2D
             string report = Arg("-rig2dReport") ?? "Logs/autorig2d.json";
             var rows = new List<string>();
             int code = 0;
-            foreach (string psb in psbs.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0))
+            string[] list = psbs.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
+            string[] normals = (Arg("-rig2dNormals") ?? "").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
+            if (normals.Length > 0 && normals.Length != list.Length) { Debug.LogError("AutoRig2D: -rig2dNormals takes one normal map per PSB"); return 1; }
+            for (int k = 0; k < list.Length; k++)
             {
+                string psb = list[k];
                 if (!IsPsb(psb)) { Debug.LogError("AutoRig2D: not a PSD Importer asset: " + psb); return 1; }
+                o.normals = normals.Length > 0 ? normals[k] : null;
                 Result r = Rig(psb, o);
                 rows.Add(r.ToJson());
                 if (!r.Ok) code = 2;
@@ -255,6 +307,7 @@ namespace UnityDev.Rig2D
 
             // skeleton: rig.json when given, the layer names otherwise
             List<Bone2D> bones;
+            Rig2DLayout.FaceRig face = null;
             var given = new Dictionary<string, Part2D>(StringComparer.OrdinalIgnoreCase);
             RigDriver2D.View view = o.view ?? RigDriver2D.View.Front;
             bool facesRight = o.facesRight ?? true;
@@ -267,6 +320,7 @@ namespace UnityDev.Rig2D
                 if (!Rig2DLayout.ReadRigJson(File.ReadAllText(rigFile), out Rig2DLayout.RigFile file, r.problems)) return r;
                 bones = file.bones;
                 given = file.parts;
+                face = file.face;
                 if (o.view == null && file.view == "side") view = RigDriver2D.View.Side;
                 if (o.facesRight == null && file.facing == "left") facesRight = false;
                 r.source = "rig.json";
@@ -276,7 +330,10 @@ namespace UnityDev.Rig2D
                 bones = Rig2DLayout.InferBones(layers.Values.ToList(), r.notes);
                 if (bones == null) { r.problems.AddRange(r.notes); return r; }
             }
-            Rig2DLayout.NormalizeBoneNames(bones, given, layers.Keys, r.notes);
+            Rig2DLayout.NormalizeBoneNames(bones, given, layers.Keys, r.notes, face);
+            // no face block (an older rig file, or the layers alone): the face bone and any pupil bones
+            if (face == null) face = Rig2DLayout.InferFace(layers.Values, bones);
+            r.faceSource = face.source;
             r.bones = bones.Count;
             var byName = bones.ToDictionary(b => b.name);
             var index = new Dictionary<string, int>();
@@ -343,8 +400,9 @@ namespace UnityDev.Rig2D
             var spriteNames = new HashSet<string>(AssetDatabase.LoadAllAssetsAtPath(path).OfType<Sprite>().Select(s => s.name), StringComparer.OrdinalIgnoreCase);
             foreach (string name in given.Keys.Where(n => !spriteNames.Contains(n)))
                 r.problems.Add($"layer {name} of the rig file has no sprite: a renamed layer, or a stale import (delete the PSB's .meta and re-run)");
+            if (!string.IsNullOrEmpty(o.normals)) r.normals = AttachNormals(path, o.normals, r);
             r.library = BuildLibrary(path, layers.Keys, r);
-            if (o.variant) r.variant = BuildVariant(path, r.library, view, facesRight, r);
+            if (o.variant) r.variant = BuildVariant(path, r.library, view, facesRight, bones, face, r);
             PoseGate(r.variant ?? path, path, layers, r);
             return r;
         }
@@ -401,14 +459,148 @@ namespace UnityDev.Rig2D
             return layers;
         }
 
+        // ------------------------------------------------------------------ normal map
+
+        // texels of a layer's own normals written round its atlas rectangle, so sampling at its
+        // edge never reads the flat filler; under the importer's padding between two sprites
+        const int NormalBleed = 2;
+
+        /// <summary>Repacks a normal map drawn over the whole document (the document's size, y up
+        /// once loaded) to the importer's mosaic atlas: each sprite's atlas rectangle gets the
+        /// texels of its layer's document rectangle, the rest is a flat normal. Writes
+        /// `<name>_Normal.png` beside the PSB, imports it as a normal map and sets it as the
+        /// sprites' `_NormalMap` secondary texture. The atlas layout changes with the layers, so
+        /// this runs again on every rig. Returns the written path, or null with a problem.</summary>
+        public static string AttachNormals(string psb, string normalPng, Result r)
+        {
+            if (!File.Exists(normalPng)) { r.problems.Add("normal map not found: " + normalPng); return null; }
+            var dp = Provider(psb);
+            var cdp = dp.GetDataProvider<ICharacterDataProvider>();
+            var sdp = dp.GetDataProvider<ISecondaryTextureDataProvider>();
+            Texture2D atlas = dp.GetDataProvider<ITextureDataProvider>()?.GetReadableTexture2D();
+            if (cdp == null || sdp == null || atlas == null) { r.problems.Add("normal map: the importer gives no character data, secondary textures or readable texture"); return null; }
+            CharacterData cd = cdp.GetCharacterData();
+            var doc = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+            var packed = new Texture2D(atlas.width, atlas.height, TextureFormat.RGBA32, false, true);
+            string path = Path.ChangeExtension(psb, null) + "_Normal.png";
+            try
+            {
+                if (!doc.LoadImage(File.ReadAllBytes(normalPng)) || doc.width != cd.dimension.x || doc.height != cd.dimension.y)
+                {
+                    r.problems.Add($"normal map {normalPng} is {doc.width}x{doc.height}; the document is {cd.dimension.x}x{cd.dimension.y}");
+                    return null;
+                }
+                Color32[] src = doc.GetPixels32();
+                var px = Enumerable.Repeat(new Color32(128, 128, 255, 255), atlas.width * atlas.height).ToArray();
+                foreach (SpriteRect rect in dp.GetSpriteRects())
+                {
+                    int pi = Array.FindIndex(cd.parts, p => p.spriteId == rect.spriteID.ToString());
+                    if (pi < 0) continue;
+                    RectInt d = cd.parts[pi].spritePosition;
+                    int x0 = Mathf.RoundToInt(rect.rect.x), y0 = Mathf.RoundToInt(rect.rect.y);
+                    int w = Mathf.Max(Mathf.RoundToInt(rect.rect.width), 1), h = Mathf.Max(Mathf.RoundToInt(rect.rect.height), 1);
+                    for (int y = -NormalBleed; y < h + NormalBleed; y++)
+                        for (int x = -NormalBleed; x < w + NormalBleed; x++)
+                        {
+                            int ax = x0 + x, ay = y0 + y;
+                            if (ax < 0 || ay < 0 || ax >= atlas.width || ay >= atlas.height) continue;
+                            int dx = d.x + Mathf.Clamp((int)((Mathf.Clamp(x, 0, w - 1) + 0.5f) * d.width / w), 0, Mathf.Max(d.width - 1, 0));
+                            int dy = d.y + Mathf.Clamp((int)((Mathf.Clamp(y, 0, h - 1) + 0.5f) * d.height / h), 0, Mathf.Max(d.height - 1, 0));
+                            Color32 n = src[Mathf.Clamp(dy, 0, doc.height - 1) * doc.width + Mathf.Clamp(dx, 0, doc.width - 1)];
+                            n.a = 255;
+                            px[ay * atlas.width + ax] = n;
+                        }
+                }
+                packed.SetPixels32(px);
+                File.WriteAllBytes(path, packed.EncodeToPNG());
+            }
+            finally { UnityEngine.Object.DestroyImmediate(doc); UnityEngine.Object.DestroyImmediate(packed); }
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            if (AssetImporter.GetAtPath(path) is TextureImporter ti)
+            {
+                ti.textureType = TextureImporterType.NormalMap;
+                ti.mipmapEnabled = false;
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.wrapMode = TextureWrapMode.Clamp;
+                ti.maxTextureSize = 8192;
+                ti.SaveAndReimport();
+            }
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if (tex == null) { r.problems.Add("normal map: " + path + " did not import as a texture"); return null; }
+            var list = (sdp.textures ?? new SecondarySpriteTexture[0]).Where(t => t.name != "_NormalMap").ToList();
+            list.Add(new SecondarySpriteTexture { name = "_NormalMap", texture = tex });
+            sdp.textures = list.ToArray();
+            dp.Apply();
+            ((PSDImporter)AssetImporter.GetAtPath(psb)).SaveAndReimport();
+            r.notes.Add("normal map: " + normalPng + " repacked to " + path + " and attached as _NormalMap");
+            return path;
+        }
+
         // ------------------------------------------------------------------ pose gate
+
+        // what a pose is checked for beyond holes and joints
+        const int FacePose = 1, GazePose = 2, ClosedPose = 4, AnglePose = 8, LeanPose = 16;
+
+        sealed class Shot
+        {
+            public string name;
+            public int kind;
+            public List<PoseRaster2D.Layer> layers;
+            public List<(string joint, Vector2 at)> joints;
+            public string[] eyes;         // the sprites the eye resolvers show in this pose
+        }
+
+        static void FaceFail(Result r, string message) => (FaceGatesFail ? r.problems : r.notes).Add("face gate: " + message);
+
+        // Every face parameter at both ends and its midpoint (rest, the half lids, the half-open
+        // mouth), the head turn's corners, the turn with the gaze along it and against it, and
+        // the gaze swept under closed lids.
+        static List<(string name, FaceDriver2D.Values v, int kind)> FacePoses(FaceDriver2D face, RigDriver2D drv)
+        {
+            var list = new List<(string, FaceDriver2D.Values, int)>();
+            FaceDriver2D.Values V(float ax = 0, float ay = 0, float az = 0, float body = 0, float open = 1, float ex = 0, float ey = 0, float mouth = 0) =>
+                new FaceDriver2D.Values { angleX = ax, angleY = ay, angleZ = az, bodyAngleX = body, eyeOpen = open, eyeBallX = ex, eyeBallY = ey, mouthOpenY = mouth };
+            string S(float v) => (v > 0 ? "+" : "") + v.ToString("0.#", CultureInfo.InvariantCulture);
+            bool gaze = face.gaze != null && face.gaze.Length > 0;
+            int closed = drv.HasEyes(drv.closedLabel) ? ClosedPose : 0;
+            list.Add(("face.rest", V(), GazePose));
+            foreach (float a in new[] { -30f, 30f })
+            {
+                list.Add(("face.angleX" + S(a), V(ax: a), AnglePose));
+                list.Add(("face.angleY" + S(a), V(ay: a), AnglePose));
+                foreach (float b in new[] { -30f, 30f }) list.Add(("face.angleX" + S(a) + "Y" + S(b), V(ax: a, ay: b), AnglePose));
+                list.Add(("face.angleZ" + S(a), V(az: a), 0));
+                list.Add(("face.bodyAngleX" + S(a / 3f), V(body: a / 3f), LeanPose));
+            }
+            if (gaze)
+                foreach (float e in new[] { -1f, 1f })
+                {
+                    list.Add(("face.eyeBallX" + S(e), V(ex: e), GazePose));
+                    list.Add(("face.eyeBallY" + S(e), V(ey: e), GazePose));
+                    foreach (float g in new[] { -1f, 1f })
+                    {
+                        list.Add(("face.eyeBallX" + S(e) + "Y" + S(g), V(ex: e, ey: g), GazePose));
+                        list.Add(("face.angleX" + S(30f * e) + ".eyeBallX" + S(g), V(ax: 30f * e, ex: g), GazePose | AnglePose));
+                    }
+                    list.Add(("face.closed.eyeBallX" + S(e), V(open: 0, ex: e), closed));
+                    list.Add(("face.closed.eyeBallY" + S(e), V(open: 0, ey: e), closed));
+                }
+            list.Add(("face.eyeOpen0", V(open: 0), closed));
+            list.Add(("face.eyeOpen0.5", V(open: 0.5f), GazePose));
+            list.Add(("face.mouthOpenY0.5", V(mouth: 0.5f), 0));
+            list.Add(("face.mouthOpenY1", V(mouth: 1f), 0));
+            return list;
+        }
 
         /// <summary>The standard poses (front: rest, arm up, head turn, crouch, all three; side:
         /// rest, four phases of the run, and with a held prop the attack drawn back and at the hit) skinned on the CPU as SpriteSkin does (bone
-        /// localToWorld x bind pose), rasterised one cell per document pixel and masked by each
-        /// sprite's alpha, so no player loop or GPU is needed. Counts background cells inside the
-        /// silhouette: at rest, solid layer pixels no triangle draws; in a pose, cells a 2-cell
-        /// closing fills beyond what it fills at rest (a seam that opens at a bending joint).</summary>
+        /// localToWorld x bind pose), rasterised one cell per document pixel, layer over layer,
+        /// and masked by each sprite's alpha (PoseRaster2D), so no player loop or GPU is needed.
+        /// Counts background cells inside the silhouette: at rest, solid layer pixels no triangle
+        /// draws; in a pose, cells a 2-cell closing fills beyond what it fills at rest (a seam that
+        /// opens at a bending joint). A prefab with a FaceDriver2D is also posed through the face
+        /// parameters (FacePoses) and judged by the face gates; those results are kept apart from
+        /// the standard poses' (faceHoles, faceJointCover).</summary>
         public static void PoseGate(string prefabPath, string psb, Dictionary<string, Layer2D> layers, Result r,
                                     params (string name, Action<RigDriver2D> set)[] extra)
         {
@@ -420,6 +612,8 @@ namespace UnityDev.Rig2D
             {
                 var drv = inst.GetComponent<RigDriver2D>() ?? inst.AddComponent<RigDriver2D>();
                 drv.Bind();
+                var face = inst.GetComponent<FaceDriver2D>();
+                if (face != null) face.Bind();
                 var skins = inst.GetComponentsInChildren<SpriteSkin>().Where(k => k.GetComponent<SpriteRenderer>().sprite != null).ToArray();
                 if (skins.Length == 0) return;
                 float ppu = skins[0].GetComponent<SpriteRenderer>().sprite.pixelsPerUnit;
@@ -429,36 +623,44 @@ namespace UnityDev.Rig2D
                 {
                     Sprite s = sk.GetComponent<SpriteRenderer>().sprite;
                     if (!layers.TryGetValue(s.name, out Layer2D l)) continue;
-                    Vector2[] w = Skin(sk);
+                    Vector2[] w = PoseRaster2D.Skin(sk);
                     Vector3[] pos = s.GetVertexAttribute<Vector3>(VertexAttribute.Position).ToArray();
                     for (int v = 0; v < pos.Length; v++)
                     { offset += (Vector2)l.rect.position + (Vector2)pos[v] * ppu + s.pivot - w[v] * ppu; n++; }
                 }
                 if (n == 0) { r.notes.Add("pose gate skipped: no sprite matches a layer"); return; }
                 offset /= n;
-                var poses = new List<(string name, Action set)>();
+                var poses = new List<(string name, Action set, int kind)>();
                 if (drv.view == RigDriver2D.View.Side)
                 {
-                    poses.Add(("rest", () => { }));
-                    for (int q = 0; q < 4; q++) { float t = q * 0.25f * drv.stride; poses.Add(("run" + q, () => drv.RunSide(t))); }
+                    poses.Add(("rest", () => { }, 0));
+                    for (int q = 0; q < 4; q++) { float t = q * 0.25f * drv.stride; poses.Add(("run" + q, () => drv.RunSide(t), 0)); }
                     // a held prop (prop_<name>_X) attacks: the poke drawn back and at the hit
                     if (layers.Keys.Any(k => k.StartsWith("prop_", StringComparison.OrdinalIgnoreCase) && Rig2DLayout.Side(k) != ""))
-                        foreach (float p in new[] { 0.4f, 0.58f }) poses.Add(("attack" + p.ToString("0.00", CultureInfo.InvariantCulture), () => drv.Attack(p * drv.attackPeriod)));
+                        foreach (float p in new[] { 0.4f, 0.58f }) poses.Add(("attack" + p.ToString("0.00", CultureInfo.InvariantCulture), () => drv.Attack(p * drv.attackPeriod), 0));
                     // a board: riding, the push (off the deck, down by the front foot, the sweep, home)
                     // and the ollie (crouch, pop, top, fall, landing)
                     if (drv.HasBoard)
                     {
                         drv.motion = RigDriver2D.Motion.Idle;
-                        poses.Add(("ride", () => { drv.motion = RigDriver2D.Motion.Idle; drv.Evaluate(0.6f); }));
-                        foreach (float p in SkatePush) poses.Add(("push" + p.ToString("0.00", CultureInfo.InvariantCulture), () => drv.Push(p * drv.pushPeriod)));
-                        foreach (float p in SkateOllie) poses.Add(("ollie" + p.ToString("0.00", CultureInfo.InvariantCulture), () => drv.Ollie(p * drv.olliePeriod)));
+                        poses.Add(("ride", () => { drv.motion = RigDriver2D.Motion.Idle; drv.Evaluate(0.6f); }, 0));
+                        foreach (float p in SkatePush) poses.Add(("push" + p.ToString("0.00", CultureInfo.InvariantCulture), () => drv.Push(p * drv.pushPeriod), 0));
+                        foreach (float p in SkateOllie) poses.Add(("ollie" + p.ToString("0.00", CultureInfo.InvariantCulture), () => drv.Ollie(p * drv.olliePeriod), 0));
                     }
                 }
                 else
-                    poses.AddRange(new (string, Action)[] { ("rest", () => { }), ("armup", drv.PoseArmUp), ("headturn", drv.PoseHeadTurn),
-                        ("crouch", drv.PoseCrouch), ("combo", () => { drv.PoseArmUp(); drv.PoseHeadTurn(); drv.PoseCrouch(); }) });
-                foreach (var (name, set) in extra) poses.Add((name, () => set(drv)));
-                var shots = new List<(string name, List<(Vector2 a, Vector2 b, Vector2 c, Vector2 ua, Vector2 ub, Vector2 uc)> tris, List<(string, Vector2)> joints)>();
+                    poses.AddRange(new (string, Action, int)[] { ("rest", () => { }, 0), ("armup", drv.PoseArmUp, 0), ("headturn", drv.PoseHeadTurn, 0),
+                        ("crouch", drv.PoseCrouch, 0), ("combo", () => { drv.PoseArmUp(); drv.PoseHeadTurn(); drv.PoseCrouch(); }, 0) });
+                if (face != null)
+                {
+                    r.faceDriver = true;
+                    r.faceHeadW = face.headWidth; r.faceMaxShift = face.maxShift;
+                    r.faceParallax = face.parallax?.Length ?? 0; r.faceGaze = face.gaze?.Length ?? 0;
+                    foreach (var (name, v, kind) in FacePoses(face, drv)) poses.Add((name, () => face.Pose(v), kind | FacePose));
+                }
+                else r.notes.Add("face gates skipped: the prefab has no FaceDriver2D");
+                foreach (var (name, set) in extra) poses.Add((name, () => set(drv), 0));
+                var shots = new List<Shot>();
                 // a joint is a seam only where art hangs on both sides of it: a hidden arm (bones, no
                 // layers) or a prop on the forearm alone has nothing there to part
                 var weighted = new HashSet<Transform>(skins.SelectMany(k => k.boneTransforms ?? new Transform[0]).Where(t => t != null));
@@ -468,8 +670,12 @@ namespace UnityDev.Rig2D
                 // where the parent puts each joint: a part pulled off its joint leaves this spot bare
                 drv.ResetPose();
                 Vector3[] jointRest = limbJoints.Select(t => t.localPosition).ToArray();
-                foreach (var (name, set) in poses)
+                bool faceMoved = false;
+                foreach (var (name, set, kind) in poses)
                 {
+                    // a pose after the face poses starts from the face at rest again
+                    if (faceMoved && (kind & FacePose) == 0) { face.Pose(FaceDriver2D.Values.Rest); faceMoved = false; }
+                    faceMoved |= (kind & FacePose) != 0;
                     drv.ResetPose(); set();
                     if (drv.HasBoard && (name == "ride" || name.StartsWith("push") || name.StartsWith("ollie")))
                     {
@@ -483,22 +689,19 @@ namespace UnityDev.Rig2D
                         if ((name == "ride" || name.StartsWith("push")) && Mathf.Abs(drv.BoardLift) > MaxSink)
                             r.problems.Add($"pose gate: {name}: the board leaves the ground by {drv.BoardLift:0.###} heights while riding");
                     }
-                    var tris = new List<(Vector2, Vector2, Vector2, Vector2, Vector2, Vector2)>();
-                    foreach (SpriteSkin sk in skins)
+                    shots.Add(new Shot
                     {
-                        Sprite s = sk.GetComponent<SpriteRenderer>().sprite;
-                        Vector2[] w = Skin(sk);
-                        Vector2[] uv = s.GetVertexAttribute<Vector2>(VertexAttribute.TexCoord0).ToArray();
-                        ushort[] idx = s.GetIndices().ToArray();
-                        for (int t = 0; t + 2 < idx.Length; t += 3)
-                            tris.Add((w[idx[t]] * ppu + offset, w[idx[t + 1]] * ppu + offset, w[idx[t + 2]] * ppu + offset, uv[idx[t]], uv[idx[t + 1]], uv[idx[t + 2]]));
-                    }
-                    shots.Add((name, tris, limbJoints.Select((t, i) => (t.name, (Vector2)t.parent.TransformPoint(jointRest[i]) * ppu + offset)).ToList()));
+                        name = name, kind = kind, layers = PoseRaster2D.Layers(skins, ppu, offset),
+                        joints = limbJoints.Select((t, i) => (t.name, (Vector2)t.parent.TransformPoint(jointRest[i]) * ppu + offset)).ToList(),
+                        eyes = (drv.eyes ?? new SpriteResolver[0]).Where(e => e).Select(e => e.GetComponent<SpriteRenderer>())
+                            .Where(sr => sr && sr.sprite).Select(sr => sr.sprite.name).ToArray()
+                    });
                 }
+                if (face != null) { face.Pose(FaceDriver2D.Values.Rest); r.faceStep = FaceStep(drv, face, skins, ppu); }
                 drv.ResetPose();
                 // one window for every pose, 4 cells of margin
                 Vector2 lo = new Vector2(float.MaxValue, float.MaxValue), hi = -lo;
-                foreach (var sh in shots) foreach (var t in sh.tris) { lo = Vector2.Min(lo, Vector2.Min(t.a, Vector2.Min(t.b, t.c))); hi = Vector2.Max(hi, Vector2.Max(t.a, Vector2.Max(t.b, t.c))); }
+                foreach (Shot sh in shots) foreach (var l in sh.layers) foreach (var t in l.tris) { lo = Vector2.Min(lo, Vector2.Min(t.a, Vector2.Min(t.b, t.c))); hi = Vector2.Max(hi, Vector2.Max(t.a, Vector2.Max(t.b, t.c))); }
                 int x0 = Mathf.FloorToInt(lo.x) - 4, y0 = Mathf.FloorToInt(lo.y) - 4, W = Mathf.CeilToInt(hi.x) + 4 - x0, H = Mathf.CeilToInt(hi.y) + 4 - y0;
                 var ideal = new bool[W * H];
                 var shown = new HashSet<string>(skins.Select(k => k.GetComponent<SpriteRenderer>().sprite.name));
@@ -511,37 +714,195 @@ namespace UnityDev.Rig2D
                         }
                 r.silhouette = ideal.Count(b => b);
                 int restClosed = 0;
-                foreach (var sh in shots)
+                var fg = new FaceGates();
+                foreach (Shot sh in shots)
                 {
-                    bool[] on = Rasterise(sh.tris, tex, x0, y0, W, H);
+                    PoseRaster2D.Frame frame = PoseRaster2D.Composite(sh.layers, tex, x0, y0, W, H);
+                    bool[] on = frame.Union();
+                    bool facePose = (sh.kind & FacePose) != 0;
                     int holes;
                     if (sh.name == "rest")
                     {
                         holes = 0;
-                        bool[] drawn = Rasterise(sh.tris, null, x0, y0, W, H);
+                        bool[] drawn = PoseRaster2D.Composite(sh.layers, null, x0, y0, W, H).Union();
                         for (int i = 0; i < on.Length; i++) if (ideal[i] && !drawn[i]) holes++;
-                        restClosed = ClosingGain(on, W, H);
+                        restClosed = PoseRaster2D.ClosingGain(on, W, H);
                         if (holes > MaxRestHoles * r.silhouette)
                             r.problems.Add($"pose gate: {holes} solid layer pixels at rest are drawn by no triangle (background shows through; limit {MaxRestHoles:P2} of the silhouette)");
                     }
                     else
                     {
-                        holes = Mathf.Max(0, ClosingGain(on, W, H) - restClosed);
+                        holes = Mathf.Max(0, PoseRaster2D.ClosingGain(on, W, H) - restClosed);
                         if (holes > MaxPoseHoles * r.silhouette)
-                            r.problems.Add($"pose gate: {sh.name} opens {holes} background cells inside the silhouette (limit {MaxPoseHoles:P1} of it): a seam at a bending joint");
+                        {
+                            // the body lean swings whole limbs: a narrow gap that opens between two
+                            // separate parts (a hand or a bag and the hip) reads as a seam here, so
+                            // its count is reported and its joints are judged, not its holes
+                            if ((sh.kind & LeanPose) != 0)
+                                r.notes.Add($"face pose {sh.name} opens {holes} background cells inside the silhouette (over {MaxPoseHoles:P1} of it; report only: the lean moves whole limbs, look at the capture)");
+                            else if (facePose) FaceFail(r, $"{sh.name} opens {holes} background cells inside the silhouette (limit {MaxPoseHoles:P1} of it): the layers part where the face moves");
+                            else r.problems.Add($"pose gate: {sh.name} opens {holes} background cells inside the silhouette (limit {MaxPoseHoles:P1} of it): a seam at a bending joint");
+                        }
                     }
-                    r.poseHoles.Add((sh.name, holes));
+                    (facePose ? r.faceHoles : r.poseHoles).Add((sh.name, holes));
                     // every limb joint stays covered: a disc of JointDisc cells round it
                     foreach (var (joint, at) in sh.joints)
                     {
-                        float c = DiscCover(on, x0, y0, W, H, at, JointDisc);
-                        if (c < r.jointCover) { r.jointCover = c; r.jointWorst = sh.name + "/" + joint; }
+                        float c = PoseRaster2D.DiscCover(on, x0, y0, W, H, at, JointDisc);
+                        if (facePose) { if (c < r.faceJointCover) { r.faceJointCover = c; r.faceJointWorst = sh.name + "/" + joint; } }
+                        else if (c < r.jointCover) { r.jointCover = c; r.jointWorst = sh.name + "/" + joint; }
                     }
+                    if (facePose) fg.Judge(sh, frame, tex);
                 }
                 if (r.jointCover < MinJointCover)
                     r.problems.Add($"pose gate: the joint {r.jointWorst} is covered {r.jointCover:P0} (limit {MinJointCover:P0}): the layers part there and background shows");
+                if (face != null)
+                {
+                    if (r.faceJointCover < MinJointCover)
+                        FaceFail(r, $"the joint {r.faceJointWorst} is covered {r.faceJointCover:P0} (limit {MinJointCover:P0}): the layers part there and background shows");
+                    fg.Report(r);
+                }
             }
             finally { UnityEngine.Object.DestroyImmediate(inst); }
+        }
+
+        // The face gates, gathered over the face poses.
+        sealed class FaceGates
+        {
+            float _irisOut = -1f, _featureIn = 2f;
+            int _closed = -1;
+            string _irisWorst = "", _featureWorst = "", _closedWorst = "";
+            readonly List<string> _hidden = new List<string>();
+            bool _irises;
+
+            static int Count(bool[] a) { int n = 0; foreach (bool b in a) if (b) n++; return n; }
+
+            public void Judge(Shot sh, PoseRaster2D.Frame f, Texture2D tex)
+            {
+                int cells = f.W * f.H;
+                bool[] Own(PoseRaster2D.Layer l) => PoseRaster2D.Own(l, tex, f.x0, f.y0, f.W, f.H);
+                var iris = Enumerable.Range(0, sh.layers.Count).Where(i => Rig2DLayout.IsIris(sh.layers[i].name)).ToList();
+                if (iris.Count > 0) _irises = true;
+                // closed lids: no cell shows an iris
+                if ((sh.kind & ClosedPose) != 0)
+                    foreach (int i in iris)
+                    {
+                        int seen = f.Visible(i);
+                        if (seen > _closed) { _closed = seen; _closedWorst = sh.name + "/" + sh.layers[i].name; }
+                    }
+                // the gaze sweep: an iris shows only inside the eye opening, which is its eye white
+                // or the hole in the lids the resolvers show now
+                if ((sh.kind & GazePose) != 0 && iris.Count > 0)
+                {
+                    var opening = new bool[cells];
+                    foreach (PoseRaster2D.Layer l in sh.layers)
+                    {
+                        bool[] part = sh.eyes.Contains(l.name) ? PoseRaster2D.Enclosed(Own(l), f.W, f.H)
+                            : Rig2DLayout.Lower(l.name).StartsWith("eye_white") ? Own(l) : null;
+                        if (part != null) for (int c = 0; c < cells; c++) opening[c] |= part[c];
+                    }
+                    foreach (int i in iris)
+                    {
+                        int all = Count(Own(sh.layers[i])), outside = 0, seen = 0;
+                        if (all == 0) continue;
+                        for (int c = 0; c < cells; c++) if (f.top[c] == i) { seen++; if (!opening[c]) outside++; }
+                        float share = outside / (float)all;
+                        if (share > _irisOut) { _irisOut = share; _irisWorst = sh.name + "/" + sh.layers[i].name; }
+                        if (sh.name == "face.rest" && seen == 0) _hidden.Add(sh.layers[i].name);
+                    }
+                }
+                // the ends of the head turn: every face layer stays on the head
+                if ((sh.kind & AnglePose) != 0)
+                {
+                    bool[] head = null;
+                    foreach (PoseRaster2D.Layer l in sh.layers.Where(l => Rig2DLayout.Lower(l.name) == "head"))
+                    {
+                        bool[] own = Own(l);
+                        if (head == null) head = own; else for (int c = 0; c < cells; c++) head[c] |= own[c];
+                    }
+                    if (head == null) return;
+                    foreach (PoseRaster2D.Layer l in sh.layers.Where(l => Rig2DLayout.IsFace(l.name)))
+                    {
+                        bool[] own = Own(l);
+                        int all = 0, inside = 0;
+                        for (int c = 0; c < cells; c++) if (own[c]) { all++; if (head[c]) inside++; }
+                        if (all == 0) continue;
+                        float share = inside / (float)all;
+                        if (share < _featureIn) { _featureIn = share; _featureWorst = sh.name + "/" + l.name; }
+                    }
+                }
+            }
+
+            public void Report(Result r)
+            {
+                if (_irisOut >= 0f)
+                {
+                    r.irisOutside = _irisOut; r.irisWorst = _irisWorst;
+                    if (_irisOut > MaxIrisOutside)
+                        FaceFail(r, $"face.iris_inside: {_irisOut:P2} of the iris shows outside the eye opening at {_irisWorst} (limit {MaxIrisOutside:P1}): the gaze travel in the face block is too long for this eye");
+                    foreach (string name in _hidden)
+                        FaceFail(r, $"face.iris_inside: {name} does not show at rest: the layers over it leave no eye opening");
+                }
+                else r.notes.Add(_irises ? "face.iris_inside skipped: no gaze bone moves the iris" : "face.iris_inside and face.closed_hides_iris skipped: no iris layer");
+                if (_closed >= 0)
+                {
+                    r.closedIris = _closed;
+                    if (_closed > 0)
+                        FaceFail(r, $"face.closed_hides_iris: {_closed} cells of the iris show through the closed lids at {_closedWorst} (limit 0)");
+                }
+                if (_featureIn <= 1f)
+                {
+                    r.featureInside = _featureIn; r.featureWorst = _featureWorst;
+                    if (_featureIn < MinFeatureInside)
+                        FaceFail(r, $"face.feature_inside: {_featureWorst} keeps {_featureIn:P2} of its pixels on the head (limit {MinFeatureInside:P1}): the head turn carries it off the face");
+                }
+                else r.notes.Add("face.feature_inside skipped: no head layer or no face layer");
+            }
+        }
+
+        // face.step: two seconds at 60 steps a second with every parameter thrown from one end
+        // to the other and a blink, run through RigDriver2D.Tick as a frame is (pose, face,
+        // springs, motion None). The largest move of any skinned vertex between two steps, in
+        // document pixels: what the smoothing lets through.
+        static float FaceStep(RigDriver2D drv, FaceDriver2D face, SpriteSkin[] skins, float ppu)
+        {
+            RigDriver2D.Motion motion = drv.motion;
+            drv.motion = RigDriver2D.Motion.None;
+            drv.ResetPose();
+            face.blink = face.idleMotion = face.saccades = face.usePointer = false;
+            face.lookTarget = null;
+            face.voiceLevel = 0f;
+            face.angleX = face.angleY = face.angleZ = face.bodyAngleX = face.eyeBallX = face.eyeBallY = face.mouthOpenY = 0f;
+            face.eyeOpen = 1f;
+            face.Restart();
+            float worst = 0f;
+            Vector2[][] before = null;
+            Sprite[] shown = null;
+            for (int i = 0; i < 120; i++)
+            {
+                int q = i / 30;
+                face.angleX = q == 0 ? 30f : q == 1 ? -30f : 0f;
+                face.eyeBallX = q == 0 ? 1f : q == 1 ? -1f : 0f;
+                face.angleY = q == 1 ? 30f : q == 2 ? -30f : 0f;
+                face.eyeBallY = q == 2 ? 1f : 0f;
+                face.angleZ = q == 2 ? 30f : 0f;
+                face.bodyAngleX = q == 1 ? 10f : q == 2 ? -10f : 0f;
+                face.mouthOpenY = q == 2 ? 1f : 0f;
+                if (i == 90) face.Blink();
+                drv.Tick(1f / 60f);
+                Vector2[][] now = skins.Select(PoseRaster2D.Skin).ToArray();
+                Sprite[] sprites = skins.Select(k => k.GetComponent<SpriteRenderer>().sprite).ToArray();
+                if (before != null)
+                    for (int k = 0; k < now.Length; k++)
+                        if (sprites[k] == shown[k] && now[k].Length == before[k].Length)       // a swapped state is another mesh
+                            for (int v = 0; v < now[k].Length; v++) worst = Mathf.Max(worst, (now[k][v] - before[k][v]).magnitude * ppu);
+                before = now; shown = sprites;
+            }
+            face.angleX = face.angleY = face.angleZ = face.bodyAngleX = face.eyeBallX = face.eyeBallY = face.mouthOpenY = 0f;
+            face.Pose(FaceDriver2D.Values.Rest);
+            drv.motion = motion;
+            drv.ResetPose();
+            return worst;
         }
 
         /// <summary>The pose gate alone on an imported, rigged PSB (its variant when there is one),
@@ -554,94 +915,6 @@ namespace UnityDev.Rig2D
             string variant = Path.ChangeExtension(psb, null) + "_Rig.prefab";
             PoseGate(AssetDatabase.LoadAssetAtPath<GameObject>(variant) != null ? variant : psb, psb, layers, r, extra);
             return r;
-        }
-
-        static float DiscCover(bool[] on, int x0, int y0, int W, int H, Vector2 c, float radius)
-        {
-            int hit = 0, all = 0, rr = Mathf.CeilToInt(radius);
-            for (int y = Mathf.FloorToInt(c.y) - rr; y <= Mathf.FloorToInt(c.y) + rr; y++)
-                for (int x = Mathf.FloorToInt(c.x) - rr; x <= Mathf.FloorToInt(c.x) + rr; x++)
-                {
-                    if ((new Vector2(x + 0.5f, y + 0.5f) - c).sqrMagnitude > radius * radius) continue;
-                    all++;
-                    int cx = x - x0, cy = y - y0;
-                    if (cx >= 0 && cy >= 0 && cx < W && cy < H && on[cy * W + cx]) hit++;
-                }
-            return all == 0 ? 1f : hit / (float)all;
-        }
-
-        // a SpriteSkin's vertices in world space, skinned as the package does
-        static Vector2[] Skin(SpriteSkin sk)
-        {
-            Sprite s = sk.GetComponent<SpriteRenderer>().sprite;
-            // copied at once: each accessor's native view is only valid until the next call
-            Vector3[] pos = s.GetVertexAttribute<Vector3>(VertexAttribute.Position).ToArray();
-            BoneWeight[] bw = s.GetVertexAttribute<BoneWeight>(VertexAttribute.BlendWeight).ToArray();
-            Matrix4x4[] bind = s.GetBindPoses().ToArray();
-            Transform[] bones = sk.boneTransforms;
-            var m = bones.Select((b, i) => b.localToWorldMatrix * bind[i]).ToArray();
-            var w = new Vector2[pos.Length];
-            for (int v = 0; v < pos.Length; v++)
-            {
-                BoneWeight q = bw[v];
-                w[v] = q.weight0 * m[q.boneIndex0].MultiplyPoint3x4(pos[v]) + q.weight1 * m[q.boneIndex1].MultiplyPoint3x4(pos[v])
-                     + q.weight2 * m[q.boneIndex2].MultiplyPoint3x4(pos[v]) + q.weight3 * m[q.boneIndex3].MultiplyPoint3x4(pos[v]);
-            }
-            return w;
-        }
-
-        // cells whose centre lies in a triangle and whose texel there is at least half opaque
-        static bool[] Rasterise(List<(Vector2 a, Vector2 b, Vector2 c, Vector2 ua, Vector2 ub, Vector2 uc)> tris, Texture2D tex, int x0, int y0, int W, int H)
-        {
-            // tex null: what the triangles cover, whatever the texture holds there
-            var on = new bool[W * H];
-            foreach (var tr in tris)
-            {
-                float den = (tr.b.y - tr.c.y) * (tr.a.x - tr.c.x) + (tr.c.x - tr.b.x) * (tr.a.y - tr.c.y);
-                if (Mathf.Abs(den) < 1e-9f) continue;
-                int xa = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(tr.a.x, Mathf.Min(tr.b.x, tr.c.x))) - x0), xb = Mathf.Min(W - 1, Mathf.CeilToInt(Mathf.Max(tr.a.x, Mathf.Max(tr.b.x, tr.c.x))) - x0);
-                int ya = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(tr.a.y, Mathf.Min(tr.b.y, tr.c.y))) - y0), yb = Mathf.Min(H - 1, Mathf.CeilToInt(Mathf.Max(tr.a.y, Mathf.Max(tr.b.y, tr.c.y))) - y0);
-                for (int y = ya; y <= yb; y++)
-                    for (int x = xa; x <= xb; x++)
-                    {
-                        if (on[y * W + x]) continue;
-                        float px = x0 + x + 0.5f, py = y0 + y + 0.5f;
-                        float l1 = ((tr.b.y - tr.c.y) * (px - tr.c.x) + (tr.c.x - tr.b.x) * (py - tr.c.y)) / den;
-                        float l2 = ((tr.c.y - tr.a.y) * (px - tr.c.x) + (tr.a.x - tr.c.x) * (py - tr.c.y)) / den;
-                        float l3 = 1f - l1 - l2;
-                        if (l1 < -1e-4f || l2 < -1e-4f || l3 < -1e-4f) continue;
-                        Vector2 u = l1 * tr.ua + l2 * tr.ub + l3 * tr.uc;
-                        if (tex == null || tex.GetPixelBilinear(u.x, u.y).a >= 0.5f) on[y * W + x] = true;
-                    }
-            }
-            return on;
-        }
-
-        // background cells a closing (two 3x3 dilations, two erosions) fills
-        static int ClosingGain(bool[] on, int W, int H)
-        {
-            bool[] Step(bool[] a, bool grow)
-            {
-                var o = new bool[a.Length];
-                for (int y = 0; y < H; y++)
-                    for (int x = 0; x < W; x++)
-                    {
-                        bool v = !grow;
-                        for (int dy = -1; dy <= 1 && v != grow; dy++)
-                            for (int dx = -1; dx <= 1; dx++)
-                            {
-                                int xx = x + dx, yy = y + dy;
-                                bool b = xx >= 0 && yy >= 0 && xx < W && yy < H && a[yy * W + xx];
-                                if (b == grow) { v = grow; break; }
-                            }
-                        o[y * W + x] = v;
-                    }
-                return o;
-            }
-            bool[] c = Step(Step(Step(Step(on, true), true), false), false);
-            int gain = 0;
-            for (int i = 0; i < on.Length; i++) if (c[i] && !on[i]) gain++;
-            return gain;
         }
 
         // ------------------------------------------------------------------ gates
@@ -720,10 +993,48 @@ namespace UnityDev.Rig2D
             return SpriteLibraryBuilder.Build(entries, Path.ChangeExtension(psb, null) + "_Faces", null);
         }
 
-        static string BuildVariant(string psb, string library, RigDriver2D.View view, bool facesRight, Result r)
+        // Copies the rig's face block into the component. True when anything changed.
+        static bool FillFace(FaceDriver2D fd, Rig2DLayout.FaceRig face)
+        {
+            var parallax = face.parallax.Select(p => new FaceDriver2D.Parallax { bone = p.bone, k = p.k }).ToArray();
+            var gaze = face.gaze.Select(g => new FaceDriver2D.Gaze { bone = g.bone, rx = g.rx, ry = g.ry }).ToArray();
+            bool same = Mathf.Approximately(fd.headWidth, face.headW) && Mathf.Approximately(fd.maxShift, face.maxShift)
+                && fd.parallax != null && fd.parallax.Length == parallax.Length && fd.gaze != null && fd.gaze.Length == gaze.Length
+                && !parallax.Where((p, i) => p.bone != fd.parallax[i].bone || !Mathf.Approximately(p.k, fd.parallax[i].k)).Any()
+                && !gaze.Where((g, i) => g.bone != fd.gaze[i].bone || !Mathf.Approximately(g.rx, fd.gaze[i].rx) || !Mathf.Approximately(g.ry, fd.gaze[i].ry)).Any();
+            if (same) return false;
+            fd.headWidth = face.headW; fd.maxShift = face.maxShift; fd.parallax = parallax; fd.gaze = gaze;
+            return true;
+        }
+
+        // An existing variant keeps a person's edits. Two things are still brought up to date: a
+        // variant from before FaceDriver2D gets the component, and the values that come from the
+        // rig (head width, shift, parallax and gaze bones) follow the rig.
+        static void UpgradeVariant(string path, Rig2DLayout.FaceRig face, Result r)
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                if (root.GetComponent<RigDriver2D>() == null) { r.notes.Add("variant kept as it is (no RigDriver2D on it): " + path); return; }
+                var changes = new List<string>();
+                var fd = root.GetComponent<FaceDriver2D>();
+                if (fd == null)
+                {
+                    fd = root.AddComponent<FaceDriver2D>();
+                    changes.Add("FaceDriver2D added (blink, blinkInterval and mouthOpen as they were set on RigDriver2D are not carried over: set them on FaceDriver2D)");
+                }
+                if (FillFace(fd, face)) changes.Add("its face block follows the rig (" + face.source + ")");
+                if (changes.Count == 0) { r.notes.Add("variant kept as it is: " + path); return; }
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                r.notes.Add("variant kept: " + path + "; " + string.Join("; ", changes));
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+
+        static string BuildVariant(string psb, string library, RigDriver2D.View view, bool facesRight, List<Bone2D> bones, Rig2DLayout.FaceRig face, Result r)
         {
             string path = Path.ChangeExtension(psb, null) + "_Rig.prefab";
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) != null) { r.notes.Add("variant kept as it is: " + path); return path; }
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) != null) { UpgradeVariant(path, face, r); return path; }
             var model = AssetDatabase.LoadAssetAtPath<GameObject>(psb);
             var inst = (GameObject)PrefabUtility.InstantiatePrefab(model);
             try
@@ -762,6 +1073,15 @@ namespace UnityDev.Rig2D
                 drv.eyes = eyes.ToArray();
                 drv.mouths = mouths.ToArray();
                 drv.springBones = all.Where(t => t.GetComponent<SpriteRenderer>() == null && t != inst.transform && Rig2DLayout.IsSpring(t.name)).ToArray();
+                // each spring swings at its own bone's length (pixels to the root's units)
+                Sprite any = AssetDatabase.LoadAllAssetsAtPath(psb).OfType<Sprite>().FirstOrDefault();
+                float ppu = any != null ? any.pixelsPerUnit : 100f;
+                drv.springLengths = drv.springBones.Select(t =>
+                {
+                    Bone2D b = bones.FirstOrDefault(x => x.name == t.name);
+                    return b == null ? 0f : (b.tail - b.head).magnitude / ppu;
+                }).ToArray();
+                FillFace(inst.AddComponent<FaceDriver2D>(), face);
                 PrefabUtility.SaveAsPrefabAsset(inst, path);
             }
             finally { UnityEngine.Object.DestroyImmediate(inst); }

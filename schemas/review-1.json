@@ -37,9 +37,10 @@
         "S6",
         "S8",
         "S12",
-        "A2"
+        "A2",
+        "A3"
       ],
-      "description": "the game-character-pipeline stage whose person-gate the sheet serves, or A2: a 2D clip's frames (codex-visual)"
+      "description": "the game-character-pipeline stage whose person-gate the sheet serves, or A2: a 2D clip's frames, or A3: a layered 2D character's face motion (codex-visual)"
     },
     "subject": {
       "description": "the file the sheet shows (the GLB, the painted GLB, the view sheet, the rig), pinned by its bytes",
@@ -333,7 +334,7 @@
             "null"
           ],
           "minimum": 0,
-          "description": "the --order seed sheet b was composed with; null for a sequence stage (S8, A2), whose sheet b is the spec reversed"
+          "description": "the --order seed sheet b was composed with; null for a sequence stage (S8, A2, A3), whose sheet b is the spec reversed"
         },
         "sheet": {
           "type": "string",
