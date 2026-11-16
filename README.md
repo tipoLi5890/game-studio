@@ -225,7 +225,25 @@ each gate has to catch.
 [`unity-2d-animation`](skills/unity-2d-animation/SKILL.md) →
 [`unity-2d-rendering`](skills/unity-2d-rendering/SKILL.md)
 
-The drawing is cut into one layer per moving part on your own ComfyUI, with what the arms and hair hide filled in by Qwen-Image-Edit, and Unity gives the PSB its bones, meshes and weights without a Skinning Editor step; the street is split by depth with Qwen-Image-Layered (both Apache-2.0) and scrolls as parallax with no prop beside its own copy. The same layers also come as a PSD ready for Live2D Cubism, which a person rigs in Cubism Editor under Live2D's own licence. The face is driven by parameters in Cubism's ranges (head angle, eye open, gaze, mouth open) with blink, look-at and lip sync, the head turn shifted by Marigold v2 depth (Apache-2.0); a picture kept in its own pose becomes a standing portrait that breathes, blinks and talks.
+The drawing is cut into one layer per moving part on your own ComfyUI, with what the arms and hair hide filled in by Qwen-Image-Edit, and Unity gives the PSB its bones, meshes and weights without a Skinning Editor step; the street is split by depth with Qwen-Image-Layered (both Apache-2.0) and scrolls as parallax with no prop beside its own copy. The same layers also come as a PSD ready for Live2D Cubism, which a person rigs in Cubism Editor under Live2D's own licence. The face is driven by parameters in Cubism's ranges (head angle, eye open, gaze, mouth open) with blink, look-at and lip sync, the head turn shifted by Marigold v2 depth (Apache-2.0); the upper lids come down on a mesh before the drawn closed eye shows; a picture kept in its own pose becomes a standing portrait that breathes, blinks and talks, with a held prop cut out to sway on its own.
+
+### A face on parameters and a portrait that idles
+
+<div align="center">
+<img src=".github/media/face2d.gif" alt="Four characters in Unity, side by side. Three stand front-on with arms out, cut into layers: a courier runner in a hoodie, a tennis player in a visor, and a girl in a frilled dress with twin curls; each breathes, blinks, looks around, turns the head a little and talks. The fourth is a painted tennis player kept in her own pose, one hand on her visor and a racket in the other: she breathes, blinks and talks while the racket and her ponytail sway" width="774">
+<p><sub>Three layered characters and one standing portrait, each from a single picture, driven by the same face parameters in Unity.</sub></p>
+</div>
+
+<div align="center">
+<img src=".github/media/face2d.jpg" alt="Top: five close-ups of one face as the eyes close; in the first four the same open eye is covered further by its upper lid and lashes, the fifth is a drawn closed eye. Bottom: the portrait's racket as a layer of its own with its strings see-through, the body with the racket removed and the shoulder painted in under it, and the two put back together" width="800">
+<p><sub>Top: `eyeOpen` from 1 to 0, the lid mesh coming down over one open eye before the drawn closed eye takes over. Bottom: the racket cut out, what it covered painted in, and the two together.</sub></p>
+</div>
+
+[`codex-visual`](skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) →
+[`unity-2d-animation`](skills/unity-2d-animation/SKILL.md)
+
+`FaceDriver2D` takes head angle, eye open, gaze and mouth open in Cubism's ranges, with blink, look-at, idle motion and lip sync on top. The upper lid is a layer of its own, a strip of skin and lashes that a bone pulls down over the open eye, so a blink closes smoothly and only its last step is a swapped drawing; a character whose lashes cannot be cut keeps the three-state swap. Eye and mouth layers hold only what they draw, with no ring of skin round them. A picture kept in its own pose becomes a standing portrait: one mesh that breathes and sways, eye and mouth patches, and named parts on top. A held prop is cut out on its own bone with the picture painted in under it, an arm or a ponytail leans on a bone of its own, and a part that cannot be cut cleanly sways inside the picture instead. Every cut is gated: the layers put back must match the picture, and a part turned to the end of its swing must not uncover itself.
 
 ### Props and a skateboard on the 2D rig
 

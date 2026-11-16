@@ -239,6 +239,7 @@ skipped, so a sheet without hands still plays.
 | `eyes`, `mouths`, `openLabel`, `halfLabel`, `closedLabel` | The resolvers and labels of the face states. `SetEyes(label)` / `SetMouth(label)` show a state; `SetEyes(bool)` / `SetMouth(bool)` are the open / closed short forms. `FaceDriver2D` sets both every frame, so hold a state through its `eyeOpen` and `mouthOpenY` |
 | `AddRot(bone, deg)`, `AddMove(bone, d)` | An offset on top of whatever pose the bone has (the motion's, an Animator's), applied once per frame by `ApplyOffsets`. A move is along the root's x and y in the root's units. Offsets never add up from frame to frame: a bone nothing re-posed goes back first |
 | `springs`, `springBones`, `springLengths`, … | A 2D spring per `_pivot` bone, each at its own bone's length (0.12 heights when none is given, or one under 0.02 heights), a chain solved parent first: Verlet with stiffness and drag per 1/60 s converted per substep, a share of the pivot's motion carried without lag, a pull back to the animated pose, an angle clamp, and a reset on a teleport. These are the ideas behind `unity-rigged-character`'s SpringSolver, in 2D |
+| `sways`, `springGravities` | From the rig file's `sway` rows: `sways` are bones `Idle` turns by `deg × sin(2π (t / period + phase))` (a held prop, an elbow, a ponytail); a row with `spring` also puts its bone in `springBones`, and `springGravities` gives a spring bone its own gravity (under 0 or missing: `springGravity`; 0 for what stands up) |
 
 `RigDriver2D` is the only writer of the bones and the resolvers. One place per frame,
 `LateUpdate` (after the Animator; execution order −200, ahead of `SpriteSkin`), runs
@@ -265,7 +266,7 @@ code. The component writes nothing itself: it goes through `RigDriver2D`'s `AddR
 | `angleX`, `angleY` | −30 … 30 | Head turn and nod: each `parallax` bone moves `(angle / 30) × k × maxShift` pixels along x (positive: the picture's right) and y (positive: up) |
 | `angleZ` | −30 … 30 | Tilt: `neck` turns `(angleZ / 30) × tiltDegrees`, counter-clockwise |
 | `bodyAngleX` | −10 … 10 | `chest` leans `(bodyAngleX / 10) × bodyLeanDegrees` toward +x |
-| `eyeOpen` | 0 … 1 | The eyes' label: `closed` below 0.25, `open` above 0.75, `half` between; one line at 0.5 when the library has no `half` |
+| `eyeOpen` | 0 … 1 | The eyes' label: `closed` below 0.25, `open` above 0.75, `half` between; one line at 0.5 when the library has no `half`. With `lids` (the rig's `face.lids`) the `half` label is not used: each lid bone comes down with `1 − eyeOpen`, reaching its `dx`, `dy` at 0.5, where `closed` takes over and the lid goes home |
 | `eyeBallX`, `eyeBallY` | −1 … 1 | Gaze: each `gaze` bone moves `eyeBall × (rx, ry)` pixels |
 | `mouthOpenY` | 0 … 1 | The mouth's label: `closed` below 0.2, `open` above 0.6, `half` between; one line at 0.35 with no `half` |
 

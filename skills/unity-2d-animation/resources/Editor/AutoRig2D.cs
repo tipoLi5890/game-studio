@@ -115,7 +115,7 @@ namespace UnityDev.Rig2D
             public bool faceDriver;
             public string faceSource = "";
             public float faceHeadW, faceMaxShift;
-            public int faceParallax, faceGaze;
+            public int faceParallax, faceGaze, faceLids;
             /// <summary>Per face pose: background cells opened inside the silhouette; the worst
             /// limb-joint cover over the face poses.</summary>
             public readonly List<(string pose, int holes)> faceHoles = new List<(string, int)>();
@@ -145,7 +145,7 @@ namespace UnityDev.Rig2D
                   .Append(",\"contacts\":{").Append(string.Join(",", contacts.Select(c => Str(c.pose) + ":[" + string.Join(",", new[] { c.miss, c.sink, c.gap, c.lift }.Select(v => float.IsNaN(v) ? "null" : v.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture))) + "]"))).Append('}')
                   .Append(",\"face\":{\"driver\":").Append(faceDriver ? "true" : "false").Append(",\"source\":").Append(Str(faceSource))
                   .Append(",\"headW\":").Append(F(faceHeadW, "0.##")).Append(",\"maxShift\":").Append(F(faceMaxShift, "0.##"))
-                  .Append(",\"parallax\":").Append(faceParallax).Append(",\"gaze\":").Append(faceGaze)
+                  .Append(",\"parallax\":").Append(faceParallax).Append(",\"gaze\":").Append(faceGaze).Append(",\"lids\":").Append(faceLids)
                   .Append(",\"holes\":{").Append(string.Join(",", faceHoles.Select(p => Str(p.pose) + ":" + p.holes))).Append('}')
                   .Append(",\"jointCover\":").Append(F(faceJointCover, "0.###")).Append(",\"jointWorst\":").Append(Str(faceJointWorst))
                   .Append(",\"irisOutside\":").Append(F(irisOutside, "0.####")).Append(",\"irisWorst\":").Append(Str(irisWorst))
@@ -308,6 +308,7 @@ namespace UnityDev.Rig2D
             // skeleton: rig.json when given, the layer names otherwise
             List<Bone2D> bones;
             Rig2DLayout.FaceRig face = null;
+            List<Rig2DLayout.SwayRig> sway = null;
             var given = new Dictionary<string, Part2D>(StringComparer.OrdinalIgnoreCase);
             RigDriver2D.View view = o.view ?? RigDriver2D.View.Front;
             bool facesRight = o.facesRight ?? true;
@@ -321,6 +322,7 @@ namespace UnityDev.Rig2D
                 bones = file.bones;
                 given = file.parts;
                 face = file.face;
+                sway = file.sway;
                 if (o.view == null && file.view == "side") view = RigDriver2D.View.Side;
                 if (o.facesRight == null && file.facing == "left") facesRight = false;
                 r.source = "rig.json";
@@ -330,7 +332,7 @@ namespace UnityDev.Rig2D
                 bones = Rig2DLayout.InferBones(layers.Values.ToList(), r.notes);
                 if (bones == null) { r.problems.AddRange(r.notes); return r; }
             }
-            Rig2DLayout.NormalizeBoneNames(bones, given, layers.Keys, r.notes, face);
+            Rig2DLayout.NormalizeBoneNames(bones, given, layers.Keys, r.notes, face, sway);
             // no face block (an older rig file, or the layers alone): the face bone and any pupil bones
             if (face == null) face = Rig2DLayout.InferFace(layers.Values, bones);
             r.faceSource = face.source;
@@ -402,7 +404,7 @@ namespace UnityDev.Rig2D
                 r.problems.Add($"layer {name} of the rig file has no sprite: a renamed layer, or a stale import (delete the PSB's .meta and re-run)");
             if (!string.IsNullOrEmpty(o.normals)) r.normals = AttachNormals(path, o.normals, r);
             r.library = BuildLibrary(path, layers.Keys, r);
-            if (o.variant) r.variant = BuildVariant(path, r.library, view, facesRight, bones, face, r);
+            if (o.variant) r.variant = BuildVariant(path, r.library, view, facesRight, bones, face, r, sway);
             PoseGate(r.variant ?? path, path, layers, r);
             return r;
         }
@@ -587,6 +589,7 @@ namespace UnityDev.Rig2D
                 }
             list.Add(("face.eyeOpen0", V(open: 0), closed));
             list.Add(("face.eyeOpen0.5", V(open: 0.5f), GazePose));
+            if (face.lids != null && face.lids.Length > 0) list.Add(("face.eyeOpen0.6", V(open: 0.6f), GazePose));   // the lids most of the way down
             list.Add(("face.mouthOpenY0.5", V(mouth: 0.5f), 0));
             list.Add(("face.mouthOpenY1", V(mouth: 1f), 0));
             return list;
@@ -655,7 +658,7 @@ namespace UnityDev.Rig2D
                 {
                     r.faceDriver = true;
                     r.faceHeadW = face.headWidth; r.faceMaxShift = face.maxShift;
-                    r.faceParallax = face.parallax?.Length ?? 0; r.faceGaze = face.gaze?.Length ?? 0;
+                    r.faceParallax = face.parallax?.Length ?? 0; r.faceGaze = face.gaze?.Length ?? 0; r.faceLids = face.lids?.Length ?? 0;
                     foreach (var (name, v, kind) in FacePoses(face, drv)) poses.Add((name, () => face.Pose(v), kind | FacePose));
                 }
                 else r.notes.Add("face gates skipped: the prefab has no FaceDriver2D");
@@ -998,12 +1001,15 @@ namespace UnityDev.Rig2D
         {
             var parallax = face.parallax.Select(p => new FaceDriver2D.Parallax { bone = p.bone, k = p.k }).ToArray();
             var gaze = face.gaze.Select(g => new FaceDriver2D.Gaze { bone = g.bone, rx = g.rx, ry = g.ry }).ToArray();
+            var lids = face.lids.Select(l => new FaceDriver2D.Lid { bone = l.bone, dx = l.dx, dy = l.dy }).ToArray();
             bool same = Mathf.Approximately(fd.headWidth, face.headW) && Mathf.Approximately(fd.maxShift, face.maxShift)
                 && fd.parallax != null && fd.parallax.Length == parallax.Length && fd.gaze != null && fd.gaze.Length == gaze.Length
                 && !parallax.Where((p, i) => p.bone != fd.parallax[i].bone || !Mathf.Approximately(p.k, fd.parallax[i].k)).Any()
-                && !gaze.Where((g, i) => g.bone != fd.gaze[i].bone || !Mathf.Approximately(g.rx, fd.gaze[i].rx) || !Mathf.Approximately(g.ry, fd.gaze[i].ry)).Any();
+                && !gaze.Where((g, i) => g.bone != fd.gaze[i].bone || !Mathf.Approximately(g.rx, fd.gaze[i].rx) || !Mathf.Approximately(g.ry, fd.gaze[i].ry)).Any()
+                && fd.lids != null && fd.lids.Length == lids.Length
+                && !lids.Where((l, i) => l.bone != fd.lids[i].bone || !Mathf.Approximately(l.dx, fd.lids[i].dx) || !Mathf.Approximately(l.dy, fd.lids[i].dy)).Any();
             if (same) return false;
-            fd.headWidth = face.headW; fd.maxShift = face.maxShift; fd.parallax = parallax; fd.gaze = gaze;
+            fd.headWidth = face.headW; fd.maxShift = face.maxShift; fd.parallax = parallax; fd.gaze = gaze; fd.lids = lids;
             return true;
         }
 
@@ -1031,7 +1037,7 @@ namespace UnityDev.Rig2D
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
-        static string BuildVariant(string psb, string library, RigDriver2D.View view, bool facesRight, List<Bone2D> bones, Rig2DLayout.FaceRig face, Result r)
+        static string BuildVariant(string psb, string library, RigDriver2D.View view, bool facesRight, List<Bone2D> bones, Rig2DLayout.FaceRig face, Result r, List<Rig2DLayout.SwayRig> sway = null)
         {
             string path = Path.ChangeExtension(psb, null) + "_Rig.prefab";
             if (AssetDatabase.LoadAssetAtPath<GameObject>(path) != null) { UpgradeVariant(path, face, r); return path; }
@@ -1072,7 +1078,13 @@ namespace UnityDev.Rig2D
                 }
                 drv.eyes = eyes.ToArray();
                 drv.mouths = mouths.ToArray();
-                drv.springBones = all.Where(t => t.GetComponent<SpriteRenderer>() == null && t != inst.transform && Rig2DLayout.IsSpring(t.name)).ToArray();
+                // a spring bone by its name (hair, bag, tail …) or by the rig file's sway rows, which
+                // also carry the idle's small turns and a spring's own gravity
+                sway = sway ?? new List<Rig2DLayout.SwayRig>();
+                drv.springBones = all.Where(t => t.GetComponent<SpriteRenderer>() == null && t != inst.transform
+                    && (Rig2DLayout.IsSpring(t.name) || sway.Any(w => w.spring && w.bone == t.name))).ToArray();
+                drv.springGravities = drv.springBones.Select(t => sway.Where(w => w.bone == t.name).Select(w => w.gravity).DefaultIfEmpty(-1f).First()).ToArray();
+                drv.sways = sway.Where(w => w.deg != 0f).Select(w => new RigDriver2D.Sway { bone = w.bone, deg = w.deg, period = w.period, phase = w.phase }).ToArray();
                 // each spring swings at its own bone's length (pixels to the root's units)
                 Sprite any = AssetDatabase.LoadAllAssetsAtPath(psb).OfType<Sprite>().FirstOrDefault();
                 float ppu = any != null ? any.pixelsPerUnit : 100f;

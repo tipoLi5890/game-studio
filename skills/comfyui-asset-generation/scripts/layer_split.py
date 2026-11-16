@@ -10,7 +10,7 @@ and the gates. Writes the layer PNGs, a psd_write.py manifest and rig2d.json (ri
                        (name@near|far|L|R: the arm that holds it; name@feet: stood on, a board;
                        name@body: worn, a bag on a strap)
   layer_split.py split KEYED.png --fills FILLS_DIR/fills.json --out OUT_DIR [--overlap 22]
-                       [--psb NAME.psb] [--depth DEPTH_DIR/depth.npy] [--hair-chain]
+                       [--psb NAME.psb] [--depth DEPTH_DIR/depth.npy] [--hair-chain] [--eyes auto|lid|swap]
   layer_split.py --selftest          offline: synthetic front and side figures, gates, template
 
 The concept is drawn for cutting (codex-visual reference/layered-2d-source.md): front or side
@@ -827,7 +827,7 @@ def sleeve_own(layers, S, A, sides, geo=None):
 
 
 def split(src_path: Path, fills_path: Path, out: Path, overlap=22, far_arm="shown", depth=None,
-          hair_chain=False, fault=None) -> dict:
+          hair_chain=False, fault=None, eyes_mode="auto") -> dict:
     """`fault` (the selftest's fault cases) breaks one step a gate must then catch: "underpaint"
     (split.face_under), "iris" (an iris pushed out of its eye: split.iris), "hair_margin" (the back
     hair cut at the head's edge: split.hair_back), "pivot" (the head pivoting about its mouth:
@@ -1155,7 +1155,7 @@ def split(src_path: Path, fills_path: Path, out: Path, overlap=22, far_arm="show
             pi["mask"], pi["img"] = fsm.shifted(pi["mask"], 0, dy), fsm.shifted(pi["img"], 0, dy)
     if fault == "swap":                       # a swap state cut empty
         parts[SWAP_HIDDEN[-1]]["mask"] = np.zeros_like(A)
-    face_info, max_shift, face_g, skin = None, 0, None, None
+    face_info, max_shift, face_g, skin, patch_skin, lid_info = None, 0, None, None, {}, []
     head_w = fsm.head_width(parts["head"]["mask"], y_neck)
     if U.any():
         skin, skin_rgb = face_skin(S, A, em, mm, dark_lim, o_w)
@@ -1167,16 +1167,86 @@ def split(src_path: Path, fills_path: Path, out: Path, overlap=22, far_arm="show
             parts["head"]["img"], up_info = fsm.underpaint(parts["head"]["img"], U & parts["head"]["mask"], blank, skin)
         else:
             up_info = {"method": "none", "px": 0}
+        # a state carries what it draws, not the skin round it: the head under it is skin already,
+        # so each state's layer shrinks to the pixels that differ from that head (grown 2 px, the
+        # ring in the head's own colour). A lid state stays solid over the eye opening, which it
+        # hides. The mesh stays the category's whole patch, the same for every state.
+        under = parts["head"]["img"]
+        if up_info.get("method") != "none" and fault != "underpaint":
+            lid_zone = ndi.binary_dilation(hole, iterations=max(3, int(round(0.03 * head_w)))) if hole.any() else hole
+            # the open state stays solid where the iris can come out from under the opening: the
+            # iris swept over its gaze travel, 2 px more
+            sweep = np.zeros_like(hole)
+            for e in eyes or []:
+                rx, ry = int(np.ceil(e.get("rx", 0))) + 2, int(np.ceil(e.get("ry", 0))) + 2
+                sweep |= ndi.binary_dilation(e["iris"], structure=np.ones((2 * ry + 1, 2 * rx + 1), bool))
+            for c, _, lay, fill, hid, _ in states:
+                pm, img = parts[lay]["mask"], parts[lay]["img"]
+                if not pm.any():
+                    continue
+                own = pm & (np.abs(img[..., :3] - under[..., :3]).max(-1) > PATCH_OWN)
+                lab_o, n_o = ndi.label(own)               # a speck of a few pixels is the fill's noise
+                if n_o:
+                    sz_o = ndi.sum(own, lab_o, range(1, n_o + 1))
+                    own = np.isin(lab_o, [k + 1 for k in range(n_o) if sz_o[k] >= 8])
+                if c == "eyes":
+                    own |= pm & (lid_zone if hid else sweep)
+                tight = ndi.binary_fill_holes(ndi.binary_dilation(own, iterations=2)) & pm
+                if c == "eyes" and not hid:
+                    tight &= ~hole
+                if not tight.any():
+                    continue
+                ring = tight & ~own
+                img = img.copy()
+                img[ring, :3] = under[ring, :3]
+                before = pm & ~lid_zone
+                patch_skin[lay] = [round(float((before & ~own).sum()) / max(int(before.sum()), 1), 4),
+                                   round(float((ring & ~lid_zone).sum()) / max(int((tight & ~lid_zone).sum()), 1), 4)]
+                parts[lay]["mask"], parts[lay]["img"] = tight, img
+        # the lids: per eye the open state's part above the opening's middle (the upper lash and
+        # lid line) with a strip of the head's skin over it is a layer of its own, weighted to a
+        # lid bone by column (each column travels its own share of the opening's height there) and
+        # by row (the strip's top stays on the face, the lash rides the bone whole). Lowered, the
+        # strip stretches over the eye; the closed state then swaps in over it.
+        lids = []
+        if eyes and eyes_mode != "swap" and up_info.get("method") != "none" and fault != "underpaint":
+            keep_out = np.zeros_like(A)                 # a brow the strip would paint over stays whole
+            for n_ in parts:
+                if n_.startswith("brow_"):
+                    keep_out |= ndi.binary_dilation(parts[n_]["mask"], iterations=1)
+            lids, lid_why = cut_lids(eyes, parts, under, hole, head_w, keep_out)
+            if not lids:
+                notes.append(f"no lid layers ({lid_why}): the eyes close by their drawn states only")
+        if lids and (parts["eyes_open"]["mask"] & ~np.any([ld["mask"] for ld in lids], 0)).sum() < 9:
+            # an eye with no lower lash leaves the open state empty: it keeps a 3 px square of the
+            # head's own skin under the first opening, so the label still has a sprite
+            oy = np.nonzero((hole & (np.abs(xx - lids[0]["pivot"][0]) < 3)).any(1))[0]
+            ay, ax = (int(oy.max()) if len(oy) else int(lids[0]["pivot"][1])) + 4, int(round(lids[0]["pivot"][0]))
+            sq = np.zeros_like(A)
+            sq[ay:ay + 3, ax - 1:ax + 2] = True
+            sq &= parts["eyes_open"]["mesh"] & (under[..., 3] > 127)
+            io = parts["eyes_open"]["img"].copy()
+            io[sq] = under[sq]
+            parts["eyes_open"]["img"], parts["eyes_open"]["mask"] = io, parts["eyes_open"]["mask"] | sq
+        for ld in lids:
+            k = ld["side"]
+            bone(f"lid_{k}", "face", ld["pivot"], (ld["pivot"][0], ld["pivot"][1] - max(2.0, 0.04 * hh)))
+            parts[f"lid_{k}"] = {"mask": ld["mask"], "img": ld["img"], "bones": ["face", f"lid_{k}"], "depth": ld["weight"]}
+            parts["eyes_open"]["mask"] = parts["eyes_open"]["mask"] & ~ld["mask"]
+            for lay in ("eyes_half", "eyes_closed"):        # a drawn lid state hides the lid at rest too
+                if lay in parts and parts[lay]["mask"].any():
+                    parts[lay]["mask"] = parts[lay]["mask"] | (ld["rest"] & parts[lay]["mesh"])
+            lid_info.append({"bone": f"lid_{k}", "dx": 0.0, "dy": ld["travel"]})
 
         def layer_of(n):
             a = np.zeros((H, W, 4), np.float32)
             m = parts[n]["mask"] & (U if n in SWAP_LAYERS else True)
             a[m] = parts[n]["img"][m]
             return a
-        shown_face = [n for n in parts if (n in SWAP_LAYERS or n.startswith(("iris_", "eye_white_", "brow_")))
+        shown_face = [n for n in parts if (n in SWAP_LAYERS or n.startswith(("iris_", "eye_white_", "brow_", "lid_")))
                       and not parts[n].get("hidden")]
         face_g, max_shift = fsm.face_under(layer_of("head"), [layer_of(n) for n in shown_face], S, drawn,
-                                           skin_rgb, head_w)
+                                           skin_rgb, head_w, patch_px=int(U.sum()))
         face_g["underpaint"] = up_info
         face_info = {"head_w": round(head_w, 1), "max_shift": int(max_shift)}
         if max_shift < 1:
@@ -1268,8 +1338,10 @@ def split(src_path: Path, fills_path: Path, out: Path, overlap=22, far_arm="show
         # both eyes travel alike: the smaller reach of the two
         g_rx, g_ry = min((e["rx"] for e in eyes), default=0), min((e["ry"] for e in eyes), default=0)
         face_info["gaze"] = [{"bone": f"pupil_{e['side']}", "rx": g_rx, "ry": g_ry} for e in eyes]
+        if lid_info:
+            face_info["lids"] = lid_info
     by_cat = lambda c: [st[2] for st in states if st[0] == c]
-    face = ["hair_front"] + by_cat("eyes") + [f"iris_{e['side']}" for e in eyes] + \
+    face = ["hair_front"] + by_cat("eyes") + [f"lid_{x['bone'][4:]}" for x in lid_info] + [f"iris_{e['side']}" for e in eyes] + \
         [f"eye_white_{e['side']}" for e in eyes] + sorted(brows, reverse=True) + by_cat("mouth") + ["head"] + \
         (["hair_back"] if "hair_back" in parts else [])
     if view == "front":
@@ -1379,6 +1451,8 @@ def split(src_path: Path, fills_path: Path, out: Path, overlap=22, far_arm="show
     gates.append(head_pivot_gate(layers, head_hy, piv, L.get("y_armpit", L["y_crotch"])))
     if face_g is not None:
         gates.append(face_g)
+    if patch_skin:                            # the share of a state's layer that is plain skin: before, after
+        gates.append(report_only("split.patch_skin", max(v[1] for v in patch_skin.values()), per_layer=patch_skin))
     if eyes:
         gates.append(fsm.iris_gate(layers, present, parts, eyes))
     if back_g is not None:
@@ -2280,6 +2354,86 @@ def gate(name, value, limit, ok, **extra):
     if m is not None and (m >= 0) == bool(ok):
         g["margin"] = m
     return g
+
+
+LID_TRAVEL = 0.55       # the lid bone's travel, as a share of the eye opening's height: the closed state swaps in past it
+
+
+def cut_lids(eyes, parts, under, hole, head_w, keep_out):
+    """Per eye: the lid layer. -> ([{side, mask, img, weight, rest, pivot, travel}], why not).
+    mask: the open state's pixels above the opening's middle line with a strip of head skin above
+    them; weight: 0..1 to the lid bone (0 at the strip's top, 1 from the lash down, times the
+    column's share of the tallest opening column); rest: the lash's footprint, for a drawn lid
+    state to hide; keep_out: what the strip leaves alone (the brows); travel: LID_TRAVEL of the opening's height, px down. None when an eye has no
+    lash above its opening or an opening under 4 px tall."""
+    np, ndi = _np(), _ndi()
+    H, W = hole.shape
+    yy, xx = np.mgrid[:H, :W]
+    eo, img_o = parts["eyes_open"]["mask"], parts["eyes_open"]["img"]
+    out = []
+    for e in eyes:
+        op = e["opening"] & hole
+        lab, n = ndi.label(op)
+        if not n:
+            return [], f"the {e['side']} eye has no opening"
+        op = lab == 1 + int(np.argmax(ndi.sum(op, lab, range(1, n + 1))))
+        cols = np.nonzero(op.any(0))[0]
+        x0, x1 = int(cols[0]), int(cols[-1])
+        ht = np.array([np.nonzero(op[:, x])[0][0] if op[:, x].any() else -1 for x in range(x0, x1 + 1)], float)
+        hb = np.array([np.nonzero(op[:, x])[0][-1] if op[:, x].any() else -1 for x in range(x0, x1 + 1)], float)
+        ok = ht >= 0
+        ht, hb = np.interp(np.arange(len(ht)), np.nonzero(ok)[0], ht[ok]), np.interp(np.arange(len(hb)), np.nonzero(ok)[0], hb[ok])
+        gap = ndi.gaussian_filter1d(hb - ht + 1, max(1.0, 0.02 * (x1 - x0)))
+        if gap.max() < 4:
+            return [], f"the {e['side']} eye's opening is under 4 px tall"
+        near = ndi.binary_dilation(e["comp"], iterations=2)
+        pm = eo & near
+        pc = np.nonzero(pm.any(0))[0]
+        if not len(pc):
+            return [], f"the {e['side']} eye has no open state round its opening"
+        xa, xb = int(pc[0]), int(pc[-1])
+        # each line extended past the opening's ends by its end value, where the corners meet
+        full = lambda v: np.interp(np.arange(xa, xb + 1), np.arange(x0, x1 + 1), v)
+        top_c, mid_c, gap_c = full(ht), full((ht + hb) / 2), np.interp(np.arange(xa, xb + 1), np.arange(x0, x1 + 1), gap, left=0, right=0)
+        col = np.clip(xx - xa, 0, xb - xa)
+        inx = (xx >= xa) & (xx <= xb)
+        lash = pm & inx & (yy < mid_c[col]) & ~keep_out
+        ll, ln_ = ndi.label(lash, structure=np.ones((3, 3)))       # the lash touches the opening; a piece of brow does not
+        if ln_ > 1:
+            lash = np.isin(ll, np.setdiff1d(np.unique(ll[ndi.binary_dilation(op, iterations=3) & lash]), [0]))
+        if lash.sum() < 12:
+            return [], f"the {e['side']} eye has no lash above its opening"
+        lt = np.where(lash.any(0), np.argmax(lash, 0), H)[xa:xb + 1].astype(float)   # the lash's top by column
+        lt = np.where(lt >= H, top_c, np.minimum(lt, top_c))
+        lt = ndi.minimum_filter1d(lt, 5)
+        strip_h = max(3.0, 0.3 * float(gap.max()))
+        strip = inx & (yy >= lt[col] - strip_h) & (yy < top_c[col] + 1) & ~op & ~lash & ~keep_out & (under[..., 3] > 127) & \
+            (gap_c[col] > 0.5)
+        # the strip is skin only: a brow or a hair shadow in it would stretch as the lid comes
+        # down, so each column stops under the lowest pixel that is not the strip's own skin
+        if strip.any():
+            off = strip & (np.abs(under[..., :3] - np.median(under[strip][:, :3], 0)).max(-1) > 22)
+            low = np.where(off.any(0), H - 1 - np.argmax(off[::-1], 0), -1)
+            strip &= yy > low[None, :] + 1
+            # neighbouring columns start at nearly the same height, or the lid shears as it lowers
+            top_s = np.where(strip.any(0), np.argmax(strip, 0), -1).astype(float)[xa:xb + 1]
+            top_s = np.where(top_s < 0, lt - 1, top_s)
+            top_s = ndi.gaussian_filter1d(ndi.maximum_filter1d(top_s, 9), 2.0)
+            strip &= inx & (yy >= top_s[col])
+        mask = lash | strip
+        img = np.where(lash[..., None], img_o, under).astype(np.float32)
+        st = np.where(strip.any(0), np.argmax(strip, 0), H).astype(float)[None, :]       # the strip's top by column
+        st = np.where(st >= H, lt[col] - 1, st)
+        wy = np.clip((yy - st) / np.maximum(lt[col] - st, 1.0), 0, 1)
+        weight = np.where(mask, wy * np.clip(gap_c[col] / float(gap.max()), 0, 1), 0.0).astype(np.float32)
+        cy, cx = float((ht + hb).mean() / 2), float((x0 + x1) / 2)
+        out.append({"side": e["side"], "mask": mask, "img": img, "weight": weight,
+                    "rest": ndi.binary_dilation(lash, iterations=2), "pivot": (cx, cy),
+                    "travel": round(LID_TRAVEL * float(gap.max()), 1)})
+    return out, None
+
+
+PATCH_OWN = 30          # a swap state's pixel is its own when it differs from the head under it by more
 
 
 def report_only(name, value, **extra):
@@ -3530,6 +3684,20 @@ def selftest_face(checks) -> None:
                                      [n for n in names if n.startswith(("eyes_", "mouth_")) and n not in SWAP_LAYERS])
         checks["face_draw_order"] = want <= set(names) and at("hair_front") < at("eyes_open") < at("eyes_half") < \
             at("eyes_closed") < at("iris_R") < at("eye_white_R") < at("mouth_closed") < at("head") < at("hair_back")
+        # the lids: a layer and a bone an eye, under the drawn lid states and over the iris, weighted
+        # from the face (the strip's top) to the lid bone (the lash); --eyes swap leaves them out
+        lw = np.array(P["lid_R"]["bw"]).reshape(-1, 4)[:, 3] if "lid_R" in P else np.zeros(1)
+        checks["lids"] = bool({"lid_R", "lid_L"} <= set(names) and at("eyes_closed") < at("lid_R") < at("iris_R")
+                              and P["lid_R"]["bones"] == ["face", "lid_R"] and lw.max() > 0.9 and lw.min() < 0.1
+                              and [x["bone"] for x in face.get("lids", [])] == ["lid_R", "lid_L"]
+                              and all(x["dy"] >= 2 for x in face["lids"]) and bn["lid_R"]["parent"] == "face")
+        rep_s, _, rig_s = run("eyes_swap", eyes_mode="swap")
+        checks["lids_off"] = bool(rep_s["pass"] and not [n for n in rig_s["layers"] if n.startswith("lid_")]
+                                  and "lids" not in rig_s["face"])
+        # a state's layer is what it draws: less plain skin in it than its whole patch held
+        ps = g["split.patch_skin"]["per_layer"]
+        checks["patch_tight"] = bool(g["split.patch_skin"].get("report_only") and ps["mouth_open"][1] < ps["mouth_open"][0]
+                                     and ps["eyes_open"][1] < ps["eyes_open"][0])
         man = json.loads((t / "face" / "out" / "manifest.json").read_text(encoding="utf-8"))
         checks["face_swaps"] = [x["labels"] for x in rig["swaps"]] == [["open", "half", "closed"], ["closed", "half", "open"]] \
             and {x["name"] for x in man["layers"] if x["hidden"]} == set(SWAP_HIDDEN)
@@ -3751,6 +3919,9 @@ def main(argv=None) -> int:
     s.add_argument("--depth", type=Path,
                    help="depth_map.py's OUT/depth.npy: the head turns by depth when OUT/depth.gate.json passed, "
                         "by group otherwise")
+    s.add_argument("--eyes", choices=["auto", "lid", "swap"], default="auto",
+                   help="lid: the upper lash is a layer of its own on a lid bone, lowered over the eye before the "
+                        "closed state swaps in; swap: the drawn states only; auto: lid where the lash can be cut")
     s.add_argument("--hair-chain", action="store_true",
                    help="two spring segments on the fringe (hair, hair_tip): hair_front then names three bones")
     a = ap.parse_args(argv)
@@ -3777,7 +3948,8 @@ def main(argv=None) -> int:
         if not p.is_file():
             ap.error(f"not found: {p}")
     try:
-        rep = split(a.keyed, a.fills, a.out, a.overlap, a.far_arm, depth=a.depth, hair_chain=a.hair_chain)
+        rep = split(a.keyed, a.fills, a.out, a.overlap, a.far_arm, depth=a.depth, hair_chain=a.hair_chain,
+                    eyes_mode=a.eyes)
     except Refused as e:
         print(f"layer_split.py: refused: {e}", file=sys.stderr)
         return 1

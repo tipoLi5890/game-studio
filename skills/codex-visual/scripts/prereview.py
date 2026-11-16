@@ -301,8 +301,9 @@ CHECKLISTS: dict[str, list[dict[str, Any]]] = {
          "eye opening at any gaze?", "views": ["gaze_left", "gaze_right", "gaze_up", "gaze_down"]},
         {"id": "a3.closed_iris", "question": "Does any iris or eye white show through or beside the closed "
          "lids?", "views": ["blink_closed"]},
-        {"id": "a3.blink_half", "question": "Does the half-closed eye read as fully open or fully closed, or do "
-         "the lids change place, size or colour between the three states?",
+        {"id": "a3.blink_half", "question": "Does the half-closed eye read as fully open or fully closed, do "
+         "the lids change place, size or colour between the three states, or does a lowered lid smear a brow, "
+         "leave a gap over the iris or jump where the closed state takes over?",
          "views": ["blink_open", "blink_half", "blink_closed"]},
         {"id": "a3.feature_off_face", "question": "At the end of a head turn, does an eye, a brow or the mouth "
          "cross the face's outline or sit on the hair or the background?",

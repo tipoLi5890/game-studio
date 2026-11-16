@@ -220,6 +220,19 @@ a sleeve is coloured as the jacket.
     slides over the forehead and never off the skull. `--hair-chain` gives the fringe two
     segments (`hair`, `hair_tip`); the part then names three bones and each vertex keeps its
     two largest weights.
+  - **A state carries what it draws, not the skin round it.** The head under the features is
+    skin, so each swap state shrinks to the pixels that differ from that head, grown 2 px; an eye
+    state stays solid round the opening as far as the iris travels, which it hides there. The
+    mesh of a category stays its whole patch. `split.patch_skin` (report only) lists per layer
+    the share that is plain skin, before and after.
+  - **The lids** (`split --eyes auto`, the default): per eye the upper lash with a strip of the
+    head's skin above it is `lid_R` / `lid_L` / `lid_near`, on a lid bone under `face`. Each
+    vertex's weight on that bone is its column's share of the opening's height, so the lash comes
+    down as a curve, and the strip stretches behind it. `face.lids` gives the travel: 0.55 of the
+    opening's height at the half state's `eyeOpen`; below that the drawn `eyes_closed` shows. The
+    strip is skin only and stops under a brow or a hair shadow. An eye with no lash above its
+    opening, or an opening under 4 px, gets no lid: the eyes then close by their drawn states
+    alone and a note says so. `--eyes swap` asks for that; `--eyes lid` is `auto`.
   - **The head turn** (`face.parallax`), by group: `face` 1, `hair` 1.4, `hair_back` -0.6 times
     the safe shift at 30°.
   - **By depth** (`split --depth OUT/depth.npy`, used only when `OUT/depth.gate.json` passed):
@@ -287,9 +300,9 @@ Layer names are the contract, top to bottom:
   direction.
 - Every swap state but `eyes_open` and `mouth_closed` is written hidden.
 - The order inside the head is the clipping: `eyes_open` (its opening cut out) over the hidden
-  lids, over the iris, over the eye white, over the head. A closed or half state is the whole
-  patch, so it hides the iris.
-- `eyes_half`, `mouth_half`, the iris, eye white and brow layers and `hair_back` are there when
+  lid states, over the `lid_*` layers, over the iris, over the eye white, over the head. A closed
+  or half state is solid over the opening, so it hides the iris.
+- `eyes_half`, `mouth_half`, the iris, eye white, lid and brow layers and `hair_back` are there when
   their fills allow (above). No layer is named `face`, and no other layer starts with `eyes_` or
   `mouth_`: a reader takes those as swap states.
 - With `--props`, a `prop_<name>_<side>` layer per prop (`prop_<name>` for a board or a worn prop) joins the stack where it recomposites best.
@@ -327,6 +340,7 @@ Layer names are the contract, top to bottom:
 | `split.face_under` | ≤ 0.02 of the drawn eye, brow and mouth pixels still drawn by the head layer and uncovered when the patches move 0.06 head widths. `max_shift`, `reach_px` and `limited_by` say how far the face may go |
 | `split.iris` | ≥ 0.98 of each iris layer's pixels that show at rest lie in its eye's opening, and its eye white draws ≥ 0.99 of that opening |
 | `split.hair_back` | the back hair runs under ≥ 0.95 of what the layers above it draw within the safe shift and 2 px of where it shows |
+| `split.patch_skin` | report only: the largest share of a swap state's layer that is plain skin, with each layer's share before and after the shrink |
 | `split.prop_layer` | `--props`: each prop is a layer bound to one bone; ≤ 0.1 of its pixels still drawn in its colours by the body layers under it, ≤ 0.02 left with nothing behind it |
 | `split.prop_whole` | `--props`: ≤ 0.01 of a prop's pixels are a band another layer cut through it and left empty (the prop on both sides within its own thickness, 8-64 px, along a row, column or diagonal; a round prop inside its ellipse) |
 | `split.prop_contact` | `--props`: a prop under both soles (≥ 0.3 of each) is on the `board` bone with the feet as contacts, never on a hand or one foot |
@@ -352,6 +366,8 @@ notches and missing outline, not every odd shape.
   (`codex-visual` → `reference/pre-review.md`). The gates read cover and containment, not charm.
 - A lash or a shadow drawn across the iris stays on the lid layer and does not follow the gaze;
   repaint `iris_<side>.png` and `eyes_open.png` when it shows.
+- A thick lash with long wings breaks into ragged pieces as its lid comes down past half. Look at
+  `eyeOpen` 0.6 before shipping; `--eyes swap` gives the drawn half state instead.
 - An iris hidden mostly by its lid is completed from its mirror image: check the top of
   `iris_<side>.png` with the eye looking down.
 - A half state is the edit model's drawing of one. Open `eyes_half.png` beside the open and the
@@ -441,8 +457,8 @@ reads them with that too.
   grouped and named for Cubism. The split needs its eye layers, so the fills need a blank face
   that passed; without them `cubism_psd.py` exits 1.
   - `face_skin`: the split's head layer, skin under the features.
-  - Per eye, `eye_white_*`, `iris_*` and `eyelash_*` (the split's `eyes_open`, one per eye: the
-    lids and lashes with the opening cut out).
+  - Per eye, `eye_white_*`, `iris_*` and `eyelash_*` (the split's `eyes_open` and `lid_*`, one
+    per eye: the lids and lashes with the opening cut out).
   - `brow_*`, `mouth_line` (the split's `mouth_closed`).
   - Hidden folders: `Mouth` with `mouth_inside` (the split's `mouth_open`) and `mouth_half`;
     `Lids` with `eyes_half` and `eyes_closed`, the drawn states to deform toward.

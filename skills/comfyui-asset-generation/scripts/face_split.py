@@ -228,6 +228,28 @@ def source_check(S, A, view):
 
 
 # ---------------------------------------------------------------------------------------- eyes
+def iris_dark_top(core, cand, white):
+    """An iris shaded dark towards the lid (a gradient from the lash's value down to a lit lower
+    half) is found by its lit part only, cut flat above its widest row. The rest is what is drawn
+    above that row inside the ellipse the lower half gives, on the rows where the white still
+    shows beside it (above them it is lash). -> the iris seen."""
+    np, ndi = _np(), _ndi()
+    ys, xs = np.nonzero(core)
+    if not len(ys):
+        return core
+    wid = core.sum(1)
+    yw = int(np.argmax(wid))
+    a, b = wid[yw] / 2.0, float(ys.max() - yw)
+    if b < 2 or yw - ys.min() >= 0.6 * b:
+        return core
+    cx = float(np.nonzero(core[yw])[0].mean())
+    yy, xx = np.mgrid[:core.shape[0], :core.shape[1]]
+    ell = ((xx - cx) / a) ** 2 + ((yy - yw) / max(a, b)) ** 2 <= 1.0
+    up = cand & ell & (yy < yw) & white.any(1)[:, None]
+    lab, _ = ndi.label(core | up)
+    return ndi.binary_fill_holes(np.isin(lab, np.unique(lab[core])))
+
+
 def eye_parts(S, blank, em, view, dark_lim=90.0):
     """Per eye patch of `em` (canvas resolution): the opening, the white drawn whole and the iris
     completed. `blank` is the blank-face fill: what differs from it is drawn feature; dark_lim is
@@ -284,6 +306,7 @@ def eye_parts(S, blank, em, view, dark_lim=90.0):
             if lit.sum() >= 0.3 * core.sum():
                 rr = min(int(round(r)), 2)
                 core = ndi.binary_fill_holes((ndi.binary_dilation(lit, iterations=rr) & cand) | lit)
+                core = iris_dark_top(core, cand, white)
         seen = ndi.binary_fill_holes(core)
         if seen.sum() < 12:
             notes.append(f"eye layers: the {side} iris is under 12 px")
@@ -516,7 +539,7 @@ def head_width(head_alpha, y_neck):
     return float(rows.max()) if len(rows) else 0.0
 
 
-def face_under(head, feats, S, drawn, skin_rgb, head_w):
+def face_under(head, feats, S, drawn, skin_rgb, head_w, patch_px=None):
     """split.face_under and the safe shift. `head` is the head layer, `feats` the face layers shown
     at rest (eyes, mouth, iris, white, brows), `drawn` the feature pixels that move (what any swap
     state changes, the brows), skin_rgb the face's skin colour. A drawn pixel is baked when the
@@ -526,7 +549,9 @@ def face_under(head, feats, S, drawn, skin_rgb, head_w):
     max_shift is the largest s <= that with the share held, every feature >= FEATURE_INSIDE_MIN on
     the head layer (an eye beside a side view's face edge leaves less) and the patches hiding
     <= FACE_COVER_MAX of their own area of what the head layer draws beside them (the face's
-    outline, the nose, a brow that is not a layer: a patch is opaque skin round its feature)."""
+    outline, the nose, a brow that is not a layer). That area is patch_px when given: the whole
+    patches' pixel count, for states cut down to what they draw, so the share reads on the same
+    scale as for a patch that is opaque skin round its feature."""
     np = _np()
     s_max = max(int(np.floor(SHIFT_SEARCH * head_w)), 1)
     area = drawn.copy()                         # everything is read in a window round the patches
@@ -545,7 +570,7 @@ def face_under(head, feats, S, drawn, skin_rgb, head_w):
     for a in feats:
         cover |= a[..., 3] > 127
     ink = hA & ~cover & (np.abs(head[..., :3] - skin).max(-1) > 40)
-    n_drawn, n_cover = max(int(drawn.sum()), 1), max(int(cover.sum()), 1)
+    n_drawn, n_cover = max(int(drawn.sum()), 1), max(int(cover.sum()), int(patch_px or 0), 1)
     masks = [a[..., 3] > 127 for a in feats]
     masks = [m for m in masks if m.any()]
     DIRS = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}

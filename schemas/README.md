@@ -172,7 +172,14 @@ old dialect.
   with `face` and `hair` at the depth they ride at. A gaze bone (`pupil_R`, `pupil_L`, `pupil_near`)
   travels `rx`, `ry` px at eyeBall = 1. Bone names are the file's own, before a reader renames any.
   A file without `face` is a rig from before it: the reader turns the `face` bone alone.
-- **A part names one to four bones, and a vertex takes two of them.** `bw` holds two (index, weight)
+  `lids` `[{bone, dx, dy}]` (optional) is a lid bone per eye: it rests at eyeOpen 1 and stands
+  `dx`, `dy` px lower at the half state's eyeOpen, where the drawn closed state takes over; the lid
+  layer's vertices carry their own share of that travel in their weights. With `lids` a reader lowers
+  the lid and does not use the `half` eye label.
+- **`sway`** (optional) `[{bone, deg, period, phase, spring, gravity}]` is what the idle turns a
+  little: a held prop, an elbow, a ponytail, each by deg x sin(2 pi (t / period + phase)). `spring`
+  puts the bone on the driver's spring too, with `gravity` its own (0 for what stands up).
+- **A part names one to eight bones, and a vertex takes two of them.** `bw` holds two (index, weight)
   pairs per vertex, so a part with three bones (the fringe as a two-segment chain, behind
   `split --hair-chain`) gives each vertex its two largest weights.
 

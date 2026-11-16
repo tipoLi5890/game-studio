@@ -54,6 +54,10 @@ namespace UnityDev.Rig2D
         public SpriteResolver[] mouths = new SpriteResolver[0];
         public string openLabel = "open", closedLabel = "closed", halfLabel = "half";
 
+        [System.Serializable] public struct Sway { public string bone; public float deg; [Min(0.1f)] public float period; public float phase; }
+        [Tooltip("Bones the idle turns a little, each at its own pace: a held prop, an elbow, a ponytail (the rig file's sway rows).")]
+        public Sway[] sways = new Sway[0];
+
         [Header("Spring")]
         public bool springs = true;
         public Transform[] springBones = new Transform[0];
@@ -63,6 +67,8 @@ namespace UnityDev.Rig2D
         [Range(0f, 1f)] public float springDrag = 0.1f;
         [Tooltip("Share of the pivot's motion the tip follows without lag.")] [Range(0f, 1f)] public float springCarry = 0.6f;
         [Min(0f)] public float springGravity = 0.5f;
+        [Tooltip("Each spring bone's own gravity, in springBones order; missing or under 0: springGravity. 0 for what stands up (a held racket).")]
+        public float[] springGravities = new float[0];
         [Range(0f, 90f)] public float springMaxAngle = 40f;
 
         readonly Dictionary<string, Transform> _bones = new Dictionary<string, Transform>();
@@ -296,6 +302,8 @@ namespace UnityDev.Rig2D
                 Rot("elbow_R", -3f * b); Rot("elbow_L", 3f * b);
             }
             if (!springs) foreach (Transform s in springBones) if (s) Rot(s.name, 2.5f * Mathf.Sin(t * Mathf.PI * 2f / 1.7f));
+            if (sways != null)
+                foreach (Sway w in sways) Rot(w.bone, w.deg * Mathf.Sin((t / Mathf.Max(w.period, 0.1f) + w.phase) * Mathf.PI * 2f));
         }
 
         /// <summary>The talking nod. The mouth is FaceDriver2D's: with no voice it plays a
@@ -649,6 +657,9 @@ namespace UnityDev.Rig2D
             return (own > 0.02f * _height ? own : 0.12f * _height) * Mathf.Abs(transform.lossyScale.y);
         }
 
+        /// <summary>A spring bone's gravity: its own (springGravities), or springGravity.</summary>
+        public float SpringGravity(int i) => springGravities != null && i >= 0 && i < springGravities.Length && springGravities[i] >= 0f ? springGravities[i] : springGravity;
+
         static int Depth(Transform t) { int d = 0; for (; t != null; t = t.parent) d++; return d; }
 
         static readonly Quaternion NoTurn = new Quaternion(0, 0, 0, 0);
@@ -688,7 +699,7 @@ namespace UnityDev.Rig2D
                 Transform b = springBones[i];
                 if (!b) continue;
                 float len = SpringLength(i);
-                Vector2 g = Vector2.down * springGravity * 9.81f * len;
+                Vector2 g = Vector2.down * SpringGravity(i) * 9.81f * len;
                 // nothing re-posed this bone since our last turn (motion None, no Animator on it):
                 // start from the pose it had before that turn, or the turn would add up
                 if (Same(b.localRotation, _after[i])) b.localRotation = _before[i];

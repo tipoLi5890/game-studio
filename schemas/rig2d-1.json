@@ -35,7 +35,7 @@
         "required": ["name", "bones", "verts", "indices", "bw"],
         "properties": {
           "name": {"type": "string", "minLength": 1},
-          "bones": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string"}},
+          "bones": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string"}},
           "verts": {"type": "array", "items": {"type": "number"}},
           "indices": {"type": "array", "items": {"type": "integer", "minimum": 0}},
           "bw": {"type": "array", "items": {"type": "number"}}
@@ -95,6 +95,31 @@
               "ry": {"type": "number", "minimum": 0}
             }
           }
+        },
+        "lids": {
+          "description": "Optional. A lid bone per eye: at eyeOpen 1 it rests, at the half state's eyeOpen it is dx, dy px from there (y down), and the drawn closed state takes over below that. The lid layer's vertices carry their own share of the travel in their weights.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["bone", "dx", "dy"],
+            "properties": {"bone": {"type": "string", "minLength": 1}, "dx": {"type": "number"}, "dy": {"type": "number"}}
+          }
+        }
+      }
+    },
+    "sway": {
+      "description": "Optional. Bones the idle turns by deg * sin(2 pi (t / period + phase)): a held prop, an elbow, a ponytail. `spring`: the bone also swings on the driver's spring, with `gravity` its own (0 for what stands up; absent: the driver's).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["bone", "deg"],
+        "properties": {
+          "bone": {"type": "string", "minLength": 1},
+          "deg": {"type": "number"},
+          "period": {"type": "number", "exclusiveMinimum": 0},
+          "phase": {"type": "number"},
+          "spring": {"type": "boolean"},
+          "gravity": {"type": "number", "minimum": 0}
         }
       }
     }

@@ -194,7 +194,25 @@ claude plugin install unity-dev@unity-dev
 [`unity-2d-animation`](../skills/unity-2d-animation/SKILL.md) →
 [`unity-2d-rendering`](../skills/unity-2d-rendering/SKILL.md)
 
-圖在你自己的 ComfyUI 上拆成每個會動的部位一層，手臂和頭髮擋住的地方由 Qwen-Image-Edit 補畫，Unity 再替 PSB 寫入骨頭、網格和權重，不必進 Skinning Editor；街景由 Qwen-Image-Layered 依深度拆層（兩者都是 Apache-2.0），做成視差捲動，道具不會和自己的複本並排。同一套圖層也會輸出成 Live2D Cubism 可直接匯入的 PSD，再由人在 Cubism Editor 裡依 Live2D 自己的授權綁定。臉部由與 Cubism 相同範圍的參數驅動（頭部角度、睜眼、視線、張嘴），內建眨眼、視線跟隨與口型同步，轉頭依 Marigold v2（Apache-2.0）的深度位移；保留原姿勢的圖則做成會呼吸、眨眼、說話的立繪。
+圖在你自己的 ComfyUI 上拆成每個會動的部位一層，手臂和頭髮擋住的地方由 Qwen-Image-Edit 補畫，Unity 再替 PSB 寫入骨頭、網格和權重，不必進 Skinning Editor；街景由 Qwen-Image-Layered 依深度拆層（兩者都是 Apache-2.0），做成視差捲動，道具不會和自己的複本並排。同一套圖層也會輸出成 Live2D Cubism 可直接匯入的 PSD，再由人在 Cubism Editor 裡依 Live2D 自己的授權綁定。臉部由與 Cubism 相同範圍的參數驅動（頭部角度、睜眼、視線、張嘴），內建眨眼、視線跟隨與口型同步，轉頭依 Marigold v2（Apache-2.0）的深度位移；上眼瞼先以網格下壓，再換成畫好的閉眼；保留原姿勢的圖則做成會呼吸、眨眼、說話的立繪，手持的道具會拆成獨立圖層自行擺動。
+
+### 用參數驅動的臉，和會自己待機的立繪
+
+<div align="center">
+<img src="media/face2d.gif" alt="Unity 裡並排的四個角色。三個是正面、手臂張開、拆成圖層的角色：穿連帽外套的快遞跑者、戴遮陽帽的網球選手、雙捲馬尾穿荷葉邊洋裝的女孩；各自在呼吸、眨眼、轉動視線、微微轉頭、說話。第四個是保持原本姿勢的網球選手立繪，一手扶著帽簷、一手握著球拍：她在呼吸、眨眼、說話，球拍和馬尾各自擺動" width="774">
+<p><sub>三個分層角色和一張立繪，各自只從一張圖做出來，在 Unity 裡由同一組臉部參數驅動。</sub></p>
+</div>
+
+<div align="center">
+<img src="media/face2d.jpg" alt="上排：同一張臉閉眼過程的五格特寫；前四格是同一隻睜開的眼睛被上眼瞼和睫毛逐步蓋住，第五格是畫好的閉眼。下排：立繪的球拍獨立成一層、網線之間透空，去掉球拍並補畫肩膀的身體，以及兩者疊回去的樣子" width="800">
+<p><sub>上：`eyeOpen` 從 1 到 0，眼瞼網格先在睜開的眼睛上壓下來，最後才換成畫好的閉眼。下：切出來的球拍、補畫好的底下，以及兩者合在一起。</sub></p>
+</div>
+
+[`codex-visual`](../skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) →
+[`unity-2d-animation`](../skills/unity-2d-animation/SKILL.md)
+
+`FaceDriver2D` 接受與 Cubism 相同範圍的頭部角度、睜眼、視線和張嘴參數，另外有眨眼、注視、待機動作和對嘴。上眼瞼是獨立的一層，一條皮膚加睫毛，由骨頭拉下來蓋住睜開的眼睛，所以眨眼是連續閉合的，只有最後一步換成畫好的圖；睫毛切不出來的角色維持三態互換。眼睛和嘴的圖層只留自己畫出的部分，周圍不再帶一圈皮膚。保持原本姿勢的圖會變成立繪：一片會呼吸、搖擺的網格，眼和嘴的貼片，再加上具名的部件。手上的道具切成獨立圖層、掛在自己的骨頭上，底下補畫完整；手臂或馬尾靠在自己的骨頭上；切不乾淨的部件改在圖內擺動。每一刀都有 gate：圖層疊回去要和原圖一致，部件擺到最大也不能露出自己的殘影。
 
 ### 2D 綁骨上的道具和滑板
 

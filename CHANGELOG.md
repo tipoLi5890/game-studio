@@ -2,6 +2,68 @@
 
 Versions are the plugin's, in `.claude-plugin/plugin.json`.
 
+## 0.54.0
+
+The second round of the layered 2D face and the standing portrait: the upper lids come down on
+a mesh, the swap states no longer carry the skin round them, and a portrait's held prop is a
+layer of its own while an arm and a ponytail sway. Limits of existing gates are unchanged.
+
+- **Lids on a mesh** (`layer_split.py`, `face_split.py`, `FaceDriver2D.cs`, `layered-2d.md`).
+  - Per eye the upper lash with a strip of the head's skin above it is `lid_R` / `lid_L` /
+    `lid_near` on a lid bone under `face`. A vertex's weight on that bone is its column's share
+    of the opening's height, so the lash lowers as a curve; the strip is skin only and stops
+    under a brow.
+  - `rig2d/1` `face` gains the optional `lids` `[{bone, dx, dy}]`: the travel at the half
+    state's `eyeOpen`, 0.55 of the opening's height. `FaceDriver2D` lowers the lid with
+    `1 - eyeOpen` down to 0.5, where the drawn `eyes_closed` shows and the lid goes home; with
+    lids the `half` eye label is not used. A lid lowered all the way reads worse than the drawn
+    closed eye (the lash flattens to a band), so the mesh covers the first half only.
+  - `split --eyes auto|lid|swap`. An eye with no lash above its opening, or an opening under
+    4 px, gets no lid and a note; the eyes then close by their drawn states as before.
+  - `AutoRig2D` poses `face.eyeOpen0.6` in its gate when the rig has lids. `cubism_psd.py` puts
+    a lid in its eye's `eyelash_*` layer.
+- **A state carries what it draws** (`layer_split.py`, `portrait_rig.py`). A swap state shrinks
+  to the pixels that differ from the skin-painted head under it, grown 2 px. A closed or half eye
+  stays solid over the opening; the open eye stays solid where the iris sweeps on its gaze
+  travel. The mesh of a category is still its whole patch. New report-only gates
+  `split.patch_skin` and `portrait.patch_skin` list each layer's share of plain skin before and
+  after. `split.face_under` keeps its scale (the patch size before the shrink).
+- **An iris dark at the top** (`face_split.py`): a gradient iris whose upper half is as dark as
+  the lash is completed upward from its lower half, within the rows where the eye white shows.
+- **Parts of a portrait** (`portrait_rig.py`, `portrait-2d.md`).
+  - `fills --prop NAME=WHAT` makes `matte_NAME` (the prop painted one flat colour, which gives
+    its mask where it stands, the gaps between strings open) and `under_NAME` (the picture
+    without it); `--arm NAME=WHAT` makes `under_NAME` without that arm, each an edit of the one
+    before. `--parts-only` adds them to fills already made.
+  - `rig --prop NAME@GRIP:TIP` cuts the prop to `part_NAME`, rigid on a bone at its grip.
+    `--arm NAME:SHOULDER:ELBOW:WRIST` cuts `part_NAME` (one mesh that bends at the elbow) and
+    `part_NAME_hand` over the prop, which then rides the hand. `--soft NAME:ROOT:TIP` cuts
+    nothing: the body's own vertices lean on a bone (a ponytail, on a spring); with three points
+    it is an arm bent in place, the elbow moving and the hand at rest. `--order`, `--sway`.
+  - The body takes the fill only under a part and 1 px round it, and under a thin piece (a
+    string) the picture from both sides; what shows between the strings is the picture's own.
+  - A part with no usable fill is not cut: a prop sways inside the body, an arm bends in place,
+    and a part after one left on the body is left too. Names that carry the layered character's
+    rules in Unity (`arm`, `hand`, `prop`, `hair` …) are refused.
+  - New gates `portrait.part_whole` (≥ 0.95), `portrait.part_under` (≤ 0.02),
+    `portrait.part_order` (≤ 0.02).
+- **Sway rows** (`rig2d/1`, `RigDriver2D.cs`, `Rig2DLayout.cs`, `AutoRig2D.cs`). The optional
+  top-level `sway` `[{bone, deg, period, phase, spring, gravity}]` becomes `RigDriver2D.sways`,
+  which `Idle` turns; a row with `spring` joins `springBones`, and `springGravities` gives a
+  spring bone its own gravity (0 for what stands up). A part may name up to eight bones.
+- **Pre-review A3**: the `blink_half` item also asks about a lowered lid.
+- **Bench.** Three layered characters and the portrait rig in Unity with no problem; safe head
+  shifts 15, 10, 15 → 18, 21, 21 px (a tighter patch hides less of what is beside it). One layered character still fails `split.alpha_clean`
+  (0.0175, soft arm edges) and its `split.face_under` rises from 0.0046 to 0.0143 (limit 0.02).
+  Share of plain skin in `eyes_open`: 0.96 → 0.41, 0.98 → 0.67, 0.84 → 0.39; in `mouth_open`:
+  0.39 → 0.18, 0.44 → 0.14, 0.36 → 0.15. The portrait with its racket cut passes every portrait
+  gate (`composite` 0.0034, `part_whole` 0.9998, `part_under` 0.0002, `part_order` 0.0001).
+  Its arm fill fails on both seeds tried (one redraws the arm hanging, one leaves a stump), so
+  `part_whole` reads 0.54 with `--arm` and the arm bends in place; the arm cut is covered by the
+  selftest's synthetic figure only. A thick lash shows small gaps on the lowered lid just before
+  the closed state takes over. Selftests 71/71, EditMode 27/27.
+- **Not verified:** lids on a side view, the Cubism PSD in Cubism Editor, PlayMode.
+
 ## 0.53.0
 
 A layered 2D character with a face that moves, and a standing portrait that idles in its own

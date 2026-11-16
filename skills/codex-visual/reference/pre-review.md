@@ -168,7 +168,7 @@ rigged character with one parameter at a time driven to the end of its range:
 | Sheet | Cells, in time order | Shows |
 |---|---|---|
 | `rest` | `source`, `rest` | the source picture's head beside the rig at rest |
-| `blink` | `blink_open`, `blink_half`, `blink_closed` | the eye states; a two-state rig leaves `blink_half` out |
+| `blink` | `blink_open`, `blink_half`, `blink_closed` | the eye states; with lid layers `blink_half` is the lid part of the way down (capture it at `eyeOpen` 0.6); a two-state rig with no lids leaves it out |
 | `gaze` | `gaze_left`, `gaze_right`, `gaze_up`, `gaze_down` | the eyes at the end of the iris travel |
 | `turn` | `turn_left`, `turn_right`, `turn_up`, `turn_down` | the head at the end of each turn |
 | `talk` | `talk_closed`, `talk_half`, `talk_open` | the mouth states |

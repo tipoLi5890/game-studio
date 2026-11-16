@@ -106,7 +106,7 @@ namespace UnityDev.Rig2D
 
     public static class Rig2DLayout
     {
-        static readonly string[] FaceHeads = { "eyes", "eye", "mouth", "brow", "brows", "nose", "blush", "face", "iris", "pupil", "eyelash", "lash" };
+        static readonly string[] FaceHeads = { "eyes", "eye", "mouth", "brow", "brows", "nose", "blush", "face", "iris", "pupil", "eyelash", "lash", "lid" };
         static readonly string[] SpringHeads = { "hair", "bag", "tail", "scarf", "cape", "ponytail", "ribbon" };
         static readonly string[] SideTokens = { "l", "r", "front", "back", "near", "far", "upper", "lower" };
 
@@ -144,7 +144,7 @@ namespace UnityDev.Rig2D
         /// <summary>Maps the old part-named bones to joint names, then gives any bone that still
         /// shares a layer's name a `_bone` suffix. Part bone lists and the face block's bone names
         /// follow. Notes list each rename.</summary>
-        public static void NormalizeBoneNames(List<Bone2D> bones, Dictionary<string, Part2D> parts, ICollection<string> layers, List<string> notes, FaceRig face = null)
+        public static void NormalizeBoneNames(List<Bone2D> bones, Dictionary<string, Part2D> parts, ICollection<string> layers, List<string> notes, FaceRig face = null, List<SwayRig> sway = null)
         {
             var layerSet = new HashSet<string>(layers, StringComparer.Ordinal);
             var map = new Dictionary<string, string>();
@@ -160,9 +160,11 @@ namespace UnityDev.Rig2D
             string M(string x) => x != null && map.TryGetValue(x, out string y) ? y : x;
             foreach (Bone2D b in bones) { b.name = M(b.name); b.parent = M(b.parent); }
             foreach (Part2D p in parts.Values) p.bones = p.bones.Select(M).ToArray();
+            if (sway != null) foreach (SwayRig w in sway) w.bone = M(w.bone);
             if (face == null) return;
             for (int i = 0; i < face.parallax.Count; i++) face.parallax[i] = (M(face.parallax[i].bone), face.parallax[i].k);
             for (int i = 0; i < face.gaze.Count; i++) face.gaze[i] = (M(face.gaze[i].bone), face.gaze[i].rx, face.gaze[i].ry);
+            for (int i = 0; i < face.lids.Count; i++) face.lids[i] = (M(face.lids[i].bone), face.lids[i].dx, face.lids[i].dy);
         }
 
         /// <summary>A layer or bone that swings on a spring: hair, bag, tail … by its name's start.
@@ -390,6 +392,8 @@ namespace UnityDev.Rig2D
             public float headW, maxShift;
             public readonly List<(string bone, float k)> parallax = new List<(string, float)>();
             public readonly List<(string bone, float rx, float ry)> gaze = new List<(string, float, float)>();
+            /// <summary>A lid bone and its travel in pixels (y down) as the eye closes, before the closed state swaps in.</summary>
+            public readonly List<(string bone, float dx, float dy)> lids = new List<(string, float, float)>();
             public string source = "layers";
         }
 
@@ -543,7 +547,12 @@ namespace UnityDev.Rig2D
             public string view = "", facing = "";
             /// <summary>The `face` block, or null when the file has none.</summary>
             public FaceRig face;
+            /// <summary>The `sway` rows: bones the idle turns a little, some on a spring.</summary>
+            public List<SwayRig> sway = new List<SwayRig>();
         }
+
+        /// <summary>One `sway` row of a rig file. gravity under 0: the driver's own.</summary>
+        public sealed class SwayRig { public string bone; public float deg, period = 3f, phase, gravity = -1f; public bool spring; }
 
         /// <summary>Reads a layer splitter's rig file, in image pixels with y down, flipped here.
         /// rig2d/1 (layer_split.py): {"schema":"rig2d/1", "width", "height", "view", "facing",
@@ -629,8 +638,21 @@ namespace UnityDev.Rig2D
                         foreach (object x in pxl) { var d = (Dictionary<string, object>)x; f.parallax.Add(((string)d["bone"], Num(d["k"]))); }
                     if (fd.TryGetValue("gaze", out object gz) && gz is List<object> gzl)
                         foreach (object x in gzl) { var d = (Dictionary<string, object>)x; f.gaze.Add(((string)d["bone"], Num(d["rx"]), Num(d["ry"]))); }
+                    if (fd.TryGetValue("lids", out object lz) && lz is List<object> lzl)
+                        foreach (object x in lzl) { var d = (Dictionary<string, object>)x; f.lids.Add(((string)d["bone"], Num(d["dx"]), Num(d["dy"]))); }
                     rig.face = f;
                 }
+                if (o.TryGetValue("sway", out object so) && so is List<object> sl)
+                    foreach (object x in sl)
+                    {
+                        var d = (Dictionary<string, object>)x;
+                        var w = new SwayRig { bone = (string)d["bone"], deg = d.TryGetValue("deg", out object dg) ? Num(dg) : 0f };
+                        if (d.TryGetValue("period", out object pe)) w.period = Mathf.Max(Num(pe), 0.1f);
+                        if (d.TryGetValue("phase", out object ph)) w.phase = Num(ph);
+                        if (d.TryGetValue("spring", out object sp)) w.spring = sp is bool bb && bb;
+                        if (d.TryGetValue("gravity", out object gr)) w.gravity = Num(gr);
+                        rig.sway.Add(w);
+                    }
             }
             catch (Exception e) when (e is KeyNotFoundException || e is InvalidCastException || e is ArgumentOutOfRangeException || e is NullReferenceException)
             { problems.Add("rig.json: unexpected shape (" + e.GetType().Name + ")"); return false; }
@@ -639,8 +661,9 @@ namespace UnityDev.Rig2D
                 if (!string.IsNullOrEmpty(b.parent) && !names.Contains(b.parent)) problems.Add($"rig.json: bone {b.name} names a missing parent {b.parent}");
             foreach (Part2D p in rig.parts.Values)
                 foreach (string b in p.bones) if (!names.Contains(b)) problems.Add($"rig.json: part {p.name} names a missing bone {b}");
+            foreach (SwayRig w in rig.sway) if (!names.Contains(w.bone)) problems.Add($"rig.json: sway names a missing bone {w.bone}");
             if (rig.face != null)
-                foreach (string b in rig.face.parallax.Select(x => x.bone).Concat(rig.face.gaze.Select(x => x.bone)))
+                foreach (string b in rig.face.parallax.Select(x => x.bone).Concat(rig.face.gaze.Select(x => x.bone)).Concat(rig.face.lids.Select(x => x.bone)))
                     if (!names.Contains(b)) problems.Add($"rig.json: face names a missing bone {b}");
             return problems.Count == 0;
         }

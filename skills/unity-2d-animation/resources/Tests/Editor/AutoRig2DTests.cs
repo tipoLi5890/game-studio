@@ -855,6 +855,18 @@ namespace UnityDev.Rig2D.Tests
             Assert.IsNull(rig.face);
             Assert.IsFalse(Rig2DLayout.ReadRigJson(json.Replace("\"bone\":\"head_fwd\"", "\"bone\":\"neck_fwd\""), out _, problems = new List<string>()));
             Assert.IsTrue(problems.Any(p => p.Contains("face names a missing bone neck_fwd")), string.Join("; ", problems));
+            // lids and sway rows follow the renames too; a row naming a bone the file lacks is refused
+            string more = json.Replace("\"gaze\":[{", "\"lids\":[{\"bone\":\"pupil_L\",\"dx\":0,\"dy\":5}],\"gaze\":[{");
+            more = more.Substring(0, more.Length - 1) + ",\"sway\":[{\"bone\":\"hair\",\"deg\":1.5,\"period\":2.9,\"spring\":true,\"gravity\":0.5},{\"bone\":\"head_fwd\",\"deg\":2}]}";
+            Assert.IsTrue(Rig2DLayout.ReadRigJson(more, out rig, problems = new List<string>()), string.Join("; ", problems));
+            Rig2DLayout.NormalizeBoneNames(rig.bones, rig.parts, new[] { "head", "hair_front", "pupil_L" }, notes, rig.face, rig.sway);
+            Assert.AreEqual(("pupil_L_bone", 0f, 5f), rig.face.lids[0]);
+            Assert.AreEqual("hair_front_pivot", rig.sway[0].bone);
+            Assert.IsTrue(rig.sway[0].spring && Mathf.Approximately(rig.sway[0].gravity, 0.5f) && Mathf.Approximately(rig.sway[0].period, 2.9f));
+            Assert.IsTrue(!rig.sway[1].spring && rig.sway[1].gravity < 0f && Mathf.Approximately(rig.sway[1].deg, 2f));
+            Assert.IsFalse(Rig2DLayout.ReadRigJson(more.Replace("{\"bone\":\"head_fwd\",\"deg\":2}", "{\"bone\":\"elbow\",\"deg\":2}"), out _, problems = new List<string>()));
+            Assert.IsTrue(problems.Any(p => p.Contains("sway names a missing bone elbow")), string.Join("; ", problems));
+            Assert.IsTrue(Rig2DLayout.IsFace("lid_L") && !Rig2DLayout.IsSpring("lid_L"));
             // the new face layers: an iris rides its own pupil bone, and no side token is a swap state
             Assert.IsTrue(Rig2DLayout.IsFace("iris_L") && Rig2DLayout.IsFace("eye_white_R") && Rig2DLayout.IsIris("iris_near"));
             var groups = Rig2DLayout.SwapGroups(new[] { "eyes_open", "eyes_half", "eyes_closed", "iris_L", "iris_R", "eye_white_L", "eye_white_R", "mouth_closed", "mouth_half", "mouth_open", "hair_back" });
@@ -919,6 +931,73 @@ namespace UnityDev.Rig2D.Tests
             for (int i = 0; i < 4; i++) Assert.AreEqual(want[i], moved[i], 0.05f, "vertex moves (px): " + string.Join(", ", moved));
             for (int i = 0; i < 4; i++) Assert.AreEqual(0f, (turned[i].y - rest[i].y) * ppu, 0.05f);
             Assert.AreEqual(4f, (Bone(go, "face").position.x - faceX) * ppu, 0.05f, "the face bone shifts by max_shift");
+        }
+
+        [Test]
+        public void LidLowersWithEyeOpenAndSwayTurnsABoneWithItsOwnGravity()
+        {
+            // a rig file with a lid bone in its face block and two sway rows: a bone the idle turns
+            // (a held prop) and a bone on a spring that stands sideways with no gravity of its own
+            const string psb = Folder + "/Courier2D_lid.psb";
+            string Row(string n, string parent, float hx, float hy, float tx, float ty) =>
+                $"{{\"name\":\"{n}\",\"parent\":\"{parent}\",\"hx\":{hx},\"hy\":{H - hy},\"tx\":{tx},\"ty\":{H - ty}}}";
+            WriteWithRigFile(psb,
+                ",\"parts\":[{\"name\":\"hair_front\",\"bones\":[\"face\",\"lid_L\",\"racket\",\"stand\"],\"verts\":[69,13,131,13,131,35,69,35]," +
+                "\"indices\":[0,1,2,0,2,3],\"bw\":[0,1,1,0, 0,1,1,0, 0,0.9,1,0.1, 0,0.9,1,0.1]}]," +
+                "\"face\":{\"head_w\":64,\"max_shift\":4,\"parallax\":[{\"bone\":\"face\",\"k\":1}],\"gaze\":[]," +
+                "\"lids\":[{\"bone\":\"lid_L\",\"dx\":0,\"dy\":6}]}," +
+                "\"sway\":[{\"bone\":\"racket\",\"deg\":3,\"period\":2,\"phase\":0},{\"bone\":\"stand\",\"deg\":0,\"spring\":true,\"gravity\":0}]",
+                Row("face", "head", 100, 268, 100, 274), Row("lid_L", "face", 100, 280, 100, 286),
+                Row("racket", "chest", 130, 200, 170, 200), Row("stand", "chest", 70, 200, 30, 200));
+            AutoRig2D.Result r = AutoRig2D.Rig(psb, new AutoRig2D.Options());
+            Assert.IsTrue(r.Ok, r.ToJson());
+            Assert.AreEqual(1, r.faceLids);
+            GameObject go = Spawn(r.variant);
+            var (drv, face) = Quiet(go);
+            // the lid: at rest with the eye open, lower as it closes, home again once the drawn
+            // closed state shows
+            Transform lid = Bone(go, "lid_L");
+            float ppu = go.GetComponentsInChildren<SpriteRenderer>(true).First(x => x.sprite != null).sprite.pixelsPerUnit;
+            face.Pose(FaceDriver2D.Values.Rest);
+            float y0 = lid.position.y;
+            float Down(float open) { face.Pose(new FaceDriver2D.Values { eyeOpen = open }); return (y0 - lid.position.y) * ppu; }
+            Assert.AreEqual(0f, Down(1f), 0.05f);
+            float d8 = Down(0.8f), d6 = Down(0.6f);
+            Assert.AreEqual(2.4f, d8, 0.1f, "eyeOpen 0.8 lowers the lid 0.4 of its travel");
+            Assert.AreEqual(4.8f, d6, 0.1f, "eyeOpen 0.6 lowers the lid 0.8 of its travel");
+            Assert.AreEqual(0f, Down(0f), 0.05f, "closed: the drawn state shows and the lid is home");
+            Assert.AreEqual("closed", drv.EyesLabel);
+            face.Pose(FaceDriver2D.Values.Rest);
+            // the sway rows: one turns with the idle, one is a spring with no gravity
+            Assert.AreEqual(1, drv.sways.Length);
+            Assert.AreEqual("racket", drv.sways[0].bone);
+            int si = System.Array.FindIndex(drv.springBones, t => t.name == "stand");
+            Assert.GreaterOrEqual(si, 0, "a sway row with spring gives a spring bone");
+            Assert.AreEqual(0f, drv.SpringGravity(si), 1e-6f);
+            Assert.AreEqual(drv.springGravity, drv.SpringGravity(drv.springBones.Length), 1e-6f, "a spring bone with no gravity of its own keeps the driver's");
+            Transform racket = Bone(go, "racket"), stand = Bone(go, "stand");
+            Quaternion rest = racket.localRotation;
+            drv.motion = RigDriver2D.Motion.Idle;
+            drv.Evaluate(0.5f);                                   // a quarter of its 2 s period
+            Assert.AreEqual(3f, Quaternion.Angle(rest, racket.localRotation), 0.05f);
+            drv.Evaluate(1f);
+            Assert.AreEqual(0f, Quaternion.Angle(rest, racket.localRotation), 0.05f);
+            float Sag()
+            {
+                float a = 0f;
+                for (int f = 0; f < 240; f++)
+                {
+                    drv.Evaluate(4f);
+                    Quaternion animated = stand.rotation;
+                    drv.StepSprings(1f / 60f);
+                    a = Quaternion.Angle(animated, stand.rotation);
+                }
+                return a;
+            }
+            float still = Sag();
+            Assert.Less(still, 0.05f, "a spring with no gravity stays where the pose puts it");
+            drv.springGravities[si] = -1f;                        // back to the driver's own: it hangs
+            Assert.Greater(Sag(), still + 0.3f, "the driver's gravity pulls a sideways bone down");
         }
 
         [Test]

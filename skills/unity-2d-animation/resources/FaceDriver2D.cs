@@ -59,6 +59,9 @@ namespace UnityDev.Rig2D
         [Serializable] public struct Parallax { public string bone; public float k; }
         /// <summary>An iris bone and how far it travels at eyeBall = 1, in pixels.</summary>
         [Serializable] public struct Gaze { public string bone; public float rx, ry; }
+        /// <summary>A lid bone and how far it travels (pixels, y down) while the eye closes: the
+        /// lash rides it down over the eye, then the closed state swaps in and the bone is home.</summary>
+        [Serializable] public struct Lid { public string bone; public float dx, dy; }
         /// <summary>Offsets added to the parameters, times weight.</summary>
         [Serializable]
         public sealed class Expression
@@ -122,6 +125,7 @@ namespace UnityDev.Rig2D
         [Tooltip("The largest shift of a k = 1 bone, in pixels.")] public float maxShift;
         public Parallax[] parallax = new Parallax[0];
         public Gaze[] gaze = new Gaze[0];
+        public Lid[] lids = new Lid[0];
         [Range(0f, 30f)] public float tiltDegrees = 6f;
         [Range(0f, 10f)] public float bodyLeanDegrees = 3f;
         [Tooltip("Head widths the spring tips (hair) are left behind over a turn from the middle to one end.")]
@@ -164,6 +168,9 @@ namespace UnityDev.Rig2D
         public int MouthState => _mouthState;
         /// <summary>True when the eyes' (the mouth's) library has the half label.</summary>
         public bool EyesHaveHalf => _eyesHalf;
+        public bool HasLids => lids != null && lids.Length > 0;
+        /// <summary>0..1: how far down the lid bones are. 0 open and once the closed state shows.</summary>
+        public float LidDown => HasLids && _eyeState != 0 ? Mathf.Clamp01((1f - _cur.eyeOpen) / (1f - EyeTwo)) : 0f;
         public bool MouthHasHalf => _mouthHalf;
         public bool Blinking => _blinkAt >= 0f;
 
@@ -179,7 +186,7 @@ namespace UnityDev.Rig2D
             if (_drv == null) return;
             foreach (SpriteRenderer r in GetComponentsInChildren<SpriteRenderer>(true))
                 if (r.sprite != null) { _ppu = Mathf.Max(r.sprite.pixelsPerUnit, 1e-3f); break; }
-            _eyesHalf = _drv.HasEyes(_drv.halfLabel);
+            _eyesHalf = !HasLids && _drv.HasEyes(_drv.halfLabel);       // with lid bones the half state is the lid's
             _mouthHalf = _drv.HasMouth(_drv.halfLabel);
             Restart();
         }
@@ -341,6 +348,11 @@ namespace UnityDev.Rig2D
                 foreach (Parallax p in parallax) _drv.AddMove(p.bone, turn * p.k);
             if (gaze != null)
                 foreach (Gaze g in gaze) _drv.AddMove(g.bone, new Vector2(_cur.eyeBallX * g.rx, _cur.eyeBallY * g.ry) / _ppu);
+            if (HasLids)
+            {
+                float down = LidDown;
+                foreach (Lid l in lids) _drv.AddMove(l.bone, new Vector2(l.dx, -l.dy) * down / _ppu);
+            }
             _drv.AddRot("neck", _cur.angleZ / 30f * tiltDegrees);
             _drv.AddRot("chest", -_cur.bodyAngleX / 10f * bodyLeanDegrees);
             _drv.SetEyes(_eyeState == 0 ? _drv.closedLabel : _eyeState == 1 ? _drv.halfLabel : _drv.openLabel);

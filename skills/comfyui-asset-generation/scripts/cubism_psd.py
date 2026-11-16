@@ -84,8 +84,8 @@ def build(layers_dir: Path, fills_path: Path, out: Path, name="Runner2D") -> dic
     S = L.load(fd / fills.get("source", "source_keyed.png"))
     lay = {n: L.load(layers_dir / f"{n}.png") for n in rig["layers"]}
     out.mkdir(parents=True, exist_ok=True)
-    layers = {n: a for n, a in lay.items() if n not in FACE}
-    # the lids: the split's eyes_open, one layer per eye (the nearer iris names the side)
+    layers = {n: a for n, a in lay.items() if n not in FACE and not n.startswith("lid_")}
+    # the lids: the split's eyes_open with its lid layer, one layer per eye (the nearer iris names the side)
     cx = {k: float(np.nonzero(lay[f"iris_{k}"][..., 3] > 8)[1].mean()) for k in sides}
     xx = np.arange(W)[None, :]
     for k in sides:
@@ -93,7 +93,10 @@ def build(layers_dir: Path, fills_path: Path, out: Path, name="Runner2D") -> dic
         for o in sides:
             if o != k:
                 near &= np.abs(xx - cx[k]) <= np.abs(xx - cx[o])
-        layers[f"eyelash_{k}"] = np.where(near[..., None], lay["eyes_open"], 0).astype(np.float32)
+        lash = np.where(near[..., None], lay["eyes_open"], 0).astype(np.float32)
+        if f"lid_{k}" in lay:                   # the split's lid layer (the upper lash) goes back on its eye
+            lash = L.over([lash, lay[f"lid_{k}"]])
+        layers[f"eyelash_{k}"] = lash
     layers["mouth_line"], layers["mouth_inside"], layers["face_skin"] = lay["mouth_closed"], lay["mouth_open"], lay["head"]
     hidden_lids = [n for n in ("eyes_half", "eyes_closed") if n in lay]
     for n in hidden_lids + (["mouth_half"] if "mouth_half" in lay else []):
@@ -109,7 +112,7 @@ def build(layers_dir: Path, fills_path: Path, out: Path, name="Runner2D") -> dic
         {"name": "Mouth", "hidden": True, "group": [item(n) for n in ("mouth_half", "mouth_inside") if n in layers]},
         {"name": "Face", "group": [item(n) for n in face_order if n in layers]}]}
     head["group"] = [g for g in head["group"] if g["group"]]
-    in_head = set(FACE) | {"hair_front"} | {n for n in rig["layers"] if n.startswith(("iris_", "eye_white_", "brow_"))}
+    in_head = set(FACE) | {"hair_front"} | {n for n in rig["layers"] if n.startswith(("iris_", "eye_white_", "brow_", "lid_"))}
     tree, used, cur = [], set(), None
     for n in rig["layers"]:
         if n in in_head:
@@ -198,7 +201,8 @@ def selftest() -> int:
         lash = L.load(t / "cub" / "eyelash_R.png")[..., 3] + L.load(t / "cub" / "eyelash_L.png")[..., 3]
         checks["shares_the_split_layers"] = same("iris_R.png", "iris_R.png") and same("eye_white_L.png", "eye_white_L.png") \
             and same("face_skin.png", "head.png") and same("mouth_inside.png", "mouth_open.png") \
-            and bool(np.array_equal(lash, L.load(t / "layers" / "eyes_open.png")[..., 3]))
+            and bool(np.abs(lash - np.maximum.reduce([L.load(t / "layers" / f"{n}.png")[..., 3]
+                                                      for n in ("eyes_open", "lid_R", "lid_L")])).max() < 1.5)
         # a split without eye layers (no blank face that passed) is refused, exit 1
         plain = {k: v for k, v in fills.items() if k != "face_blank"}
         keyed2, fj2 = L.write_case(t / "in2", src, plain)
