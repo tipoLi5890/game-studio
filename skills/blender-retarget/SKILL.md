@@ -23,7 +23,7 @@ instead of by role) or the mode (an arm baked onto FK controls and played in IK)
 | One pack supplies every clip — fit, not retarget: the measured bake-off, added foot slide, late-starting and missing curves, a clip from another skeleton converted once | `reference/route-bakeoff.md` |
 | Clips: the manifest, a stock library in the user's browser, a purchased pack and its variants, fps, licence | `reference/clip-sources.md` |
 | Actions renamed ".001"; a library of many clips that needs previews and one NLA review track; layered actions and slots, fake users, asset marks and the catalog, check renders | `reference/action-library.md` |
-| A shoulder or upper back that collapses or drags when the arm lifts: probe, mask, transfer, deform-only normalising, backup and restore | `reference/weight-repair.md` |
+| A shoulder or upper back that collapses or drags when the arm lifts: probe, mask, transfer, deform-only normalising, backup and restore; a notch already in the bind pose is re-baked, not repaired | `reference/weight-repair.md` |
 | A prop that must stay on the hand bone in every clip | `brt_drift`, [Pipeline](#pipeline) step 9; `reference/modules.md` |
 | The quality target first; which layer is wrong (geometry, skinning, animation, material), a fixed grip, stop rules, the failure log | `reference/defect-triage-and-stop.md` |
 | Handing the library to Unity: which skeleton, which clips, what survives the FBX, the minimal validation | `reference/unity-handoff.md` |

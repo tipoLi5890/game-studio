@@ -133,4 +133,4 @@ review sheet composer), `mesh-texture-paint` (the texture repainted), `unity-3d-
   loads several components, so check the licence of each one's weights. P-H3-Image (the default
   texture repaint) is under the MiniMax H3 Community License, which excludes some territories and their
   outputs: a game sold there redraws and repaints with `--backend qwen` (Apache-2.0); the territory
-  rows are in `art-asset-registry` `reference/licences.md`.
+  rows are in `art-asset-registry` → `reference/licences.md`.

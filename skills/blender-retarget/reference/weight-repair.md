@@ -19,6 +19,10 @@ groups only, and keep a backup that undoes exactly what changed. `brt_weights` r
   (`reference/defect-triage-and-stop.md`). A dent visible at rest is geometry; a crease centred
   away from the anatomical joint is bone placement. Move the bone or rebuild the mesh: weights fix
   neither.
+- **A shoulder notch on a mesh baked into a new rest pose** (an A-pose mesh fitted to a T-pose
+  pack): check first whether the notch is in the bind pose itself, with `blender-character-rig`'s
+  `rest_gate.py`. If it is, no weight repair lifts it, because the bind pose is not skinned: bake
+  the rest pose again (`blender-character-rig` → `reference/fit-to-clip-skeleton.md`).
 - **Weights you can regenerate are fixed at their input.** When a generator produced them from
   parameters (radii in `blender-character-rig`'s `bcr_skin`), change the parameter and skin again.
   Local repair is for weights you keep.

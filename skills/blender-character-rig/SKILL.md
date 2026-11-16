@@ -22,6 +22,7 @@ weights want a surface every bone can see. A short-limbed mascot with long ears 
 | "Rig this GLB" by hand: a mascot body the default auto-rig cannot take | [the pipeline](#1-the-pipeline), then `reference/import-and-survey.md` |
 | "Chibi / short limbs", "automatic weights failed" (bone heat on a double shell), "the ears tear when posed": the bone spec, radii, the positional rule, gradient chains, symptom → fix | `reference/armature-and-skinning.md` |
 | "Fit my character to the mocap pack's skeleton": what may change, canonical and display scale, soles on the floor, hip width, the skin method by measured intersection | `reference/fit-to-clip-skeleton.md` |
+| A notch at the shoulder top in the bind pose, the A-pose mesh baked into the pack's T rest pose: a donor rig's weights (`scripts/bcr_weight_donor.py`), the bake (`scripts/bcr_rest_bake.py`), the gate against the modelled mesh (`scripts/rest_gate.py`) | `reference/fit-to-clip-skeleton.md` |
 | "Run Blender headless": stage layout (`blender -b`), gates JSON, exit 0/1/2, byte-identical FBX, a Unity lab outside the repo | `reference/headless-pipeline.md` |
 | Registering the server, the cheapest probes, running a module through it (the stub, the reload order, the loader when Blender cannot read the skill directory), where a render really lands | `reference/mcp-session.md` |
 | Someone else's scene: collections, hiding, a second scene, translated UI names (`KeyError 'Principled BSDF'`), what to report | `reference/scene-discipline.md` |
@@ -35,7 +36,7 @@ weights want a surface every bone can see. A short-limbed mascot with long ears 
 | Exporter options, clip naming, export FBX and prove it by re-import, the Unity check | `reference/fbx-export.md` |
 | "LOD spikes": lighter skinned levels on one skeleton — hidden shells, shard props, normals, boundary weights, names Unity will not turn into a LODGroup | `reference/skinned-lod.md` |
 | A worked example: the plush runner with long ears and a mallet, every step | `reference/worked-example.md` |
-| The call contract of each module (its docstring) | `scripts/bcr_*.py`, `scripts/rig_gate.py`, `scripts/frames_preview.py` |
+| The call contract of each module (its docstring) | `scripts/bcr_*.py`, `scripts/rig_gate.py`, `scripts/rest_gate.py`, `scripts/frames_preview.py` |
 
 > **Nothing here is placed by eye or solved.** Joints are read from slices of the mesh, weights
 > are computed from where each vertex is, the swing is measured at the contact frame before it is
@@ -68,7 +69,8 @@ a short stub imports and reloads it and `result` is the dict it returns (`refere
   removes what it created; edits to datablocks that already existed are not undone.
 - **Headless, the stage owns its files.** It reads the previous stage's output and writes its own
   `.blend` and gates JSON; it never opens the user's file for writing. Exit 0 pass, 1 a gate
-  failed, 2 refused input; two runs give the same mesh hashes and FBX bytes.
+  failed, 2 refused input (the rest-bake scripts: 2 failed, 3 unreadable, 1 refused); two runs
+  give the same mesh hashes and FBX bytes.
 
 ## 1. The pipeline
 

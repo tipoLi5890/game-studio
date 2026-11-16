@@ -318,7 +318,7 @@ Layer names are the contract, top to bottom:
 - `layers`, `view`, `facing`, `sides`, `swaps`, `joints` and `landmarks`.
 - `face`: `head_w`, `max_shift`, `parallax` `[{bone, k}]` and `gaze` `[{bone, rx, ry}]`, in pixels
   (`schemas/README.md`). A split with no eye or mouth patch writes none.
-- `unity-2d-animation` reads it (`reference/auto-rig-2d.md`: `FaceDriver2D` turns the parameters
+- `unity-2d-animation` reads it (`unity-2d-animation` → `reference/auto-rig-2d.md`: `FaceDriver2D` turns the parameters
   into bone shifts and labels).
 
 **Gates** (`split.gate.json`, gate/1):

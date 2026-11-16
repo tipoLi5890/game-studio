@@ -109,7 +109,7 @@ left, back and right. Per generated part and view:
      P-H3 with either reference (`views` warns): heads go to `--backend qwen`.
 
    P-H3 is under the MiniMax H3 Community License (excluded territories, outputs included:
-   `art-asset-registry` `reference/licences.md`); a game sold there redraws with `--backend qwen`. The
+   `art-asset-registry` → `reference/licences.md`); a game sold there redraws with `--backend qwen`. The
    gate report and the plan's `views.redraw` record `backend`, `licence_source` (`p-h3-image-local` or
    `qwen-image-edit-2511`) and, for P-H3, `reference`; `--accept` refuses a redraw another backend made,
    `--models` refuses the other backend's model files, and `generate --paint` hands `--backend` to

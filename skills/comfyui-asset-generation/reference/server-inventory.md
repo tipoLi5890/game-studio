@@ -88,7 +88,7 @@ use that skill's `ph3_paint.py GUIDE REF OUT --prompt ...` (its
 The MiniMax H3 Community License excludes some territories, outputs included, asks a commercial
 product to name MiniMax H3 in its UI, needs MiniMax's written authorization above a revenue threshold
 and forbids training other models on the outputs: the ledger's licence source is `p-h3-image-local`
-(`art-asset-registry` `reference/licences.md`); a game sold in an excluded territory uses
+(`art-asset-registry` → `reference/licences.md`); a game sold in an excluded territory uses
 `--backend qwen` (`qwen-image-edit-2511`).
 
 It is its own model family although it loads the H3 video FL2VA file: the LoRA, text encoder and VAE

@@ -36,8 +36,10 @@ which binds the hair to the Head bone after the contract and exports through Aut
 - **Pack clips onto any rig**: `blender-retarget` → `reference/clip-sources.md`, then
   `blender-retarget` → `reference/rest-pose-and-conjugation.md`.
 - **The fit route** replaces S6, S8, S9 and S11 with headless stages,
-  `prep → fit → skin → proof → lod → export → unity-gate`, each a command with a gates JSON and
-  exit 0/1/2 (`blender-character-rig` → `reference/headless-pipeline.md`). A clip from another
+  `prep → fit → weights → bake → skin → proof → lod → export → unity-gate`, each a command with a
+  gates JSON and exit 0/1/2 (`blender-character-rig` → `reference/headless-pipeline.md`). Where
+  S6's Auto-Rig Pro runs, its rig of the prep mesh only lends its weights to the bake into the
+  pack's rest pose (`blender-character-rig` → `reference/fit-to-clip-skeleton.md`). A clip from another
   skeleton is converted to the pack's skeleton once, offline, and then joins the library
   (`blender-retarget` → `reference/route-bakeoff.md`, which also holds the measured comparison
   between fitting and retargeting).

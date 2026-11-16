@@ -1,0 +1,47 @@
+{
+  "schema": "weight-fold/1",
+  "description": "Auto-Rig Pro's Unity (humanoid) export, bone names as exported without Rename for UE, folded onto the humanoid contract (unity-rigged-character/reference/humanoid-contract.md): twist bones into their limb segment, fingers into the hand (or onto the contract finger bones with --fingers map), face bones into the head. A target named otherwise takes a --map on top.",
+  "licence_source": "auto-rig-pro",
+  "donor_sides": {"L": {"suffix": ".l"}, "R": {"suffix": ".r"}},
+  "target_sides": {"L": {"suffix": ".L"}, "R": {"suffix": ".R"}},
+  "exact": {
+    "root.x": "Hips",
+    "spine_01.x": "Spine",
+    "spine_02.x": "Chest",
+    "spine_03.x": "UpperChest",
+    "neck.x": "Neck",
+    "neck_01.x": "Neck",
+    "head.x": "Head"
+  },
+  "sided": {
+    "shoulder": "Shoulder",
+    "arm_stretch": "UpperArm",
+    "arm": "UpperArm",
+    "arm_twist": {"to": "UpperArm", "tag": "twist"},
+    "forearm_stretch": "LowerArm",
+    "forearm": "LowerArm",
+    "forearm_twist": {"to": "LowerArm", "tag": "twist"},
+    "hand": "Hand",
+    "thigh_stretch": "UpperLeg",
+    "thigh": "UpperLeg",
+    "thigh_twist": {"to": "UpperLeg", "tag": "twist"},
+    "leg_stretch": "LowerLeg",
+    "leg": "LowerLeg",
+    "leg_twist": {"to": "LowerLeg", "tag": "twist"},
+    "foot": "Foot",
+    "toes_01": "Toes"
+  },
+  "fingers": {
+    "into": "Hand",
+    "chains": {"c_thumb": "Thumb", "c_index": "Index", "c_middle": "Middle", "c_ring": "Ring", "c_pinky": "Little"}
+  },
+  "prefix": {
+    "c_jawbone": {"to": "Head", "tag": "face"},
+    "jawbone": {"to": "Head", "tag": "face"},
+    "c_lips_": {"to": "Head", "tag": "face"},
+    "c_eye": {"to": "Head", "tag": "face"},
+    "c_nose_": {"to": "Head", "tag": "face"},
+    "c_cheek_": {"to": "Head", "tag": "face"},
+    "c_chin_": {"to": "Head", "tag": "face"}
+  }
+}

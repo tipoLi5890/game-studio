@@ -2,6 +2,78 @@
 
 Versions are the plugin's, in `.claude-plugin/plugin.json`.
 
+## 0.55.0
+
+The fit route's rest-pose bake no longer leaves a notch at the shoulder top: positional weights
+blended linearly kept part of the outer deltoid on the clavicle when the A-pose arm swung up to
+the pack's T rest pose, and that bind shape is what every clip deforms from. Three scripts bake,
+carry weights and gate it against the modelled mesh. Limits of existing gates are unchanged.
+
+- **The gate against the modelled mesh** (`rest_gate.py`, `fit-to-clip-skeleton.md`). The
+  modelled arm carried rigidly onto the rest skeleton's upper arm is the reference. New gates
+  `fit.rest_notch` (≤ 0.009 H: how far the front outline's top falls under its own upper hull
+  between the neck and the upper arm), `fit.rest_deltoid_drop` (≤ 0.003 H: the outer upper-arm
+  outline's shortfall against the rigid carry) and `fit.vertex_order`; report-only
+  `fit.modelled_notch`, `fit.rest_notch_excess`, edge-length ratios near the shoulder and, with
+  weights, the rigid deviation of forearm and hand vertices.
+- **The rest-pose bake** (`bcr_rest_bake.py`, `fit-to-clip-skeleton.md`). The skeleton is not
+  edited; only the mesh's vertex positions are replaced. On the outer side of each shoulder the
+  deltoid hands over to the arm by the angle about the joint (`--handover 100,200`), the armpit
+  side keeps the transport weights smoothed (`--armpit-smooth 20`), dual-quaternion blending
+  (`--blend dqs|lbs`), delta mush (`--relax 4`), the upper body only, an existing rest mesh
+  repaired in place with `--base`. The defaults are one tested combination; the gates hold
+  another body. New gates `bake.outside_mask_move` (0), `bake.rigid_check` (≤ 0.0005 H) and
+  `bake.rig_unchanged`, with `rest_gate`'s readings of the saved mesh.
+- **Weights from a donor rig** (`bcr_weight_donor.py`, `resources/arp_unity_fold.json`). A
+  solver-bound rig of the same model in the same pose gives each vertex its nearest donor
+  vertex's weights; `--fold` folds the donor's bones onto the existing skeleton (the default file
+  folds Auto-Rig Pro's Unity export: twist bones into their limb, fingers into the hand or, with
+  `--fingers map`, onto the finger bones, face bones into the head); at most 4 influences, under
+  0.01 dropped, normalised; `--into` puts them on another mesh of the same vertex order. New gates
+  `donor.nearest_p95` (< 0.005 H), `donor.unmapped`, `donor.unweighted`, `donor.max_influences`,
+  `donor.weight_sum`; the report carries `licence_source`. Its weights are the bake's transport
+  weights and a third skin candidate; with no donor, `bcr_skin`'s positional weights go through
+  the same handover. The output is saved with `relative_remap` off, so relative texture paths stay
+  as the target wrote them (a selftest checks it); before, they were rewritten to point back at
+  the source folder and travelled on into a rest mesh baked with it as `--base`.
+- **One skeleton input for the bake and the gate** (`rest_gate.py`): `--modelled-rig` and
+  `--rest-rig` also read the JSON skeleton `bcr_rest_bake.py` reads, so both scripts take the
+  same files; a selftest feeds one pair of JSON skeletons to both and compares the readings.
+- **Docs** (`fit-to-clip-skeleton.md`, `headless-pipeline.md`, `blender-character-rig`
+  `SKILL.md`, `character-autorig` `gates.md`, `weight-repair.md`, `blender-retarget` `SKILL.md`,
+  `routes.md`). Step 4 of the fit teaches the new bake; a notch in the bind pose is re-baked, not
+  repaired with weights, and the deform gate, which compares a pose with the rig's own bind pose,
+  cannot see it. The headless stages name scripts that exist (`weights` and `bake` after `fit`)
+  and say how the new scripts' exit codes map onto a stage's. A failing notch on a steep
+  trapezius is tuned by the handover's upper end; the donor's role map and the bake's are kept
+  apart; the outline below the armpit is checked by eye. The examples in the two fit pages no
+  longer name a sport, and the headless stage that unpacks the purchased archive is `unpack`.
+- **Cross-skill pointers** (`comfyui-asset-generation` `SKILL.md`, `server-inventory.md`,
+  `image-to-3d-parts.md`, `layered-2d.md`, `mesh-texture-paint` `painting.md`): five pointers to
+  another skill's file written in the arrow form, so CI's dangling-reference check passes again.
+- **Bench.** Two characters, the whole chain run (donor → bake → gate).
+  - One character: the current bake is refused (`fit.rest_notch` 0.0207 H,
+    `fit.rest_deltoid_drop` 0.0252 H). Re-baked with the donor's weights at the defaults it passes
+    (0.0055 H, 0.0001 H); the 7797 vertices outside the mask moved 0. Donor `nearest_p95` 0;
+    folded weight: twist 23.5%, fingers 3.7%. The old settings (`--blend lbs --handover none
+    --relax 0`, positional weights) are refused, `fit.rest_notch` 0.0144 H.
+  - A second, taller character with a loose top: the current bake is refused (`fit.rest_notch`
+    0.0192 H on the worse side, `fit.rest_deltoid_drop` 0.0242 H). At the defaults the re-bake is
+    still refused: `fit.rest_notch` 0.0097 H on one side (0.0074 H on the other) against 0.009,
+    `fit.rest_deltoid_drop` 0.0001 H. With `--handover 100,230` it passes at 0.0084 H, a thin
+    margin, and the picture shows no new fold. The 8295 vertices outside the mask moved 0; every
+    donor gate passes (`nearest_p95` 0).
+  - So the defaults fail on one of the two bodies tried and the handover has to be tuned there.
+  - Selftests: `blender-character-rig` with Blender 12/12; the full run without Blender 71 ran, 70
+    passed, `paint_loop.py` killed at the 900 s timeout on a loaded machine and passing alone
+    (1170.6 s). EditMode not rerun (no C# changed).
+- **Not verified:** Unity (the imported bind pose, 4 bones per vertex, normals, each LOD level);
+  the defaults tried on two bodies only; the donor's FBX read path has no selftest; the face-bone
+  prefixes in the default fold file; `--fingers map` on real data; the wider outline below the
+  armpit through the game camera; self-intersection on the second character (a double shell);
+  readings in a pose (`--pose`) are not implemented; known residuals: a small fold of skin at the
+  armpit with the arm raised, a shoulder still flattened overhead.
+
 ## 0.54.0
 
 The second round of the layered 2D face and the standing portrait: the upper lids come down on

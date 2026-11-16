@@ -85,6 +85,12 @@ Pose a plain skeleton. An exported FBX is one; so is a hand-built rig. Auto-Rig 
 drives its deform bones through constraints from its controls, so a rotation set on a deform bone
 there does nothing: gate the export.
 
+**Every reading is against this rig's own bind pose**, so a bind pose that was baked wrong (a
+notch at the shoulder top left when an A-pose mesh was turned into a T rest pose) reads as zero.
+A rig whose rest pose was changed from the modelled one (the fit route) is also gated against
+the modelled mesh by `blender-character-rig`'s `rest_gate.py`:
+`blender-character-rig` → `reference/fit-to-clip-skeleton.md`.
+
 **Spring chains do not change a reading.** Blender's FBX importer gives each bone the mean
 distance to its child bones as its length (its parent's when it has none), along the bone's own
 axis. A `cc_` chain under the Head or a thigh therefore lengthens that bone and every childless

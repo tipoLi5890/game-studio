@@ -358,7 +358,7 @@ Check the names against the server's `/object_info` first (`comfyui-asset-genera
 The territory travels with the texture: `report.json` has `backend` and `licence_source`, and
 `gates.json`'s record carries `licence` — `{"source": "p-h3-image-local", "territory": {"excludes":
 ["US", "EU", "UK", "KR"]}}` or `{"source": "qwen-image-edit-2511", "territory": "worldwide"}` — which
-`art-asset-registry` checks against the game's sales territory (`reference/licences.md` there). A
+`art-asset-registry` checks against the game's sales territory (`art-asset-registry` → `reference/licences.md`). A
 texture painted with P-H3 for a game later sold in one of those territories is repainted with
 `--backend qwen`, not relabelled.
 

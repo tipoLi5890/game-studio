@@ -6,14 +6,14 @@
 The MCP session is the right tool for one character explored by hand. It is the wrong tool for a
 character that has to be rebuilt the same way every time: it needs an open Blender and a live
 connection, a dropped connection leaves the state to be re-read, and an add-on's GUI operators
-change behaviour between versions. A tennis game replaced an interactive Blender + Auto-Rig Pro
+change behaviour between versions. One game replaced an interactive Blender + Auto-Rig Pro
 workflow (per-clip retargeting over MCP, clips about 387 MB) with the stages below: one command
 per character, 93 to 137 s from GLB to a character Unity plays, no GUI anywhere.
 
 **Every `bcr_*` module and `rig_gate.py` here, and `blender-retarget`'s `brt_retarget`, run
 unchanged under `blender -b --factory-startup --python`**, rendering included. The `run(params)`
 contract is the same; a stage script imports the modules and writes their gates to disk instead of
-handing a dict back over the server. Vendor the modules into the project with the source commit
+handing a dict back over the server. Copy the modules into the project with the source commit
 written beside them, and change no algorithm in the copy.
 
 ## The stage layout
@@ -23,10 +23,13 @@ stage's outputs, so any stage reruns alone.
 
 | Stage | Reads | Writes | Gates (examples, with the limits that held) |
 |---|---|---|---|
-| vendor | the purchased archive, its sha256 pinned in config | the extracted clips, cached outside git | hash matches, else exit 2 |
+| unpack | the purchased archive, its sha256 pinned in config | the extracted clips, cached outside git | hash matches, else exit 2 |
 | prep | the GLB | `prep/<id>.blend`, textures as base / ORM / normal | one mesh; origin at the soles, \|z\| < 1e-4 m; height ± 1 mm; faces lost to the weld ≤ 0.01%; triangles ≤ budget; decimation moves the bounding box < 1 cm |
-| fit | prep, the pack's rest-pose file, the prop | `fit/<id>.blend`, `skeleton.json`, measured joints | names and parents equal the pack's, 0 differences; rest rotations < 0.5° from the pack's; left–right asymmetry < 3 cm; joints inside the mesh; rest sole \|z\| < 1 cm; bone length ratio 0.5 to 2.0 |
-| skin | fit, a few representative clips | `skin/<id>.blend` | no unweighted vertex; ≤ 4 influences; weight sum error < 1e-4; no deform bone without vertices; new self-intersections p95 ≤ 8% |
+| donor rig (optional) | prep | the solver-bound rig of the prep mesh (`character-autorig`), its FBX | that skill's gates; only its weights are used |
+| fit | prep, the pack's rest-pose file, the prop | the skeleton laid on the mesh and the pack's rest one at its joints, `skeleton.json`, measured joints | names and parents equal the pack's, 0 differences; rest rotations < 0.5° from the pack's; left–right asymmetry < 3 cm; joints inside the mesh; bone length ratio 0.5 to 2.0 |
+| weights | fit, the donor rig's FBX | the mesh in its modelled pose with the transport weights | `bcr_weight_donor.py`: `donor.*`; with no donor, `bcr_skin`'s positional weights and its gates |
+| bake | weights, both fit skeletons | `fit/<id>.blend`: the mesh in the pack's rest pose | `bcr_rest_bake.py`: `fit.rest_notch`, `fit.rest_deltoid_drop`, `fit.vertex_order`, `bake.*`; rest sole \|z\| < 1 cm |
+| skin | bake, a few representative clips | `skin/<id>.blend` | no unweighted vertex; ≤ 4 influences; weight sum error < 1e-4; no deform bone without vertices; new self-intersections p95 ≤ 8% |
 | proof | skin, the representative clips | per-clip JSON, a contact sheet | the character against the pack's own body on the same clip, one formula for both (`blender-retarget` → `reference/route-bakeoff.md`) |
 | lod | skin, proof's contact frames | `lod/<id>.blend`, sheets per level | `reference/skinned-lod.md` |
 | export | lod | the character FBX, the prop FBX, `manifest.json` | the FBX read directly: every joint rotation equals the pack's < 0.5°, no animation, each level's face count read back |
@@ -35,17 +38,19 @@ stage's outputs, so any stage reruns alone.
 ## The gates JSON and the exit code
 
 ```json
-{"schema": "gate/1", "stage": "fit", "character": "player_a", "pass": true,
- "gates": [{"name": "rest_rotation_max_deg", "value": 2e-05, "limit": "< 0.5", "pass": true}],
+{"schema": "gate/1", "stage": "bake", "character": "runner", "pass": true,
+ "gates": [{"name": "fit.rest_notch", "value": 0.0041, "limit": 0.009, "pass": true}],
  "metrics": {}, "inputs": {"<path>": "<sha256>"}, "outputs": {"<path>": "<sha256>"},
- "params": {}, "tool": "fit.py", "blender": "x.y.z"}
+ "params": {}, "tool": "bcr_rest_bake", "blender": "x.y.z"}
 ```
 
 - The report is a gate/1 report (`schemas/gate-1.json` in the plugin repo): a gate without a
   boolean `pass` has failed, and so has a report without one.
 - **Exit 0** every gate passed; **1** a gate failed (the runner stops at that stage); **2** the
   input was refused (a missing file, a hash that does not match). The same contract as
-  `blender-retarget`'s `brt_audit`.
+  `blender-retarget`'s `brt_audit`. `bcr_weight_donor.py`, `bcr_rest_bake.py` and `rest_gate.py`
+  use the plugin's table instead (0 pass, 2 a gate failed, 3 an unreadable input, 1 refused): the
+  stage maps their 2 to its 1 and their 3 and 1 to its 2.
 - `inputs` and `outputs` carry file hashes, and meshes also a **content hash** (vertex positions
   to 5 decimals plus every vertex-group weight), so "same input, same output" is checkable.
 - Keep one full run's gates JSON per character under version control as the sample; it is the
