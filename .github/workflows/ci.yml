@@ -83,6 +83,7 @@ jobs:
               'humanoid-motion/scripts/twocam/film.py': [],
               'humanoid-motion/scripts/twocam/layout.py': ['numpy'],
               'humanoid-motion/scripts/twocam/make_prompt.py': [],
+              'humanoid-motion/scripts/twocam/prop_track.py': ['numpy'],
               'humanoid-motion/scripts/twocam/skeleton.py': ['numpy'],
               'humanoid-motion/scripts/twocam/solve.py': ['numpy'],
               'humanoid-motion/scripts/twocam/train.py': ['numpy'],

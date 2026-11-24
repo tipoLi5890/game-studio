@@ -10,9 +10,12 @@ usage:
                     arp-ue|l=THIGH,SHIN,FOOT[,TOE] --legs r=...] [--up y|z] [--unit-m 1.0]
                     [--floor 0.0|auto] [--rig-info RIG_INFO.json|SAMPLES.json] [--blend 3]
                     [--contacts-offset 0] [--readings SAMPLES.json] [--readings-offset 0]
-                    [--samples-out S.npz] [--report R.json] [--allow-no-plants] [gate options]
+                    [--travel-mps VX,VY|auto] [--samples-out S.npz] [--report R.json]
+                    [--allow-no-plants] [gate options]
     blender -b RIG.blend -P contact_bake.py -- --armature RunnerRig [--action RunnerWalk]
                     [--frame-range A B] --out BAKED.blend [the options above]
+    blender -b BAKED.blend -P contact_bake.py -- --armature RunnerRig --sample-only
+                    --loop-report LOOP.json --samples-out CUT.npz [--out CUT.blend] [the options above]
     contact_bake.py --selftest
     blender -b --factory-startup -P contact_bake.py -- --selftest-blender
 
@@ -55,8 +58,26 @@ source has (pops_in_source) from one the bake made. A joint with no reading of i
 the segment between two read joints in every frame (a twist bone) is read at its place along it.
 Reading index 0 is the first baked frame (--readings-offset N shifts it).
 
+Travel. A clip filmed in place walks on a belt: its stance foot moves backward at the walking speed
+and never meets the plant speed. --travel-mps VX,VY names the speed added back so that foot stands
+still, and auto reads it with motion_metrics' estimate_travel. Plants are detected and each foot is
+locked in the belt frame, foot xy + t x travel, so a locked foot keeps moving at -travel in the
+clip's own coordinates; the lock offsets, the blends, the slide report and a --contacts route all use
+that frame. The report carries `travel_mps` and `travel_source` (given, estimated, or declared when
+it came from a --loop-report), and --samples-out writes `travel_mps` into the meta, where
+motion_metrics reads it as declared. Without the flag none of this appears. An estimate of [0, 0]
+(no belt) bakes exactly as without the flag.
+
 --sample-only bakes nothing: it measures the clip as it is, gates it the same way, and writes
 --samples-out (the loop-cut step samples the cut range with it). Its exit code is the gates'.
+
+--loop-report LOOP.json (Blender, with --sample-only, not with --frame-range) reads `loop.start` and
+`loop.length` from a motion_metrics --loop report and samples frames F0 + start .. F0 + start +
+length - 1, F0 being the action's first frame. `start` is added to --readings-offset, a --contacts
+file must name the same offset with --contacts-offset, and the report's travel is carried unless
+--travel-mps VX,VY replaces it. With --out OUT.blend it also saves a copy whose action range is F0 +
+start .. F0 + start + length (the closing frame) with use_frame_range and use_cyclic on. A report
+with no loop block or a range outside the action is refused.
 
 Gates (exit 2 when one fails):
   plants_found        the plants on both feet together (the report's `plants_found`, beside
@@ -353,6 +374,64 @@ def _frame(t, n):
     return np.stack([t, n, np.cross(t, n)], axis=-1)
 
 
+def parse_travel(spec):
+    """--travel-mps as [vx, vy], "auto", or None when it is off."""
+    if not spec or spec == "auto":
+        return spec or None
+    try:
+        v = [float(x) for x in spec.split(",")]
+    except ValueError:
+        raise Refused(f"--travel-mps {spec!r}: use VX,VY or auto") from None
+    if len(v) != 2 or not all(math.isfinite(x) for x in v):
+        raise Refused(f"--travel-mps {spec!r}: use VX,VY or auto")
+    return v
+
+
+def resolve_travel(a, P, legs, fps, offsets=None, carried=None) -> tuple:
+    """(travel [vx, vy] or None, source): an explicit VX,VY, then a loop report's, then the estimate under auto."""
+    spec = parse_travel(getattr(a, "travel_mps", None))
+    if isinstance(spec, list):
+        return spec, "given"
+    if carried is not None:
+        return carried, "declared"
+    if spec != "auto":
+        return None, None
+    feet = {s: foot_point(P, legs, s, offsets) for s in SIDES}
+    return metrics().estimate_travel({s: feet[s][1] for s in SIDES}, {s: feet[s][0][:, :2] for s in SIDES}, fps,
+                                     a.v_max), "estimated"
+
+
+def belt_frame(xy, travel, fps):
+    """A foot's xy with the travel added back; the array itself when there is none."""
+    if travel is None or not any(travel):
+        return xy
+    return xy + np.outer(np.arange(len(xy)) / fps, travel)
+
+
+def travel_report(travel, source) -> dict:
+    return {} if source is None else {"travel_mps": [float(x) for x in travel], "travel_source": source}
+
+
+def read_loop_report(path: str) -> tuple:
+    """(start, length, the travel it carries or None) from a motion_metrics --loop report."""
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Refused(f"cannot read loop report {path}: {e}") from None
+    loop = doc.get("loop") if isinstance(doc, dict) else None
+    if not isinstance(loop, dict) or not all(type(loop.get(k)) is int for k in ("start", "length")):
+        raise Refused(f"loop report {path}: no loop block with start and length"
+                      + (f" ({loop['refused']})" if isinstance(loop, dict) and loop.get("refused") else ""))
+    carried = None
+    if doc.get("travel_source") in ("given", "declared", "estimated"):
+        carried = doc.get("travel_mps")
+        if not isinstance(carried, list) or len(carried) != 2 or not all(
+                isinstance(x, (int, float)) and math.isfinite(x) for x in carried):
+            raise Refused(f"loop report {path}: travel_mps must be [vx, vy]")
+        carried = [float(x) for x in carried]
+    return loop["start"], loop["length"], carried
+
+
 def foot_point(P, legs, s, offsets=None):
     """The foot point (mean of the foot and toe joints) and the sole: the lowest of their heights, each
     minus its rest height over the sole when `offsets` {joint index: m} names it."""
@@ -362,8 +441,9 @@ def foot_point(P, legs, s, offsets=None):
     return np.mean(P[:, js], axis=1), np.min(P[:, js, 2] - off, axis=1)
 
 
-def bake(Wr, Wp, legs, fps, contacts=None, floor="0.0", blend=BLEND, a=None, offsets=None):
-    """Wr (F,J,3,3), Wp (F,J,3): world rotations and positions, metres, Z up; offsets {joint: m}.
+def bake(Wr, Wp, legs, fps, contacts=None, floor="0.0", blend=BLEND, a=None, offsets=None, travel=None):
+    """Wr (F,J,3,3), Wp (F,J,3): world rotations and positions, metres, Z up; offsets {joint: m}; travel
+    [vx, vy] puts the plants and the locks in the belt frame.
     Returns new world rotations for the leg bones {joint: (F,3,3)} and the report pieces."""
     mm = metrics()
     import bvh_io
@@ -382,18 +462,19 @@ def bake(Wr, Wp, legs, fps, contacts=None, floor="0.0", blend=BLEND, a=None, off
     for s in SIDES:
         th, sh, ft, toe = legs[s]
         fp, sole = foot_pts(Wp, s)
+        belt = belt_frame(fp[:, :2], travel, fps)
         if contacts is not None:
             ranges = mm.runs(contacts[s] >= mm.CONTACT_MIN, min_frames)
             src = "contacts"
         else:
-            ranges = mm.plants(sole - fl, fp[:, :2], fps, h_max, v_max, min_frames)
+            ranges = mm.plants(sole - fl, belt, fps, h_max, v_max, min_frames)
             src = "detector"
         # the per-frame offset of the foot point, faded in and out
         off = np.zeros((F, 2))
         w = np.zeros(F)
         heights = []
         for (b, e) in ranges:
-            lock = np.median(fp[b:e + 1, :2], axis=0)
+            lock = np.median(belt[b:e + 1], axis=0)
             heights.append(float(np.median(sole[b:e + 1] - fl)))
             for f in range(max(0, b - blend), min(F, e + blend + 1)):
                 if f < b:
@@ -404,7 +485,7 @@ def bake(Wr, Wp, legs, fps, contacts=None, floor="0.0", blend=BLEND, a=None, off
                     wf, ref = 1.0, f
                 if wf > w[f]:
                     w[f] = wf
-                    off[f] = (lock - fp[ref, :2]) if f != ref else (lock - fp[f, :2])
+                    off[f] = lock - belt[ref]
         H, K, A = Wp[:, th], Wp[:, sh], Wp[:, ft]
         target = A.copy()
         target[:, :2] += off * w[:, None]
@@ -457,13 +538,13 @@ def bake(Wr, Wp, legs, fps, contacts=None, floor="0.0", blend=BLEND, a=None, off
     return new_rot, info, fl, weights
 
 
-def slide_report(Wp, legs, info, fl, mm, offsets=None):
+def slide_report(Wp, legs, info, fl, mm, offsets=None, travel=None, fps=None):
     out = {}
     allv, pen = [], []
     for s in SIDES:
         fp, sole = foot_point(Wp, legs, s, offsets)
         rng = [tuple(r) for r in info[s]["ranges"]]
-        v = mm.slide(fp[:, :2], rng)
+        v = mm.slide(belt_frame(fp[:, :2], travel, fps), rng)
         allv.append(v)
         for b, e in rng:
             pen.append(np.maximum(0.0, fl - sole[b:e + 1]))
@@ -508,12 +589,15 @@ def pelvis_name(names, parents, legs) -> str:
     return names[[j for j, q in enumerate(parents) if q < 0][0]]
 
 
-def write_samples(path, names, parents, Pz, fps, legs, contacts, clip, root, offsets=None, readings=None):
+def write_samples(path, names, parents, Pz, fps, legs, contacts, clip, root, offsets=None, readings=None,
+                  travel=None):
     segs = [[names[p], names[j]] for j, p in enumerate(parents) if p >= 0]
     feet = {s: [names[legs[s][2]]] + ([names[legs[s][3]]] if legs[s][3] is not None else []) for s in SIDES}
     meta = {"clip": clip, "root": root, "feet": feet, "segments": segs}
     if offsets:
         meta["sole_offsets"] = {names[j]: h for j, h in offsets.items()}
+    if travel is not None:
+        meta["travel_mps"] = [float(x) for x in travel]
     extra = {"contacts": np.stack([contacts["l"], contacts["r"]], axis=1)} if contacts is not None else {}
     if readings:   # motion_metrics reads them as the source's own joints, for pops_in_source
         js = sorted(readings)
@@ -527,6 +611,9 @@ def write_samples(path, names, parents, Pz, fps, legs, contacts, clip, root, off
 def run_bvh(a) -> tuple:
     import bvh_io
     mm = metrics()
+    if a.loop_report:
+        raise Refused("--loop-report needs Blender and --sample-only: blender -b RIG.blend -P contact_bake.py -- "
+                      "--armature ... --sample-only --loop-report LOOP.json")
     try:
         b = bvh_io.load(a.clip)
     except bvh_io.BvhError as e:
@@ -544,8 +631,9 @@ def run_bvh(a) -> tuple:
     offsets = load_offsets(a.rig_info, b.names, legs, doc, alias)
     readings, rrep = (load_readings(a.readings, b.n_frames, a.readings_offset, b.names, Wp_z, alias, b.parents)
                       if a.readings else (None, None))
-    new_rot, info, fl, weights = bake(Wr_z, Wp_z, legs, b.fps, contacts, a.floor, a.blend, a, offsets)
-    before, _ = slide_report(Wp_z, legs, info, fl, mm, offsets)
+    travel, travel_src = resolve_travel(a, Wp_z, legs, b.fps, offsets)
+    new_rot, info, fl, weights = bake(Wr_z, Wp_z, legs, b.fps, contacts, a.floor, a.blend, a, offsets, travel)
+    before, _ = slide_report(Wp_z, legs, info, fl, mm, offsets, travel, b.fps)
 
     W_new = Wr.copy()
     for j, R in new_rot.items():
@@ -560,7 +648,7 @@ def run_bvh(a) -> tuple:
         out_b.set_rotations(L, joints=touched)
     Wr2, Wp2 = bvh_io.parse(out_b.dump()).fk()
     Wp2_z = (Wp2 * a.unit_m) @ C.T
-    after, pen_after = slide_report(Wp2_z, legs, info, fl, mm, offsets)
+    after, pen_after = slide_report(Wp2_z, legs, info, fl, mm, offsets, travel, b.fps)
 
     still = np.ones(b.n_frames, bool)
     for s in SIDES:
@@ -571,7 +659,7 @@ def run_bvh(a) -> tuple:
            "clip": str(a.clip), "frames": b.n_frames,
            "fps": round(b.fps, 4), "legs": preset, "leg_joints": {s: [b.names[j] if j is not None else None for j in legs[s]] for s in SIDES},
            "floor_m": _r(fl, 4), "sole_offsets": {b.names[j]: h for j, h in offsets.items()}, "plants": info,
-           **plant_counts(info),
+           **plant_counts(info), **travel_report(travel, travel_src),
            "slide_before_m": before, "slide_after_m": after, "outside_change_deg": _r(outside, 4), "gates": gates}
     if rrep is not None:
         rep["readings"] = rrep
@@ -583,7 +671,7 @@ def run_bvh(a) -> tuple:
         if a.samples_out:
             root = pelvis_name(b.names, b.parents, legs)
             write_samples(a.samples_out, b.names, b.parents, Wp2_z, b.fps, legs, contacts, Path(a.clip).stem, root,
-                          offsets, readings)
+                          offsets, readings, travel)
             rep["samples"] = a.samples_out
     return rep, (0 if ok else 2)
 
@@ -607,10 +695,25 @@ def run_blender(a) -> tuple:
         if hasattr(obj.animation_data, "action_slot") and len(getattr(act, "slots", [])):
             obj.animation_data.action_slot = act.slots[0]
     scene = bpy.context.scene
+    loop_cut, carried = None, None
+    if a.loop_report and not a.sample_only:
+        raise Refused("--loop-report samples a cut: it needs --sample-only")
+    if a.loop_report and a.frame_range:
+        raise Refused("--loop-report sets the range: drop --frame-range")
     if a.frame_range:
         f0, f1 = a.frame_range
     else:
         f0, f1 = (int(round(x)) for x in act.frame_range)
+    if a.loop_report:
+        start, length, carried = read_loop_report(a.loop_report)
+        if start < 0 or length < 2 or f0 + start + length > f1:
+            raise Refused(f"loop report {a.loop_report}: start {start}, length {length} and its closing frame are "
+                          f"outside the action's {f1 - f0 + 1} frames from {f0}")
+        if a.contacts and a.contacts_offset != start:
+            raise Refused(f"--loop-report starts at sample {start}: give --contacts-offset {start} with --contacts")
+        a.readings_offset += start
+        loop_cut = {"start": start, "length": length, "first_frame": f0 + start, "closing_frame": f0 + start + length}
+        f0, f1 = f0 + start, f0 + start + length - 1
     frames = list(range(f0, f1 + 1))
     pbs = list(obj.pose.bones)
     names = [pb.name for pb in pbs]
@@ -651,8 +754,9 @@ def run_blender(a) -> tuple:
     offsets = load_offsets(a.rig_info, names, legs, doc, alias)
     readings, rrep = (load_readings(a.readings, len(frames), a.readings_offset, names, Wp * a.unit_m, alias, parents)
                       if a.readings else (None, None))
-    new_rot, info, fl, weights = bake(Wr, Wp * a.unit_m, legs, fps, contacts, a.floor, a.blend, a, offsets)
-    before, _ = slide_report(Wp * a.unit_m, legs, info, fl, mm, offsets)
+    travel, travel_src = resolve_travel(a, Wp * a.unit_m, legs, fps, offsets, carried)
+    new_rot, info, fl, weights = bake(Wr, Wp * a.unit_m, legs, fps, contacts, a.floor, a.blend, a, offsets, travel)
+    before, _ = slide_report(Wp * a.unit_m, legs, info, fl, mm, offsets, travel, fps)
 
     # armature-space rotation of each bone, the new ones for the leg chain
     A_new = Ar.copy()
@@ -691,7 +795,7 @@ def run_blender(a) -> tuple:
                 prev_e = e.copy()
                 pb.keyframe_insert("rotation_euler", frame=f, group=pb.name)
     Wr2, Wp2, _ = (Wr, Wp, None) if a.sample_only else sample()
-    after, pen_after = slide_report(Wp2 * a.unit_m, legs, info, fl, mm, offsets)
+    after, pen_after = slide_report(Wp2 * a.unit_m, legs, info, fl, mm, offsets, travel, fps)
     still = np.ones(len(frames), bool)
     for s in SIDES:
         still &= weights[s] == 0
@@ -702,12 +806,14 @@ def run_blender(a) -> tuple:
            "frame_range": [f0, f1], "frames": len(frames), "fps": round(fps, 4), "legs": preset,
            "leg_joints": {s: [names[j] if j is not None else None for j in legs[s]] for s in SIDES},
            "floor_m": _r(fl, 4), "sole_offsets": {names[j]: h for j, h in offsets.items()}, "plants": info,
-           **plant_counts(info),
+           **plant_counts(info), **travel_report(travel, travel_src),
            "slide_before_m": before, "slide_after_m": after,
            "outside_change_deg": _r(outside, 4), "gates": gates, "warnings": warnings,
            "blender": list(bpy.app.version)}
     if rrep is not None:
         rep["readings"] = rrep
+    if loop_cut is not None:
+        rep["loop_cut"] = loop_cut
     if ok or a.write_on_fail or a.sample_only:
         if a.out and not a.sample_only:
             bpy.ops.wm.save_as_mainfile(filepath=str(Path(a.out).resolve()))
@@ -715,8 +821,14 @@ def run_blender(a) -> tuple:
         if a.samples_out:
             root = pelvis_name(names, parents, legs)
             write_samples(a.samples_out, names, parents, Wp2 * a.unit_m, fps, legs, contacts, act.name, root, offsets,
-                          readings)
+                          readings, travel)
             rep["samples"] = a.samples_out
+        if loop_cut is not None and a.out:
+            act.use_frame_range = True
+            act.frame_start, act.frame_end = loop_cut["first_frame"], loop_cut["closing_frame"]
+            act.use_cyclic = True
+            bpy.ops.wm.save_as_mainfile(filepath=str(Path(a.out).resolve()), copy=True)
+            rep["output"] = str(a.out)
     rep["record"] = {"kind": "clip"}
     return rep, (0 if ok else 2)
 
@@ -755,6 +867,10 @@ def parser() -> argparse.ArgumentParser:
                    "into --samples-out for motion_metrics' pops_in_source")
     p.add_argument("--readings-offset", type=int, default=0)
     p.add_argument("--blend", type=int, default=BLEND)
+    p.add_argument("--travel-mps", help="VX,VY or auto: plant and lock in the belt frame of a clip filmed in place")
+    p.add_argument("--loop-report", help="a motion_metrics --loop report: with --sample-only, sample its cut (Blender)")
+    p.add_argument("--state", help="the state this bake ran with, copied into the report as `state` (twocam's loop "
+                   "reads it); changes nothing else")
     p.add_argument("--samples-out")
     p.add_argument("--report")
     p.add_argument("--allow-no-plants", action="store_true")
@@ -790,6 +906,7 @@ def main(argv=None) -> int:
         a = parser().parse_args(argv)
         if a.floor != "auto":
             float(a.floor)
+        parse_travel(a.travel_mps)
         if a.armature:
             if not in_blender():
                 raise Refused("--armature needs Blender: blender -b RIG.blend -P contact_bake.py -- --armature ...")
@@ -801,6 +918,8 @@ def main(argv=None) -> int:
     except (_ArgError, Refused, ValueError) as e:
         print(json.dumps({"schema": "gate/1", "tool": "contact_bake", "pass": False, "gates": [], "refused": str(e)}))
         return 1
+    if a.state:
+        rep["state"] = a.state
     text = json.dumps(rep, indent=1)
     if a.report:
         Path(a.report).write_text(text)
@@ -883,6 +1002,12 @@ def synthetic_gait(F=90, fps=30.0, creep=0.02, period=30, speed=0.8, lift=0.08, 
         frames = np.hstack([np.zeros((F, 6)), frames])
         return bvh_io.Bvh(names, parents, offsets, ch, {5: [0, 0, 0.05], 9: [0, 0, 0.05]}, frames, 1 / fps), cont
     return bvh_io.Bvh(names, parents, offsets, ch, {4: [0, 0, 0.05], 8: [0, 0, 0.05]}, frames, 1 / fps), cont
+
+
+def on_belt(b, speed=0.8):
+    """The walk with its travel taken out of the hips, as a clip filmed in place: the stance foot moves backward."""
+    b.frames[:, 2] -= speed * np.arange(b.n_frames) * b.frame_time
+    return b
 
 
 def contract_sample(script: str, case: str, doc: dict) -> None:
@@ -1164,6 +1289,58 @@ def selftest() -> int:
         check("readings shorter than the clip from the offset: exit 1", code == 1 and "readings" in rep.get("refused", ""),
               rep)
 
+        # a walk on a belt: no plant without the travel, planted and locked in the belt frame with it
+        on_belt(synthetic_gait(creep=0.04)[0]).save(td / "belt.bvh")
+        code, rep = cli(td / "belt.bvh", "--out", td / "b0.bvh")
+        check("a belt walk without travel finds no plant (exit 2), no travel keys in the report",
+              code == 2 and gate_of(rep, "plants_found").get("pass") is False and "travel_mps" not in rep,
+              (code, rep.get("plants_found")))
+        code, rep = cli(td / "belt.bvh", "--out", td / "b1.bvh", "--travel-mps", "auto", "--samples-out", td / "b1.npz")
+        check("--travel-mps auto: planted on both feet, the slide inside the gates (exit 0)",
+              code == 0 and all(len(rep["plants"][s_]["ranges"]) >= 2 for s_ in SIDES)
+              and rep["slide_after_m"]["p95"] <= 0.015 and rep["slide_after_m"]["max"] <= 0.03,
+              (code, rep.get("slide_after_m"), rep.get("gates")))
+        tv = rep.get("travel_mps") or [9, 9]
+        check("the belt reads as travel [0, -0.8] (Z up), source estimated",
+              rep.get("travel_source") == "estimated" and abs(tv[0]) < 0.02 and abs(tv[1] + 0.8) < 0.1, tv)
+        with np.load(td / "b1.npz") as z:
+            bmeta = json.loads(str(z["meta"]))
+        check("the samples' meta carries travel_mps", bmeta.get("travel_mps") == tv, bmeta.get("travel_mps"))
+        _, mb, gb = metrics_of(td / "b1.npz")
+        check("motion_metrics reads it as declared and passes the slide, the plants and the coverage",
+              mb.get("travel_source") == "declared" and mb.get("travel_mps") == tv and gb.get("foot_slide_p95_m") is True
+              and gb.get("foot_slide_max_m") is True and gb.get("plants_min_per_foot") is True
+              and gb.get("plant_coverage_min") is True, (mb.get("travel_source"), gb))
+        _, Wb1 = bvh_io.load(td / "b1.bvh").fk()
+        fz = Wb1[:, [3, 4]].mean(axis=1)[:, 2]
+        fr = rep["plants"]["l"]["ranges"][1]
+        rate = (fz[fr[1]] - fz[fr[0]]) / ((fr[1] - fr[0]) * b.frame_time)
+        check("a locked foot keeps moving at -travel in the clip's own coordinates", abs(rate - tv[1]) < 0.02, (rate, tv))
+        code, rep = cli(td / "belt.bvh", "--out", td / "b5.bvh", "--travel-mps", "auto", "--state", "walk",
+                        "--report", td / "b5.json")
+        check("--state is copied into the report and its file",
+              rep.get("state") == "walk" and json.loads((td / "b5.json").read_text()).get("state") == "walk", rep.get("state"))
+        code, rep = cli(td / "belt.bvh", "--out", td / "b2.bvh", "--travel-mps", f"0,{tv[1]}")
+        check("--travel-mps VX,VY: source given, the same plants", code == 0 and rep.get("travel_source") == "given"
+              and all(len(rep["plants"][s_]["ranges"]) >= 2 for s_ in SIDES), (code, rep.get("travel_source")))
+        code, rep = cli(td / "belt.bvh", "--out", td / "b3.bvh", "--contacts", td / "c.json", "--travel-mps", "auto")
+        check("the contact route locks in the belt frame too (exit 0)", code == 0 and rep["plants"]["l"]["source"] == "contacts"
+              and rep["slide_after_m"]["p95"] <= 0.015, (code, rep.get("slide_after_m")))
+        code, rep = cli(td / "belt.bvh", "--out", td / "b4.bvh", "--travel-mps", "fast")
+        check("a malformed --travel-mps: exit 1", code == 1 and "travel" in rep.get("refused", ""), rep)
+        code, rep = cli(td / "walk.bvh", "--sample-only", "--loop-report", td / "c.json")
+        check("--loop-report outside Blender: exit 1", code == 1 and "loop-report" in rep.get("refused", ""), rep)
+        c_off, r_off = cli(td / "walk.bvh", "--out", td / "p0.bvh", "--samples-out", td / "p0.npz")
+        c_on, r_on = cli(td / "walk.bvh", "--out", td / "p1.bvh", "--samples-out", td / "p1.npz", "--travel-mps", "auto")
+        with np.load(td / "p0.npz") as z0, np.load(td / "p1.npz") as z1:
+            same_pos = np.array_equal(z0["positions"], z1["positions"])
+            m1_meta = json.loads(str(z1["meta"]))
+        check("a plain walk: auto reads [0, 0] and bakes exactly as without it",
+              c_off == c_on == 0 and r_on.get("travel_mps") == [0.0, 0.0] and r_on["plants"] == r_off["plants"]
+              and r_on["slide_after_m"] == r_off["slide_after_m"] and same_pos
+              and (td / "p0.bvh").read_bytes() == (td / "p1.bvh").read_bytes()
+              and m1_meta.get("travel_mps") == [0.0, 0.0], (r_on.get("travel_mps"), same_pos))
+
         # centimetres: the same walk scaled x100 bakes the same
         bc, _ = synthetic_gait(creep=0.04)
         bc.offsets *= 100
@@ -1287,6 +1464,109 @@ def selftest_blender() -> int:
               code3 == 0 and rep3["leg_joints"]["l"][0] == "thigh_stretch.l" and len(rep3["sole_offsets"]) == 4
               and "foot.l" in rnames and rep3["readings"]["matched"] == 9,
               (code3, rep3.get("gates"), rep3.get("readings"), rep3.get("refused")))
+
+        # a belt walk through the whole chain: bake under auto, a real --loop report, the cut sampled from it
+        bw, _ = synthetic_gait(creep=0.04, with_root=True)
+        bw.frames[:, 8] -= 0.8 * np.arange(bw.n_frames) * bw.frame_time
+        bw.save(td / "beltb.bvh")
+        arm, act = import_bvh(td / "beltb.bvh")
+        rep5, code5 = run_blender(parser().parse_args(["--armature", arm.name, "--action", act.name, "--legs", "contract",
+                                                       "--travel-mps", "auto", "--out", str(td / "beltb.blend"),
+                                                       "--samples-out", str(td / "beltb.npz")]))
+        tv5 = rep5.get("travel_mps") or [9, 9]
+        check("Blender: a belt walk bakes under --travel-mps auto, the slide inside the gates (exit 0)",
+              code5 == 0 and rep5.get("travel_source") == "estimated" and abs(np.linalg.norm(tv5) - 0.8) < 0.1
+              and all(len(rep5["plants"][s]["ranges"]) >= 2 for s in SIDES)
+              and rep5["slide_after_m"]["p95"] <= 0.015 and rep5["slide_after_m"]["max"] <= 0.03,
+              (code5, tv5, rep5.get("slide_after_m"), rep5.get("gates")))
+        r = subprocess.run(["python3", str(METRICS_DIR / "motion_metrics.py"), str(td / "beltb.npz"), "--state", "walk",
+                            "--loop", "--out", str(td / "beltb_loop.json")], capture_output=True, text=True)
+        try:
+            ml = json.loads(r.stdout)
+        except ValueError:
+            ml = {}
+        gl = {x["name"]: x["pass"] for x in ml.get("gates", [])}
+        check("Blender: motion_metrics reads the baked travel as declared, the coverage and the slide pass",
+              ml.get("travel_source") == "declared" and ml.get("travel_mps") == tv5 and gl.get("plant_coverage_min") is True
+              and gl.get("foot_slide_p95_m") is True and gl.get("foot_slide_max_m") is True, r.stdout[-300:])
+        ls, ll = (ml.get("loop") or {}).get("start"), (ml.get("loop") or {}).get("length")
+        f05 = int(round(act.frame_range[0]))
+        rep6, code6 = run_blender(parser().parse_args(["--armature", arm.name, "--action", act.name, "--legs", "contract",
+                                                       "--sample-only", "--loop-report", str(td / "beltb_loop.json"),
+                                                       "--samples-out", str(td / "beltb_cut.npz")]))
+        check("Blender: a report motion_metrics wrote drives --loop-report, its travel carried (exit 0)",
+              code6 == 0 and isinstance(ll, int) and rep6["frame_range"] == [f05 + ls, f05 + ls + ll - 1]
+              and rep6.get("travel_mps") == tv5 and rep6.get("travel_source") == "declared"
+              and rep6["slide_after_m"]["p95"] <= 0.015,
+              (code6, ls, ll, rep6.get("frame_range"), rep6.get("travel_mps"), rep6.get("slide_after_m")))
+
+        # --loop-report: sample the cut of a walk on a belt, carry its travel, save the closing range
+        bl, _ = synthetic_gait(creep=0.0, with_root=True)
+        bl.frames[:, 8] -= 0.8 * np.arange(bl.n_frames) * bl.frame_time   # the Hips' forward channel
+        bl.save(td / "loop.bvh")
+        loop_doc = {"loop": {"start": 12, "length": 30}, "travel_mps": [0.0, -0.8], "travel_source": "estimated"}
+        (td / "loop.json").write_text(json.dumps(loop_doc))
+        (td / "noloop.json").write_text(json.dumps({"loop": {"refused": "no periodic cycle", "window": [12, 38]}}))
+        (td / "far.json").write_text(json.dumps({"loop": {"start": 70, "length": 30}}))
+        _, Wl = bl.fk()
+        (td / "lr.json").write_text(json.dumps({"reading_names": ["Hips"], "reading_joints": (Wl[:, [1]] @ Y_TO_Z.T).tolist()}))
+
+        def loop_args(arm, act, *extra):
+            return parser().parse_args(["--armature", arm.name, "--action", act.name, "--legs", "contract", *extra])
+
+        arm, act = import_bvh(td / "loop.bvh")
+        f0 = int(round(act.frame_range[0]))
+        for name, extra, needle in (("no loop block", ["--sample-only", "--loop-report", str(td / "noloop.json")], "no loop block"),
+                                    ("a range outside the action", ["--sample-only", "--loop-report", str(td / "far.json")], "outside"),
+                                    ("with --frame-range", ["--sample-only", "--loop-report", str(td / "loop.json"),
+                                                            "--frame-range", "1", "40"], "--frame-range"),
+                                    ("without --sample-only", ["--loop-report", str(td / "loop.json")], "--sample-only"),
+                                    ("contacts without its offset", ["--sample-only", "--loop-report", str(td / "loop.json"),
+                                                                     "--contacts", str(td / "c.json")], "--contacts-offset")):
+            try:
+                run_blender(loop_args(arm, act, *extra))
+                msg = ""
+            except Refused as e:
+                msg = str(e)
+            check(f"Blender: --loop-report refused: {name}", needle in msg, msg)
+        rep4b, _ = run_blender(loop_args(arm, act, "--sample-only", "--loop-report", str(td / "loop.json"), "--readings",
+                                         str(td / "lr.json"), "--readings-offset", "3", "--samples-out",
+                                         str(td / "cut_off.npz")))
+        with np.load(td / "cut_off.npz") as z:
+            cut_read_off = np.asarray(z["reading_joints"])[:, 0]
+        check("Blender: --loop-report adds start to a given --readings-offset",
+              rep4b["readings"]["offset"] == 15 and np.abs(cut_read_off - Wl[15:45, 1] @ Y_TO_Z.T).max() < 1e-9,
+              rep4b.get("readings"))
+        rep4, code4 = run_blender(loop_args(arm, act, "--sample-only", "--loop-report", str(td / "loop.json"), "--readings",
+                                            str(td / "lr.json"), "--samples-out", str(td / "cut.npz"),
+                                            "--out", str(td / "cut.blend")))
+        with np.load(td / "cut.npz") as z:
+            cut_meta, cut_n = json.loads(str(z["meta"])), len(z["positions"])
+            cut_read = np.asarray(z["reading_joints"])[:, 0]
+        check("Blender: --loop-report samples start .. start + length - 1 from F0, carries the travel",
+              rep4["frame_range"] == [f0 + 12, f0 + 41] and cut_n == 30 and cut_meta.get("travel_mps") == [0.0, -0.8]
+              and rep4.get("travel_source") == "declared" and rep4["loop_cut"]["closing_frame"] == f0 + 42,
+              (rep4.get("frame_range"), cut_n, cut_meta.get("travel_mps"), rep4.get("travel_source")))
+        check("Blender: --loop-report sets the readings offset to start",
+              rep4["readings"]["offset"] == 12 and np.abs(cut_read - Wl[12:42, 1] @ Y_TO_Z.T).max() < 1e-9,
+              rep4.get("readings"))
+        check("Blender: the slide of the cut is read in the belt frame", rep4["plants_found"] >= 2
+              and rep4["slide_after_m"]["p95"] <= 0.015, (rep4.get("plants_found"), rep4.get("slide_after_m")))
+        r = subprocess.run(["python3", str(METRICS_DIR / "motion_metrics.py"), str(td / "cut.npz"), "--state", "walk"],
+                           capture_output=True, text=True)
+        try:
+            mc = json.loads(r.stdout)
+        except ValueError:
+            mc = {}
+        check("Blender: motion_metrics reads the cut's travel as declared",
+              mc.get("travel_source") == "declared" and mc.get("travel_mps") == [0.0, -0.8], r.stdout[-300:])
+        act_name = act.name
+        bpy.ops.wm.open_mainfile(filepath=str(td / "cut.blend"))
+        saved = bpy.data.actions.get(act_name)
+        check("Blender: the saved copy's action runs start .. closing frame, cyclic",
+              saved is not None and saved.use_frame_range and saved.use_cyclic
+              and int(saved.frame_start) == f0 + 12 and int(saved.frame_end) == f0 + 42,
+              None if saved is None else (saved.use_frame_range, saved.use_cyclic, saved.frame_start, saved.frame_end))
     ok = all(c["ok"] for c in checks)
     print(json.dumps({"selftest_blender": "pass" if ok else "fail", "checks": len(checks),
                       "failed": [c for c in checks if not c["ok"]]}, indent=1))

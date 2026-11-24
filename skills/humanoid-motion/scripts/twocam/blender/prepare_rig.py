@@ -10,11 +10,18 @@ left and right arms and legs. Fingers are not solved and Root stays at rest.
 
 usage:
     Blender -b --factory-startup -P prepare_rig.py -- RIGGED.blend OUT_DIR [--rig NAME] [--body NAME]
-            [--map ROLE_MAP.json] [--character CHARACTER.json] [--height 1.7]
+            [--map ROLE_MAP.json] [--character CHARACTER.json] [--height 1.7] [--prop OBJECT]
     Blender -b --factory-startup -P prepare_rig.py -- --selftest
 Writes OUT_DIR/rig_info.json and OUT_DIR/twocam.blend (the painted copy the dataset, reference and capture renders
 use; RIGGED.blend is not changed). The layout is the character.json "layout", else the 1376 x 768 humanoid frame
 scaled to the mesh's height.
+--prop OBJECT names a rigid mesh parented to a solved bone of the rig (the Mallet on Hand.R; anything else is refused,
+exit 1) and adds rig_info twocam.prop = {object, bone, grip_local, axis_local, length}, read at rest in the bone's
+armature-space frame (the frame solve.py's pose matrices use): grip_local is the object's origin, axis_local the unit
+direction of the mesh's long axis, toward the end farther from the origin, length the reach along it from the origin.
+The long axis follows the shaft: the principal axis of the faces by area (the vertices, on a mesh with none), then a line
+through the medians of slices along it, so a dense or one-sided head does not tilt it. An origin far from that axis or
+from the bone is refused, exit 1. Nothing else in rig_info changes.
 Prints one line `TWOCAM_JSON {...}`. Gates: rig.at_origin (the armature object has an identity transform, so armature
 space is world space), body.skinned (the mesh has an Armature modifier on the rig), rig.required_bones, rig.sides,
 rig.upright (from skeleton.py), rig.paint (every limb has painted vertices).
@@ -119,6 +126,97 @@ def dump(rig) -> dict:
             for b in rig.data.bones}
 
 
+PROP_SLICES = 16                  # slices along the prop for the medial line
+PROP_OFF_AXIS, PROP_OFF_AXIS_M = 0.25, 0.10   # the origin's distance from the axis: of the prop's span, and at least (m)
+PROP_OFF_BONE_M, PROP_OFF_BONE_LENGTHS = 0.25, 3.0   # the origin's distance from the bone: m, or bone lengths if more
+
+
+def principal(points: np.ndarray, weights=None) -> np.ndarray:
+    """The unit direction of largest spread of N x 3 points (weighted)."""
+    w = np.ones(len(points)) if weights is None else np.asarray(weights, float)
+    c = (points * w[:, None]).sum(0) / w.sum()
+    d = points - c
+    return np.linalg.eigh((d * w[:, None]).T @ d)[1][:, -1]
+
+
+def prop_axis(pts: np.ndarray, tris: np.ndarray) -> tuple:
+    """(unit long axis, a point on it) of a mesh: N x 3 vertices, M x 3 triangle indices (may be empty)."""
+    mid, w = pts, np.ones(len(pts))
+    if len(tris):
+        a, b, c = pts[tris[:, 0]], pts[tris[:, 1]], pts[tris[:, 2]]
+        area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
+        if area.sum() > 1e-12:
+            mid, w = ((a + b + c) / 3)[area > 0], area[area > 0]
+    axis = principal(mid, w)
+    centre = (mid * w[:, None]).sum(0) / w.sum()
+    for _ in range(2):      # a head is a few slices of many: the medians of the slices lie on the shaft
+        s = (mid - centre) @ axis
+        cut = np.minimum(((s - s.min()) / max(float(np.ptp(s)), 1e-9) * PROP_SLICES).astype(int), PROP_SLICES - 1)
+        slices = [mid[cut == k] for k in np.unique(cut)]
+        med = np.array([np.median(x, axis=0) for x in slices])
+        size = []
+        for x, m in zip(slices, med):      # how wide each slice is about its median, off the axis
+            off = x - m
+            size.append(float(np.median(np.linalg.norm(off - (off @ axis)[:, None] * axis, axis=1))))
+        size = np.array(size)
+        med = med[size <= 2 * np.median(size) + 1e-6]   # the shaft's slices: a head's are wider
+        if len(med) < 3:
+            break
+        new = principal(med)
+        axis = new if new @ axis >= 0 else -new
+        centre = med.mean(0)
+    return axis, centre
+
+
+def prop_block(rig, name: str, info: dict) -> dict:
+    """twocam.prop for the mesh `name`, a child of a solved bone of `rig`. The child's matrix in the bone's frame is
+    read from its parenting, so it holds whatever pose the rig was saved in. Raises ValueError (exit 1) otherwise."""
+    obj = bpy.data.objects.get(name)
+    if obj is None or obj.type != "MESH":
+        raise ValueError(f"--prop {name}: no mesh object of that name")
+    if obj.parent != rig or obj.parent_type != "BONE" or obj.parent_bone not in rig.data.bones:
+        raise ValueError(f"--prop {name}: not parented to a bone of {rig.name}")
+    if obj.parent_bone not in [b["name"] for b in info["bones"]]:
+        raise ValueError(f"--prop {name}: its bone {obj.parent_bone} is not one of the solved bones")
+    if not len(obj.data.vertices):
+        raise ValueError(f"--prop {name}: the mesh has no vertices")
+    bone = rig.data.bones[obj.parent_bone]
+    child = np.array(obj.matrix_parent_inverse) @ np.array(obj.matrix_basis)
+    if bone.use_relative_parent:             # follows the bone's deformation: rest bone x child = the child at rest
+        M = np.linalg.inv(np.array(bone.matrix_local)) @ child
+    else:                                    # Blender hangs a bone's child from the bone's tail
+        tail = np.eye(4)
+        tail[1, 3] = bone.length
+        M = tail @ child
+    co = np.empty(len(obj.data.vertices) * 3)
+    obj.data.vertices.foreach_get("co", co)
+    pts = (M[:3, :3] @ co.reshape(-1, 3).T + M[:3, 3:4]).T
+    grip = M[:3, 3]
+    if np.linalg.norm(pts - grip, axis=1).max() < 1e-4:
+        raise ValueError(f"--prop {name}: every vertex sits on the object's origin")
+    obj.data.calc_loop_triangles()
+    tris = np.empty(len(obj.data.loop_triangles) * 3, dtype=np.int32)
+    obj.data.loop_triangles.foreach_get("vertices", tris)
+    axis, centre = prop_axis(pts, tris.reshape(-1, 3))
+    along = (pts - grip) @ axis
+    if -along.min() > along.max():      # toward the end farther from the origin
+        axis, along = -axis, -along
+    span = float(np.ptp(along))
+    if span < 1e-4:
+        raise ValueError(f"--prop {name}: the mesh has no extent along its axis")
+    at = (grip - centre) @ axis
+    ends = (pts - centre) @ axis
+    off_axis = float(np.linalg.norm(grip - (centre + np.clip(at, ends.min(), ends.max()) * axis)))
+    if off_axis > max(PROP_OFF_AXIS * span, PROP_OFF_AXIS_M):
+        raise ValueError(f"--prop {name}: its origin is {off_axis:.3f} m from the prop's long axis (span {span:.3f} m): "
+                         "put the origin on the grip")
+    off_bone = float(np.linalg.norm(grip - np.array([0.0, np.clip(grip[1], 0.0, bone.length), 0.0])))
+    if off_bone > max(PROP_OFF_BONE_M, PROP_OFF_BONE_LENGTHS * bone.length):
+        raise ValueError(f"--prop {name}: its origin is {off_bone:.3f} m from bone {bone.name}: put the origin on the grip")
+    return {"object": obj.name, "bone": bone.name, "grip_local": grip.round(7).tolist(),
+            "axis_local": axis.round(7).tolist(), "length": round(float(along.max()), 6)}
+
+
 def prepare(p: dict) -> tuple:
     if p.get("blend"):
         bpy.ops.wm.open_mainfile(filepath=p["blend"])
@@ -147,6 +245,9 @@ def prepare(p: dict) -> tuple:
     if info is None or not all(g["pass"] for g in gates):
         return B.report("prepare_rig.py", p, gates, **out), 2
     info["twocam"]["objects"] = {"rig": rig.name, "body": body.name}
+    if p.get("prop"):
+        info["twocam"]["prop"] = prop_block(rig, p["prop"], info)
+        out["prop"] = info["twocam"]["prop"]
     painted = B.paint_limbs(body, info["twocam"]["paint"])
     gates.append(B.gate("rig.paint", painted, "> 0 vertices per limb", all(v > 0 for v in painted.values())))
     out.update({"painted": painted, "bones": len(info["bones"]), "keypoints": len(info["keypoints"])})
@@ -204,6 +305,131 @@ def selftest() -> tuple:
         r, code = prepare({"out_dir": os.path.join(td, "d")})
         checks.append({"name": "an unweighted right leg fails rig.paint, exit 2",
                        "pass": code == 2 and not next(g for g in r["gates"] if g["name"] == "rig.paint")["pass"]})
+        # a prop: the courier's Mallet on the right hand
+        rig, body = B.demo_scene()
+        r, code = prepare({"out_dir": os.path.join(td, "plain")})
+        plain = B.load_info(os.path.join(td, "plain", "rig_info.json"))
+        me = bpy.data.meshes.new("Mallet")
+        me.from_pydata([(0, 0, -0.08), (0.02, 0, 0), (0.01, 0.03, 0.62)], [], [])
+        prop = bpy.data.objects.new("Mallet", me)
+        bpy.context.scene.collection.objects.link(prop)
+        prop.parent, prop.parent_type, prop.parent_bone = rig, "BONE", "Hand.R"
+        prop.location, prop.rotation_euler, prop.scale = (0.01, -0.02, 0.03), (0.4, -0.3, 1.1), (1.2, 1.2, 1.2)
+        bpy.context.view_layer.update()
+        r, code = prepare({"out_dir": os.path.join(td, "prop"), "prop": "Mallet"})
+        withp = B.load_info(os.path.join(td, "prop", "rig_info.json")) if code == 0 else {"twocam": {}}
+        block = withp["twocam"].pop("prop", None)
+        checks.append({"name": "--prop writes twocam.prop and leaves the rest of rig_info as it was",
+                       "pass": code == 0 and block is not None and withp == plain
+                       and set(block) == {"object", "bone", "grip_local", "axis_local", "length"}
+                       and block["bone"] == "Hand.R"})
+        ok_pose = False
+        if block:
+            pb = rig.pose.bones["Hand.R"]
+            pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = (0.8, 0.2, 0.4, 0.4)
+            rig.pose.bones["LowerArm.R"].rotation_mode = "XYZ"
+            rig.pose.bones["LowerArm.R"].rotation_euler = (-0.7, 0.5, 0.1)
+            bpy.context.view_layer.update()
+            pm = np.array(pb.matrix)
+            world = np.array(prop.matrix_world)
+            near, far = world @ np.r_[0, 0, -0.08, 1.0], world @ np.r_[0.01, 0.03, 0.62, 1.0]
+            grip = np.r_[block["grip_local"], 1.0]
+            shaft = (far - near)[:3] / np.linalg.norm((far - near)[:3])
+            posed_axis = pm[:3, :3] @ np.array(block["axis_local"])
+            reach = float((far - world[:, 3])[:3] @ posed_axis)
+            ok_pose = np.allclose(pm @ grip, world[:, 3], atol=2e-5) and float(posed_axis @ shaft) > np.cos(np.radians(3)) \
+                and abs(reach - block["length"]) < 2e-4
+            r2, code2 = prepare({"out_dir": os.path.join(td, "posed"), "prop": "Mallet"})
+            posed = B.load_info(os.path.join(td, "posed", "rig_info.json"))["twocam"]["prop"] if code2 == 0 else None
+            checks.append({"name": "the block does not depend on the pose the rig is saved in", "pass": posed == block})
+        checks.append({"name": "the pose matrix on grip_local and axis_local lands on the prop's origin, along its long axis, length its reach",
+                       "pass": bool(ok_pose)})
+        import bmesh
+        from mathutils import Matrix
+
+        def boxes_mesh(mesh_name, parts):
+            """A mesh of boxes (centre, half sizes, cuts); cuts subdivide a box, so its faces outnumber the rest."""
+            verts, faces = [], []
+            for centre, half, cuts in parts:
+                bm = bmesh.new()
+                bmesh.ops.create_cube(bm, size=2.0)
+                if cuts:
+                    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
+                bm.verts.index_update()
+                base = len(verts)
+                verts += [tuple(c + h * x for c, h, x in zip(centre, half, v.co)) for v in bm.verts]
+                faces += [[base + v.index for v in f.verts] for f in bm.faces]
+                bm.free()
+            mesh = bpy.data.meshes.new(mesh_name)
+            mesh.from_pydata(verts, [], faces)
+            mesh.update()
+            return mesh
+
+        def on_hand(parts, location=(0.0, 0.0, 0.0), move=None):
+            B.demo_scene()              # clears the file's data, so the mesh is built after it
+            rg = bpy.data.objects["rig"]
+            mesh = boxes_mesh("Mallet", parts)
+            if move is not None:
+                mesh.transform(Matrix(move.tolist()))
+            ob = bpy.data.objects.new("Mallet", mesh)
+            bpy.context.scene.collection.objects.link(ob)
+            ob.parent, ob.parent_type, ob.parent_bone = rg, "BONE", "Hand.R"
+            ob.location = location
+            bpy.context.view_layer.update()
+            return rg
+
+        def shaft_error(block_, rg):
+            """Degrees between the block's axis and the object's own +Z (the shaft), in the bone's frame."""
+            ob = bpy.data.objects["Mallet"]
+            bone_ = rg.data.bones[ob.parent_bone]
+            tail = np.eye(4)
+            tail[1, 3] = bone_.length
+            local = (tail @ np.array(ob.matrix_parent_inverse) @ np.array(ob.matrix_basis))[:3, :3] @ np.array([0.0, 0.0, 1.0])
+            local /= np.linalg.norm(local)
+            return float(np.degrees(np.arccos(np.clip(np.array(block_["axis_local"]) @ local, -1, 1))))
+
+        shaft = ((0, 0, 0.3), (0.012, 0.012, 0.375), 0)
+        for label, parts, limit in (
+                ("a T head", [shaft, ((0, 0, 0.675), (0.12, 0.03, 0.03), 0)], 0.5),
+                ("a wide T head", [shaft, ((0, 0, 0.675), (0.2, 0.03, 0.03), 0)], 0.5),
+                ("a densely subdivided head", [shaft, ((0, 0, 0.675), (0.12, 0.03, 0.03), 14)], 0.5),
+                ("a one-sided head", [shaft, ((0.08, 0, 0.675), (0.09, 0.03, 0.03), 6)], 3.0)):
+            rg = on_hand(parts)
+            r3, c3 = prepare({"out_dir": os.path.join(td, "head"), "prop": "Mallet"})
+            err = shaft_error(r3["prop"], rg) if c3 == 0 else 180.0
+            checks.append({"name": f"{label}: axis_local follows the shaft within {limit} deg, length reaches the far end",
+                           "pass": c3 == 0 and err <= limit and abs(r3["prop"]["length"] - 0.705) < 0.03, "err_deg": round(err, 3)})
+        side = np.eye(4)                        # the geometry 1 m to the side of its origin
+        side[0, 3] = -1.0
+        for label, loc, move in (("off the mesh", (0.0, 0.0, 0.0), side),
+                                 ("far from the bone", (0.0, 0.0, -0.6), None)):
+            on_hand([shaft, ((0, 0, 0.675), (0.12, 0.03, 0.03), 0)], loc, move)
+            try:
+                prepare({"out_dir": os.path.join(td, "far"), "prop": "Mallet"})
+                raised = False
+            except ValueError:
+                raised = True
+            checks.append({"name": f"--prop refuses an origin {label}", "pass": raised})
+        refused = []
+        for setup in ("missing", "no_parent", "object_parent", "unsolved_bone"):
+            B.demo_scene()
+            rg = bpy.data.objects["rig"]
+            m2 = bpy.data.meshes.new("Mallet")
+            m2.from_pydata([(0, 0, 0), (0, 0, 0.6)], [], [])
+            o2 = bpy.data.objects.new("Mallet", m2)
+            bpy.context.scene.collection.objects.link(o2)
+            if setup == "object_parent":
+                o2.parent = rg
+            elif setup == "unsolved_bone":
+                o2.parent, o2.parent_type, o2.parent_bone = rg, "BONE", "Root"
+            try:
+                prepare({"out_dir": os.path.join(td, setup), "prop": "Nothing" if setup == "missing" else "Mallet"})
+                refused.append(False)
+            except ValueError:
+                refused.append(not os.path.exists(os.path.join(td, setup, "rig_info.json")))
+        checks.append({"name": "--prop refuses a missing object, one with no parent, one on the armature object and one "
+                               "on an unsolved bone, writing nothing", "pass": all(refused) and len(refused) == 4})
     ok = all(c["pass"] for c in checks)
     return {"tool": "prepare_rig.py", "selftest": "pass" if ok else "fail", "checks": len(checks),
             "failed": [c["name"] for c in checks if not c["pass"]]}, 0 if ok else 1
@@ -224,7 +450,7 @@ def main():
     ap = UsageParser(prog="prepare_rig.py")
     ap.add_argument("blend"); ap.add_argument("out_dir")
     ap.add_argument("--rig"); ap.add_argument("--body"); ap.add_argument("--map"); ap.add_argument("--character")
-    ap.add_argument("--height", type=float)
+    ap.add_argument("--height", type=float); ap.add_argument("--prop", metavar="OBJECT")
     a = ap.parse_args(args)
     return prepare(vars(a))
 

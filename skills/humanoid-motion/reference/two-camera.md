@@ -48,10 +48,13 @@ the rigging tool gave it.
 - **Keypoints (27):** every solved bone's head, plus HeadTop, HandTip.L/R and ToesTip.L/R.
 - **Feet:** Foot, Toes and ToesTip per side. Their rest heights are the ground term's clearances (a
   heel or a ball does not sink below where it stands at rest). Foot and Toes give the two-view
-  agreement.
+  agreement while they move; with the feet planted it reads the other joints that move
+  ([Gates](#gates)).
 - **Limb paint:** left arm pink `#F53CD1`, right arm blue `#2F6BFF`, left leg yellow `#FFD21F`, right
-  leg cyan `#19D3E0`, from the contract's .L/.R limbs. The colours keep the reader's left and right
-  apart, and the prompt names them.
+  leg cyan `#19D3E0`, from the contract's .L/.R limbs. A limb's paint takes its chain's bones and the
+  bones lying between its joints at rest (Auto-Rig Pro's `arm_twist`, `forearm_twist`, `thigh_twist`,
+  `leg_twist`), so skin weighted to a twist bone is painted with its limb. The colours keep the
+  reader's left and right apart, and the prompt names them.
 - **Limits:** Euler XYZ in an anatomical frame per bone, so they mean the same whatever the bone's
   roll: Y along the bone, X the body's left-right axis off the bone (world +Z for the clavicle), Z =
   X x Y. X+ swings a limb backward (hip extension, knee flexion, arm back) and bends the spine
@@ -64,7 +67,7 @@ the rigging tool gave it.
 `scripts/twocam/twocam.py STAGE CHARACTER ...` runs each stage in upstream's folder layout under
 `runs/<character>/`, the same on Windows, macOS and Linux (pure Python; Blender from `--blender` or
 `BLENDER`). Run them in this order: `prepare` → `ref` → `film` → look at the H3 take → `dataset` →
-`train` → `capture` → `bake`. A take that is wrong (halves out of step, colours swapped, a limb
+`train` → `capture` → `prop` for a held prop → `bake`, then `loop` for a walk or run. A take that is wrong (halves out of step, colours swapped, a limb
 lost) costs a reroll, not a dataset and a reader. `RIGGED.blend` is the exported FBX imported into
 an empty file with its transforms applied (`character-autorig` → `scripts/autorig.py` writes the
 FBX), not the Auto-Rig Pro working file: that one's control and twist bones change the keypoints
@@ -73,23 +76,28 @@ GPU, not promises; time the first 100 samples and the first epoch on a new machi
 
 | Stage | `twocam.py` | Script | Writes | Budget |
 |---|---|---|---|---|
-| 1 prepare | `prepare CHAR RIGGED.blend` | `blender/prepare_rig.py` | `rig/rig_info.json`, `rig/twocam.blend` (painted copy) | seconds |
+| 1 prepare | `prepare CHAR RIGGED.blend [--prop OBJECT]` | `blender/prepare_rig.py` | `rig/rig_info.json` (with `--prop`, its `twocam.prop`), `rig/twocam.blend` (painted copy) | seconds |
 | 2 reference | `ref CHAR` | `blender/render_ref.py` | `ref/ref.png`, the first frame | a minute in Cycles |
 | 3 prompt | | `make_prompt.py CHARACTER.json RIG_INFO.json "ACTION"` | `prompts/<move>.txt` | none |
 | 4 film | `film CHAR MOVE SEED --server-label NAME` | `film.py run` → `comfy_asset_client.py` + `minimax_h3_i2v_api.json` | `videos/<move>/s<seed>/h3.mp4`, `film.json` | minutes per 5 s clip; one move per clip, two seeds |
 | 5 dataset | `dataset CHAR` | `blender/render_dataset.py`, 3 processes | `dataset/<i>_{front,side}.png`, `_meta.json` (2,200 samples), `dataset_<k>.log` | about 9 min per 1,000 samples for one Cycles process at 16 samples; less at the default 8 with three processes |
 | 6 reader | `train CHAR --cache` | `train.py` | `reader.pt` (the best epoch: weights, joint names, layout), `train.log` | under a minute per 1,000 samples per epoch at batch 20 with 12 GB VRAM free; 20 epochs from scratch, 12 with `--init` |
-| 7 read | `capture CHAR VIDEO NAME` | `detect.py` | `clips/<name>/det.npz`, `overlay.mp4` | seconds per clip on a GPU; time one clip on a CPU |
+| 7 read | `capture CHAR VIDEO NAME [--state S]` | `detect.py` | `clips/<name>/det.npz`, `overlay.mp4` | seconds per clip on a GPU; time one clip on a CPU |
 | 8 fit | (capture) | `solve.py --samples-out` | `motion.json`, `samples.json` | under a minute on a CPU for 124 frames |
-| 9 gates | (capture) | `blender-retarget/scripts/motion_metrics.py samples.json --pops-min-move 0.03` | `metrics.json` | seconds |
+| 9 gates | (capture) | `blender-retarget/scripts/motion_metrics.py samples.json --pops-min-move 0.03`; walk or run: `--state S --travel-mps auto` | `metrics.json` | seconds |
 | 10 apply | (capture) | `blender/apply_motion.py ... --glb` | keyed rig, `joints.json`, `render/animation.glb` | seconds; renders extra |
-| 11 bake | `bake CHAR NAME [--render]` | `apply_motion.py --save keyed.blend` → `contact_bake.py` (Blender, `--legs contract --rig-info --readings samples.json`) → `motion_metrics.py`; `--render`: `blender/render_baked.py` | `keyed.blend`, `baked.blend`, `baked_samples.npz`, `bake.json`, `bake_metrics.json`; `--render`: `baked/{front,side}/` frames, `baked.mp4` (front \| side, with ffmpeg) | seconds; a render of 124 frames, minutes in Cycles at 32 samples |
+| 11 prop | `prop CHAR NAME [--polarity dark\|light] [--prop-wrist-px PX] [--prop-weight W] [--prop-iters N]`, on a rig prepared with `--prop` | `prop_track.py` → `solve.py --prop-track` → `motion_metrics.py` → `apply_motion.py --glb` | `prop_track.json`, `prop_track_report.json`, `prop_overlay.mp4`; a new `motion.json`, `samples.json`, `solve.json`, `metrics.json` and GLB, the capture's kept as `*_noprop.*` | the track and one arm's refit; time one clip on a CPU |
+| 12 bake | `bake CHAR NAME [--state S] [--render]` | `apply_motion.py --save keyed.blend` → `contact_bake.py` (Blender, `--legs contract --rig-info --readings samples.json`; walk or run: `--travel-mps auto`) → `motion_metrics.py`; `--render`: `blender/render_baked.py` | `keyed.blend`, `baked.blend`, `baked_samples.npz`, `bake.json`, `bake_metrics.json`; `--render`: `baked/{front,side}/` frames, `baked.mp4` (front \| side, with ffmpeg) | seconds; a render of 124 frames, minutes in Cycles at 32 samples |
+| 13 loop | `loop CHAR NAME [--state walk\|run]` | `motion_metrics.py --loop --pops-min-move 0.03` → `contact_bake.py --sample-only --loop-report` (Blender) → `motion_metrics.py` on the cut | `loop.json`, `cut.npz`, `loop.blend`, `cut_sample.json`, `cut_metrics.json` | seconds |
 
-Stages 1, 2, 5 and 6 run once per character; 3, 4 and 7–11 once per move. After `bake` the back
-half continues in `reference/pipeline.md` (loop cut, `motion_metrics`, FBX); the motion is already on
-the character's own skeleton, so no retarget. Every stage prints one JSON summary and exits 0 when
-every step passed, 2 when a gate failed (capture and bake carry on, so the overlay, fit and GLB are
-there to read), 1 on refused input or an error (the stage stops there); each step reports its
+Stages 1, 2, 5 and 6 run once per character; 3, 4, 7–10 and 12 once per move, 11 once per move with
+a held prop, 13 once per walk or run.
+After them the back half continues in `reference/pipeline.md` (FBX, Unity, the record); the motion is
+already on the character's own skeleton, so no retarget. Every stage prints one JSON summary and
+exits 0 when every step passed, 2 when a gate failed (capture and bake carry on, so the overlay, fit
+and GLB are there to read; `prop` stops at a failed track with the free fit back in place and carries
+on past a failed solve gate; `loop` stops at a failed search, before it samples a cut), 1 on refused
+input or an error (the stage stops there); each step reports its
 `seconds`. `capture` exits 2 on the solve's `foot_slide_p95_m` by design: the feet are unlocked until
 `bake` locks them, so read its other gates and go on to `bake`.
 
@@ -124,7 +132,35 @@ python3 make_prompt.py runner.json runs/runner/rig/rig_info.json \
 
 `runner.json`: `{"name": "runner", "noun": "courier runner", "describe": "a lean courier in a grey
 jacket, cargo trousers and trainers"}`. The template pins both halves to one moment from two locked
-cameras, the model unchanged, the colours unswapped, the body count, the character centred.
+cameras, the model unchanged, the colours unswapped, the body count, the character centred and on
+the same spot.
+
+**A walk in place.** Because the character stays on one spot, a walk or run is filmed on a belt: the
+stance foot slides backward at the walking speed and never comes under the 0.15 m/s of a plant. Give
+the state at capture:
+
+```bash
+python3 twocam.py capture runner runs/runner/videos/walk/s1/h3.mp4 walk --state walk
+python3 twocam.py bake runner walk
+python3 twocam.py loop runner walk
+```
+
+With `--state walk` or `run`, `motion_metrics` and `contact_bake` take `--travel-mps auto`: the belt's
+speed is read from the feet's stance and added back before the plant test, and each foot is locked in
+the belt frame, so it keeps moving at the belt's speed in the clip and stands still once the character
+travels at that speed. The clip stays in place; `travel_mps` in `bake.json` is the speed a controller
+moves it at. `bake` reads the state from `clips/<name>/metrics.json` and records the one it ran with
+in `bake.json` (`state`, `none` without one); `loop` reads that record and refuses anything but a walk
+or run. `--state` overrides both. Without a state there is no travel and no coverage gate, and a belt
+walk passes on its opening stand, so a walk always takes `--state`. `plant_coverage_min` is the gate
+that catches a walk whose feet were not planted: it counts only the frames outside a two-foot stand,
+so a stand of any length cannot fill it.
+
+An estimate of `[0, 0]` means no belt was found: the feet stand, or they drift over the ground at more
+than half their stance speed, and a skating foot stays a failure. The estimate leaves out the frames
+where both feet stand and the samples of a foot landing or lifting, so neither a long stand nor a short
+stance moves it. A take it still misreads fails the coverage gate; give that one its speed by hand
+(`contact_bake.py --travel-mps VX,VY`).
 
 **Reader.** DINOv2 ViT-B/14 with registers and a small conv head, one 128 x 128 heatmap per joint,
 fine-tuned on the dataset's random poses laid on random backdrops and degraded like video (framing,
@@ -166,22 +202,41 @@ clip. A whip that swings the arm well past 100° in two frames can still be miss
 | `dataset.in_view`, `dataset.written` | render_dataset | 95 % | poses leave the frame; files missing |
 | `reader.val_mean_px` | train | 8 px x H / 768 | the best epoch's held-out mean error is above it |
 | `detect.calibration`, `detect.mean_conf_*` | detect | 0.3 | ECC did not lock the clip onto `ref.png`; the reader is unsure |
-| `two_view_agreement` | solve, motion_metrics | >= 0.8 | the feet's heights do not correlate between the halves: the video model animated the views differently. Only frames where a foot reads at confidence >= 0.3 in both views count (`paw_agreement.frames_used`) |
+| `two_view_agreement` | solve, motion_metrics | >= 0.8 | heights do not correlate between the halves: the video model animated the views differently. Read from the feet that move, or with the feet planted from the worst limb among the other joints that move (`paw_agreement.agreement_source`, `limb_scores`, `worst_limb`). Only frames where a joint reads at confidence >= 0.3 in both views count (`paw_agreement.frames_used` for the feet) |
+| `plant_coverage_min` | motion_metrics, `--state walk\|run` | walk >= 0.15, run >= 0.10 (`--plant-coverage-min`) | the foot that plants least is planted on too small a share of the frames outside a two-foot stand (`plants.<side>.coverage_outside_stand`, `stand_frames`): a belt walk measured without its travel, feet that never stand, or a take that is all stand |
 | `two_view_reprojection_p95_px` | solve, motion_metrics | <= 8 px x H / 768 | per frame, the median over joints of the front left-right and the side error, averaged over the views, p95 over frames |
 | `two_view_limb_reprojection_px` | solve | <= 32 px x H / 768 (`--limb-px`) | per frame, the worst hand or foot, each on the same axes averaged over the views that read it at confidence >= 0.3; the median of each 3-frame run, worst run. `frame` names it, `limb_worst` lists the five worst frames |
+| `prop.track_low_share` | prop_track | <= 0.25 | too many frames score under 0.45 of the clip's median best score: they carry an interpolated direction, not a reading |
+| `prop.track_vs_hand` | prop_track | >= 0, or the hand-fixed line at >= 0.85 of each frame's best | the tracked line covers the picture's thin line less well than the prop where the fitted hand holds it: the track followed something else |
+| `prop.track_evidence` | prop_track | >= 0.5 | on too few frames the tracked line scores at least 0.15 and beats by 0.03 the directions more than 25° from it and from the forearm, the strongest of them set aside: grain, or no prop in the picture |
+| `prop.track_off_forearm` | prop_track | <= 0.5 | on too many frames the tracked line lies within 25° of the wrist-to-elbow direction: a sleeve or the arm's outline |
+| `prop.axis_error_p95_deg` | solve `--prop-track` | <= 15° | the angle between the prop's axis on the solved hand and the track, p95 over frames |
+| `prop.axis_error_worst3_deg` | solve `--prop-track` | <= 30° | the same angle, the worst mean over 3 consecutive frames |
 | `exam.max_cm` | exam | `--max-worst-cm` (strike exam: 3 cm) | the worst joint on the worst frame is further from the truth |
 | `exam.mean_cm` | exam | 1 cm | the synthetic exam's mean joint error is above it |
 
 Every script prints one JSON object (Blender scripts one `TWOCAM_JSON` line) and exits 0 when every
-gate passed, 2 when a gate failed, 1 on refused input or an error. The agreement reads a foot only
+gate passed, 2 when a gate failed, 1 on refused input or an error. The agreement reads a joint only
 on frames where both views are confident about it (0.3, detect's `--min-conf`): a foot hidden behind
 the other leg in the side view reads at low confidence, somewhere else (on a hand), and those frames
 would drag the correlation down though the views agree. A foot needs 8 such frames and a quarter of
-the clip. A foot read confidently on fewer frames than that gives no correlation; when no foot is
-left, the gate fails with no value and `unread` names the feet (reshoot, or after looking at the
-overlay pass `--agreement-min -1`). A clip whose feet barely move (under 0.5 px of spread in both
-views) gives no agreement either; the gate is then left out with a warning, and the clip is judged
-by reprojection and the overlay.
+the clip. A foot read confidently on fewer frames than that gives no correlation; when no foot counts
+and one was read that little, the gate fails with no value and `unread` names the feet (reshoot, or
+after looking at the overlay pass `--agreement-min -1`).
+
+A planted foot's height is reader noise, so a foot counts only when its height spreads at least
+4.5 px x H / 768 in either view. The spread is the standard deviation clipped to the 5th-95th
+percentiles: a footfall keeps it and one misread frame does not, so a foot stepping in one view alone
+counts and scores near 0. When every foot was read and none counts (a strike with both feet planted),
+the score comes from the other joints that move: at least 3 of them, each spreading at least
+6.5 px x H / 768 in either view, as read and relative to its base. An arm or leg joint's base is its
+own limb's root (the rig's upper arm or thigh joint), any other joint's is the root, so a bow both
+views share cannot vouch for a limb. The score is the worst limb's mean correlation, so one arm that
+differs between the views fails the clip however well the rest agree.
+`paw_agreement.agreement_source` says which it read (`feet` or `moving_joints`), `limb_scores` and
+`worst_limb` name the limb, `joints_used` the joints and `moving_joints` their correlations. With
+fewer than 3 the gate is left out with a warning, and the clip is judged by reprojection and the
+overlay.
 
 `solve.py --samples-out` writes `motion-samples/1` with the `two_view` block (`agreement`,
 `reprojection_px` per frame, `frame_height_px`), feet `Foot`/`Toes`, the segments and knee and elbow
@@ -226,9 +281,10 @@ p95. A hand the reader is unsure of (front confidence 0.3-0.5) reads 20-30 px of
 that is the floor under the limit.
 
 `two_view_reprojection` cannot see two views that disagree: the front view constrains only x, so any
-front and side pair reprojects well. Only `two_view_agreement`, which reads the feet, catches a
-disagreement, so a clip whose feet stay still while the arms differ between the views is judged by
-the overlay alone; read it.
+front and side pair reprojects well. Only `two_view_agreement` catches a disagreement. A limb moving
+in one view alone scores near 0 and fails it. A difference confined to the end of a limb weighs less:
+the limb's score is the mean over its joints, so a forearm that differs under an upper arm in step
+lands close to the 0.8 limit. Read the overlay on a clip that passes near it.
 
 ## The exam
 
@@ -272,6 +328,95 @@ upstream rig_info with upstream's names and constants, for comparing with upstre
 - **Rendering and training at once:** start `train --follow` once the first few hundred samples
   are written; the samples rendered since join at each epoch.
 
+## A held prop
+
+The courier's Mallet is a rigid child of the hand bone from the blend to the FBX: never skinned,
+never keyed on its own. Two views do not resolve twist about the forearm, so a strike's arm can fit
+while the hand is turned and the Mallet points the wrong way. The Mallet is in both pictures, so the
+`prop` stage reads its direction there and turns the hand to it.
+
+```bash
+python3 twocam.py prepare runner RIGGED.blend --prop Mallet
+python3 twocam.py capture runner runs/runner/videos/strike/s1/h3.mp4 strike
+python3 twocam.py prop runner strike
+python3 twocam.py bake runner strike --render
+```
+
+**1, prepare.** Attach the Mallet to the hand bone in `RIGGED.blend`, at rest, with the object's
+origin on the grip (`blender-character-rig` → `reference/prop-on-bone.md`). `ref` renders it into the
+first frame and `dataset` into every sample, so the video and the reader both see it. It is parented,
+not skinned, so it takes no limb paint. A shape key on the body, at value 1 in `RIGGED.blend`, can
+close the fingers round the handle without touching the solved bones.
+
+`--prop Mallet` adds `twocam.prop` to `rig_info.json` (`object`, `bone`, `grip_local`, `axis_local`,
+`length`) and changes nothing else in it; a rig prepared without the flag takes it by running
+`prepare` again. `axis_local` is the shaft: the principal axis of the faces by area, refined through
+the medians of slices along it, so a heavy or one-sided head does not tilt it. `prepare` exits 1 on a
+mesh not parented to a solved bone, an origin further from the shaft than a quarter of the prop's span
+(at least 10 cm), or further from the bone than 0.25 m or three bone lengths, whichever is more. The
+`prop` stage takes a hand bone only.
+
+**2, capture.** The action sentence names what the prop does: "the courier raises the Mallet over
+the right shoulder and brings it down in front, both feet planted."
+
+**3, prop.** After `capture`, before `bake`.
+
+- `prop_track.py` finds the thin lines in each view that are darker than the view's median grey
+  (`--polarity light` for a prop paler than the wall), scores directions from the grip in both views
+  at once and follows one path through the clip. A frame it cannot read takes the direction
+  interpolated between the read frames around it. Its four `prop.track_*` gates ([Gates](#gates))
+  stop the stage before the solve, with the free fit back in place.
+- `solve.py --prop-track` refits the upper arm, forearm and hand, with the root and the other bones
+  held and the joint limits unchanged. A robust term pulls the hand's prop axis onto the track
+  (`--prop-weight`, 150; `--prop-iters`, 400), so a frame the track got wrong stops pulling. A hinge
+  lets the wrist leave the free fit by `--prop-wrist-px` (24 px x H / 768) and charges for anything
+  past it. The hinge is a penalty, not a wall.
+- The first run keeps the capture's motion, samples, metrics, solve report and GLB as `*_noprop.*`,
+  and every run starts again from them, so a rerun with other values does not build on the last one.
+  A new `capture` of the clip removes them and the old track.
+- The stage reads the video the capture's solve report records (`--video` overrides it) and measures
+  with the capture's state and travel, so a walk with a prop stays a walk (`--state` overrides it).
+  `--device` picks where the track and the refit run.
+
+**4, read the result.** The two files answer different questions.
+
+- `prop_overlay.mp4` draws the tracked line over the take, green on a read frame and orange on an
+  interpolated one. It says whether the track is on the Mallet. It does not show the solved hand.
+  On a re-timed clip each frame pairs the two pictures the track read, so its front half is the
+  matched moment. Look at it first, across the whole clip and not only at the top of the swing and
+  the impact, and at any `excursion_frames` in `prop_track_report.json` (short out-and-back runs of
+  the path, listed and not gated).
+- The `prop` block of `solve.json` says whether the hand reached the track and what that cost:
+  `axis_error_p95_deg`, `axis_error_worst3_deg`, `axis_error_max_deg` and `worst_frame` measure the
+  hand against the track, not against the truth; `floor_p95_deg` is the lowest error the search's
+  forearm and hand candidates reach inside the limits, the wrist budget set aside;
+  `hand_shift_px` (`p95`, `worst3`, `max`) and `elbow_shift_px` (`p95`, `max`) are how far those joints
+  moved from the free fit; `despike_kept` lists a pop that could not be repaired without losing the prop's direction.
+
+**The trade-off.** The term buys the Mallet's direction with wrist position: to turn the prop, the
+fit moves a wrist the two views also read. Read `prop.hand_shift_px` and `prop.elbow_shift_px` on
+every clip, and `two_view_limb_reprojection_px` beside them. The default budget sits under that
+gate's 32 px, with room for the reader's own error, so whatever the budget gains comes out of the
+gate's margin. Raise `--prop-wrist-px` only after looking at the overlay, when the line is on the
+Mallet, `hand_shift_px.max` sits at the budget and the axis error stays above `floor_p95_deg`. An
+error near the floor is not bought by a larger budget. A line that is off the Mallet is a track to
+fix or a take to reroll: more budget only moves the wrist further for a wrong direction.
+
+**5, bake.** Run `bake` after `prop`, and `loop` after that for a walk or run. A `prop` run does not
+invalidate an earlier bake, and `loop` cuts whatever `baked.blend` is there. Compare the Mallet in
+`baked.mp4` with the take at the extreme frames, and check that it stayed on the grip with `brt_drift`
+(`blender-retarget`).
+
+**What the gates cannot see.**
+
+- A real line in the picture that is not the prop, away from the forearm. A stray line followed for
+  up to three frames passes. A line as strong as the prop through the grip can take the track from
+  the first frame and hold it for the whole clip with all four gates passing, even when the Mallet
+  starts on the hand-fixed line. Only the overlay, read across the clip, shows it.
+- A track that failed its gates, when `solve.py` is run by hand: only the runner stops there.
+- The prop's contact with the ground. Nothing solves it, so the far tip can sit slightly under the
+  floor.
+
 ## A Windows host
 
 - Run the runner with the venv's interpreter: `venv\Scripts\python.exe twocam.py train runner
@@ -292,6 +437,15 @@ upstream rig_info with upstream's names and constants, for comparing with upstre
 - DataLoader workers start under spawn on Windows; `train.py`'s dataset is a module-level class
   that pickles, so `--workers 8` works there as on Linux, and every run drops its `--cache` memmaps
   when it ends, so the cache folder can be rebuilt or removed afterwards.
+- A venv made with `--system-site-packages` can inherit a CPU-only torch. Install the CUDA build
+  inside the venv and check `python -c "import torch; print(torch.cuda.is_available())"` before the
+  first job.
+- A Hugging Face cache needs symlinks: keep it on an NTFS volume, not exFAT.
+- Packing the code on a Mac, set `COPYFILE_DISABLE=1` for `tar` so no `._` files travel. Unpacking
+  on exFAT, `tar` may warn that it cannot restore times.
+- Render the dataset on the training machine, with a portable Blender given through `--blender`.
+- To know a job ended, wait on a done file the job writes. A match on process command lines can
+  match the waiting command itself and never return.
 
 ## Licence and the sales territory
 
@@ -323,10 +477,17 @@ a person's decision after the demo, not a gate's.
 - **One reader per character.** A new mesh, outfit or proportion needs its dataset and reader again
   (warm-started with `--init`, see [Reuse](#reuse)).
 - **What two orthographic views cannot see:** twist about a bone, a hand hidden behind the body in
-  both views, fingers. Contacts with props or another character are not solved.
+  both views, fingers. Twist is resolved in one case only, a hand holding a tracked rigid prop
+  ([A held prop](#a-held-prop)). Contact with another character is not solved.
+- **What the prop tracker reads:** a thin prop with contrast against the studio wall. It looks for
+  lines narrower than 13 px x H / 768 and at least 5 grey levels off the view's median, so a thick
+  prop, or one close to the wall's grey, reads weakly or not at all.
+- **Prop contact with the ground is not solved:** a tip can sit slightly under the floor. Check the
+  extreme frames.
 - **Video models drift:** the halves play out of step (the time warp catches a constant or slow
   lag), limb colours swap, or a limb appears or vanishes. Reroll the seed before tuning the fit.
-- **Root motion:** the solve moves Hips; split travel onto Root in the shared cleanup.
+- **Root motion:** the solve moves Hips; split travel onto Root in the shared cleanup. A walk filmed
+  in place has none to split: its speed is `travel_mps`.
 
 ## Not ported
 

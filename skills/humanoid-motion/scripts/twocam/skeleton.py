@@ -86,6 +86,11 @@ LIMITS_DEG = {
 PAINT = {"ArmL": ("#F53CD1", "pink", "left arm"), "ArmR": ("#2F6BFF", "blue", "right arm"),
          "LegL": ("#FFD21F", "yellow", "left leg"), "LegR": ("#19D3E0", "cyan", "right leg")}
 
+# a bone between two chain joints (Auto-Rig Pro's arm_twist, leg_twist) paints with the limb: its head within this
+# share of the segment's length from the segment, its tail on the segment's line, forward of its head and at most
+# BETWEEN_TAIL_MAX segment lengths along it
+BETWEEN_TOL, BETWEEN_TAIL_MAX = 0.05, 1.5
+
 SAFE, CRITICAL = 6.1e-3, 2.5e-4
 
 
@@ -206,6 +211,37 @@ def read_skeleton(doc) -> dict:
     return out
 
 
+def between_bones(skel: dict, chain: list, solved: set) -> list:
+    """The armature's other bones lying along a limb at rest: a bone whose nearest solved ancestor is a chain bone,
+    its head on the segment from that bone's joint to the next chain joint and its tail on the segment's line
+    (BETWEEN_TOL), running forward of the head and ending near the segment's end (BETWEEN_TAIL_MAX), so it never
+    crosses to another limb, back into the trunk or past the hand. chain: armature names, root to tip."""
+    out = []
+    for name, b in skel.items():
+        if name in solved:
+            continue
+        a, hops = b["parent"], 0
+        while a is not None and a in skel and a not in solved and hops <= len(skel):
+            a, hops = skel[a]["parent"], hops + 1
+        if a not in chain[:-1]:
+            continue
+        A = np.asarray(skel[a]["head"], float)
+        seg = np.asarray(skel[chain[chain.index(a) + 1]]["head"], float) - A
+        L2 = float(seg @ seg)
+        if L2 < 1e-10:
+            continue
+        tol = BETWEEN_TOL * L2 ** 0.5
+        rel = np.asarray(b["head"], float) - A
+        t = float(rel @ seg) / L2
+        off = lambda v: float(np.linalg.norm(v - (v @ seg) / L2 * seg))
+        tail = np.asarray(b["tail"], float) - A
+        t_tail = float(tail @ seg) / L2
+        if -BETWEEN_TOL <= t <= 1 + BETWEEN_TOL and off(rel) <= tol and off(tail) <= tol \
+                and t - BETWEEN_TOL <= t_tail <= BETWEEN_TAIL_MAX:
+            out.append(name)
+    return out
+
+
 def build_rig_info(skel: dict, role_map: dict | None = None, layout: dict | None = None) -> tuple:
     """Return (rig_info, gates). skel: {armature bone: {parent, head, tail, matrix_local?}} in armature space."""
     role = {k: (v if isinstance(v, str) else next((c for c in v if c in skel), v[0]))
@@ -263,12 +299,15 @@ def build_rig_info(skel: dict, role_map: dict | None = None, layout: dict | None
             limb = "leg" if stem(n) in LEG + ["ToesTip"] else "arm"
             pairs[limb].append([n, mirror_name(n)])
     paint = {}
+    solved = set(src.values())
     for key, (hexcol, word, what) in PAINT.items():
         s = key[-1]
         chain = ARM if key.startswith("Arm") else LEG
         bnames = [src[f"{b}.{s}"] for b in chain if b != "Shoulder"]
+        fingers = []
         if key.startswith("Arm"):
-            bnames += [role.get(f"{f}.{s}", f"{f}.{s}") for f in FINGERS if role.get(f"{f}.{s}", f"{f}.{s}") in skel]
+            fingers = [role.get(f"{f}.{s}", f"{f}.{s}") for f in FINGERS if role.get(f"{f}.{s}", f"{f}.{s}") in skel]
+        bnames += [n for n in between_bones(skel, list(bnames), solved) if n not in fingers] + fingers
         paint[key] = {"color": hexcol, "word": word, "limb": what, "bones": bnames}
     colour_code = ", ".join(f"{v['limb']} {v['word']}" for v in paint.values())
     info = {"bones": bones, "keypoints": kps, "layout": layout or {},
@@ -280,8 +319,9 @@ def build_rig_info(skel: dict, role_map: dict | None = None, layout: dict | None
 
 
 # --- selftest -------------------------------------------------------------------------------------------------
-def demo_skeleton(height=1.7) -> dict:
-    """The contract's body proportions (A-pose, +Z up, facing -Y) as skeleton/1, for selftests and the exam."""
+def demo_skeleton(height=1.7, twists=False) -> dict:
+    """The contract's body proportions (A-pose, +Z up, facing -Y) as skeleton/1, for selftests and the exam.
+    twists: also carry Auto-Rig Pro style twist bones on the arms and legs."""
     k = height / 1.7
     P = {"Root": ([0, 0, 0], [0, 0.17, 0]), "Hips": ([0, 0, .901], [0, 0, .986]), "Spine": ([0, 0, .986], [0, 0, 1.105]),
          "Chest": ([0, 0, 1.105], [0, 0, 1.224]), "UpperChest": ([0, 0, 1.224], [0, 0, 1.394]),
@@ -296,6 +336,14 @@ def demo_skeleton(height=1.7) -> dict:
                   f"Foot.{s}": ([.153 * sx, 0, .068], [.153 * sx, -.17, .017]),
                   f"Toes.{s}": ([.153 * sx, -.17, .017], [.153 * sx, -.255, .017])})
     parent = dict(CONTRACT_PARENT, Root=None, Hips="Root")
+    if twists:
+        for s in ("L", "R"):
+            for tw, b in (("arm_twist", "UpperArm"), ("forearm_twist", "LowerArm"), ("thigh_twist", "UpperLeg"),
+                          ("leg_twist", "LowerLeg")):
+                h, t = np.array(P[f"{b}.{s}"][0]), np.array(P[f"{b}.{s}"][1])
+                at = 0.0 if tw in ("arm_twist", "thigh_twist") else 0.5
+                P[f"{tw}.{s}"] = ((h + at * (t - h)).tolist(), (h + (at + .5) * (t - h)).tolist())
+                parent[f"{tw}.{s}"] = f"{b}.{s}"
     return {"schema": "skeleton/1", "up": "+Z", "forward": "-Y", "units": "m",
             "bones": [{"name": n, "parent": parent[n], "head": [v * k for v in h], "tail": [v * k for v in t]}
                       for n, (h, t) in P.items()]}
@@ -361,6 +409,41 @@ def selftest() -> int:
         p = M[:3, 3] if k["end"] == "head" else M[:3, 3] + M[:3, 1] * b["length"]
         ok &= np.allclose(p, k["rest"], atol=1e-5)
     check("rest FK lands on the keypoints", ok)
+    # bones between the chain joints paint with their limb, and nothing else does
+    base = info["twocam"]["paint"]
+    tw = demo_skeleton(twists=True)
+    extra = lambda nm, par, h, t: tw["bones"].append({"name": nm, "parent": par, "head": h, "tail": t})
+    extra("off_axis.L", "UpperArm.L", [.27, .06, 1.26], [.3, .06, 1.2])      # beside the arm
+    extra("branch.L", "LowerArm.L", [.46, 0, 1.065], [.46, -.15, 1.065])     # on the segment, pointing away
+    extra("crossing.L", "UpperArm.R", [.27, 0, 1.2578], [.3, 0, 1.2278])     # on the left arm, parented to the right
+    extra("outside.L", "Chest", [.27, 0, 1.2578], [.3, 0, 1.2278])           # on the left arm, parented to the trunk
+    extra("past_hand.L", "Hand.L", [.59, 0, .94], [.62, 0, .91])             # below the last chain joint
+    ua, la = {b["name"]: b for b in tw["bones"]}["UpperArm.L"], {b["name"]: b for b in tw["bones"]}["LowerArm.L"]
+    ul = {b["name"]: b for b in tw["bones"]}["UpperLeg.L"]
+    along = lambda b, x: (np.array(b["head"]) + x * (np.array(b["tail"]) - np.array(b["head"]))).tolist()
+    extra("pec_helper.L", "UpperArm.L", along(ua, .1), along(ua, -1.2))      # runs back through the shoulder
+    extra("hip_flap.L", "UpperLeg.L", along(ul, .1), along(ul, -.9))         # runs back into the trunk
+    extra("blade.L", "LowerArm.L", along(la, .5), along(la, 2.5))            # runs far past the hand
+    tinfo, g = build_rig_info(read_skeleton(tw))
+    want = {"ArmL": ["arm_twist.L", "forearm_twist.L"], "ArmR": ["arm_twist.R", "forearm_twist.R"],
+            "LegL": ["thigh_twist.L", "leg_twist.L"], "LegR": ["thigh_twist.R", "leg_twist.R"]}
+    added = {k: [n for n in v["bones"] if n not in base[k]["bones"]] for k, v in tinfo["twocam"]["paint"].items()}
+    check("paint takes each limb's twist bones, side-correct", all(x["pass"] for x in g)
+          and all(sorted(added[k]) == sorted(want[k]) for k in want))
+    check("paint leaves out off-axis, branching, other-limb, trunk-parented, backward and past-the-hand bones",
+          not {"off_axis.L", "branch.L", "crossing.L", "outside.L", "past_hand.L", "pec_helper.L", "hip_flap.L",
+               "blade.L"} & {n for v in added.values() for n in v})
+    check("twist bones add no keypoints or solved bones",
+          [k["name"] for k in tinfo["keypoints"]] == names and len(tinfo["bones"]) == 22
+          and [b["name"] for b in tinfo["bones"]] == [b["name"] for b in info["bones"]])
+    check("the default demo skeleton carries no twist bones",
+          all("twist" not in b["name"] for b in demo_skeleton()["bones"]))
+    sk = demo_skeleton(twists=True)
+    for b in sk["bones"]:
+        b["name"] = "src_" + b["name"]; b["parent"] = b["parent"] and "src_" + b["parent"]
+    minfo, g = build_rig_info(read_skeleton(sk), {c: "src_" + c for c in SOLVE_BONES})
+    check("role map: twist bones found under the armature's names",
+          all(x["pass"] for x in g) and "src_forearm_twist.R" in minfo["twocam"]["paint"]["ArmR"]["bones"])
     # failing inputs: a missing foot, mirrored sides, upside down
     sk = demo_skeleton(); sk["bones"] = [b for b in sk["bones"] if b["name"] != "Foot.L"]
     _, g = build_rig_info(read_skeleton(sk))

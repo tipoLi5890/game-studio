@@ -7,7 +7,7 @@ sampled (Blender, a Unity batchmode lab, a video-to-motion model, the two-camera
 usage:
     motion_metrics.py SAMPLES.json|SAMPLES.npz [--out REPORT.json] [--state walk|run|idle|default]
                       [--loop] [--in-place] [--root NAME] [--feet l=FOOT,TOE --feet r=FOOT,TOE]
-                      [--floor 0.0|auto] [--travel-mps VX,VY] [--two-view TWO_VIEW.json]
+                      [--floor 0.0|auto] [--travel-mps VX,VY|auto] [--two-view TWO_VIEW.json]
                       [gate options below]
     motion_metrics.py --selftest
 
@@ -30,8 +30,21 @@ SAMPLES.json (schema "motion-samples/1"), metres, Z up (`"up": "y"` turns a Y-up
 SAMPLES.npz: `positions` (frames, joints, 3), `names` (joints,), `fps`; optional `contacts`
 (frames, 2: l, r), `reading_joints` with `reading_names`, and `meta`, a JSON string holding any of
 the optional keys above.
---root, --feet and --travel-mps override the file (brt_retarget's `in_place_travel_mps` is the
+--root, --feet and --travel-mps VX,VY override the file (brt_retarget's `in_place_travel_mps` is the
 travel an in-place retarget took out).
+
+Travel. A clip filmed in place walks on a belt: its stance foot moves backward at the walking speed.
+`travel_mps` is the speed added back so that foot stands still, so a stance foot moving at v gives
+travel -v. The travel is, in order: an explicit --travel-mps VX,VY (`travel_source` "given"), the
+file's `travel_mps` ("declared"), the estimate under --travel-mps auto ("estimated"), else none
+("none"). estimate_travel reads stance from the lowest fifth of each foot's own height range (the 4 cm
+plant height also takes in the swing of a shuffling step), leaves out the frames of a two-foot stand
+(both feet low and still; a belt walk has none outside its stand) and the samples that are not steady
+(the forward and backward differences part by more than the plant speed or a quarter of the foot's
+median speed: a foot landing or lifting), pools both feet and takes the median velocity. A median
+under the plant speed is no belt and returns exactly [0, 0], as does a clip whose feet travel over
+the ground at more than half the stance speed: a skating foot stays a failure. Once a belt is found,
+the median is taken again over the stance samples that move.
 
 Plant (one definition, the same in unity-animation's motion-metrics.md and foot-lock-and-prop-ik.md):
   a foot is planted over a run of at least 3 frames where its sole is under 4 cm above the floor and
@@ -53,6 +66,14 @@ Metrics and gates (a gate appears only when its input exists):
                  never plants is skating faster than the plant speed, and a detector that sees
                  nothing hides every slide. With sole_offsets, a foot that moves and finds no plant
                  is named in `warnings` (never gated).
+  plant coverage with --state walk or run, `plant_coverage_min`: the smaller of the two feet's
+                 `plants[side].coverage_outside_stand`, the share of the frames outside a two-foot
+                 stand (both feet low and still in the clip's own coordinates, `stand_frames`) that
+                 the foot is planted. >= --plant-coverage-min (walk 0.15, run 0.10: a run's stance
+                 is short and the detector's backward speed loses its first frame). A treadmill walk
+                 with no travel plants only in its stand, where slide and plant count both pass while
+                 nothing was measured; a take that is all stand has no such frames and scores 0. Not
+                 emitted without a state.
   penetration    floor minus sole, frames under the floor. Gated max <= --penetration-max (0.01 m).
   jitter         acceleration of every joint after removing its smooth part (a centred moving
                  average over ~0.1 s, at least 3 frames), |second difference| x fps^2.
@@ -147,6 +168,10 @@ PLANT_V_MAX = 0.15          # m/s, ground-relative
 PLANT_MIN_FRAMES = 3
 CONTACT_MIN = 0.5           # a supplied contact probability at or over this is a plant
 GROUNDED_SHARE = 0.2        # a foot whose sole is under PLANT_H_MAX this share of frames must plant
+PLANT_COVERAGE_MIN = {"walk": 0.15, "run": 0.10}   # least share of the frames outside a stand a foot spends planted
+STANCE_BAND = 0.2           # estimate_travel: the lowest share of a foot's own height range is stance
+STEADY_SHARE = 0.25         # estimate_travel: forward and backward differences agree within this share of the speed
+BELT_DRIFT_MAX = 0.5        # feet that travel over this share of the stance speed are not on a belt
 
 # gate defaults
 SLIDE_P95 = 0.015
@@ -216,6 +241,43 @@ def plants(sole, xy, fps, h_max=PLANT_H_MAX, v_max=PLANT_V_MAX, min_frames=PLANT
     """The plant definition: sole under h_max and horizontal speed under v_max for min_frames."""
     on = (np.asarray(sole) < h_max) & (speed_xy(xy, fps) < v_max)
     return runs(on, min_frames)
+
+
+def two_foot_stand(low, xys, fps, v_max=PLANT_V_MAX) -> np.ndarray:
+    """Frames where both feet are low ({side: bool per frame}) and still, read in the xy given."""
+    still = [low[s] & (np.linalg.norm(np.gradient(np.asarray(xys[s], float), axis=0) * fps, axis=1) < v_max)
+             for s in SIDES]
+    return still[0] & still[1]
+
+
+def estimate_travel(soles, xys, fps, v_max=PLANT_V_MAX) -> list:
+    """The belt-free travel [vx, vy] of an in-place clip from {side: sole heights} and {side: (F, 2) xy}:
+    minus the median stance velocity, or exactly [0.0, 0.0] when the clip has no belt."""
+    low, steady, grad = {}, {}, {}
+    for s in SIDES:
+        h, xy = np.asarray(soles[s], float), np.asarray(xys[s], float)
+        if len(h) < 2:
+            return [0.0, 0.0]
+        lo, hi = np.percentile(h, [2, 98])
+        low[s] = h <= lo + STANCE_BAND * (hi - lo)
+        grad[s] = np.gradient(xy, axis=0) * fps
+        d = np.diff(xy, axis=0) * fps
+        apart = np.linalg.norm(np.vstack([d, d[-1:]]) - np.vstack([d[:1], d]), axis=1)
+        steady[s] = apart < max(v_max, STEADY_SHARE * float(np.median(np.linalg.norm(grad[s], axis=1))))
+    stand = two_foot_stand(low, xys, fps, v_max)
+    vel = np.concatenate([grad[s][low[s] & steady[s] & ~stand] for s in SIDES])
+    if not len(vel):
+        return [0.0, 0.0]
+    stance = np.median(vel, axis=0)
+    speed = float(np.linalg.norm(stance))
+    if speed < v_max:
+        return [0.0, 0.0]
+    mid = (np.asarray(xys[SIDES[0]], float) + np.asarray(xys[SIDES[1]], float)) / 2
+    drift = np.polyfit(np.arange(len(mid)) / fps, mid, 1)[0]
+    if float(np.linalg.norm(drift)) > BELT_DRIFT_MAX * speed:
+        return [0.0, 0.0]
+    moving = vel[np.linalg.norm(vel, axis=1) >= v_max]
+    return [round(float(-x), 4) + 0.0 for x in np.median(moving, axis=0)]
 
 
 def slide(xy, ranges) -> np.ndarray:
@@ -596,14 +658,17 @@ def parse(doc: dict, a) -> dict:
         if up == "y":
             R = R[..., [0, 2, 1]] * [1, -1, 1]
         readings = {nm: R[:, i] for i, nm in enumerate(rn)}
-    travel = doc.get("travel_mps") or [0.0, 0.0]
-    if a.travel_mps:
-        travel = [float(v) for v in a.travel_mps.split(",")]
+    declared = doc.get("travel_mps")
+    travel, travel_source = (declared, "declared") if declared else ([0.0, 0.0], "none")
+    estimate = a.travel_mps == "auto" and travel_source == "none"
+    if a.travel_mps and a.travel_mps != "auto":
+        travel, travel_source = [float(v) for v in a.travel_mps.split(",")], "given"
     travel = np.asarray(travel, float)
     if travel.shape != (2,) or not np.all(np.isfinite(travel)):
         raise Refused("travel_mps must be [vx, vy]")
     return {"fps": float(fps), "n": n, "J": J, "feet": feet, "root": root, "contacts": contacts,
             "segments": segs, "limits": limits, "source": source, "two_view": two_view, "travel": travel,
+            "travel_source": travel_source, "estimate_travel": estimate,
             "clip": doc.get("clip"), "offsets": offsets, "readings": readings}
 
 
@@ -621,12 +686,11 @@ def _per_frame_or_summary(v, what) -> dict:
 def measure(doc: dict, a) -> dict:
     m = parse(doc, a)
     fps, n, J = m["fps"], m["n"], m["J"]
-    t = np.arange(n) / fps
-    shift = np.outer(t, m["travel"])               # in-place loop: add the travel back
     names = list(J)
     P = np.stack([J[k] for k in names], 1)
     root = J[m["root"]]
-    out = {"tool": "motion_metrics.py", "clip": m["clip"], "frames": n, "fps": fps, "root": m["root"]}
+    out = {"tool": "motion_metrics.py", "clip": m["clip"], "frames": n, "fps": fps, "root": m["root"],
+           "state": a.state}
     gates = []
 
     off = m["offsets"]
@@ -640,11 +704,18 @@ def measure(doc: dict, a) -> dict:
         floor = float(a.floor)
     out["floor_m"] = floor
 
+    feet_xy = {s: np.mean(np.stack([J[j] for j in m["feet"][s]]), axis=0)[:, :2] for s in SIDES}
+    travel, travel_source = m["travel"], m["travel_source"]
+    if m["estimate_travel"]:
+        travel, travel_source = np.asarray(estimate_travel(soles, feet_xy, fps, a.v_max)), "estimated"
+    out["travel_mps"] = [float(v) for v in travel]
+    out["travel_source"] = travel_source
+    shift = np.outer(np.arange(n) / fps, travel)   # in-place loop: add the travel back
+
     # plants and slide
     sl, speeds, plant_rec = [], [], {}
     for s in SIDES:
-        foot = np.mean(np.stack([J[j] for j in m["feet"][s]]), axis=0)
-        xy = foot[:, :2] + shift
+        xy = feet_xy[s] + shift
         kin = plants(soles[s] - floor, xy, fps, a.h_max, a.v_max, a.min_frames)
         rec = {"detector": len(kin), "coverage": round(sum(e - b + 1 for b, e in kin) / n, 4),
                "grounded": round(float(np.mean(soles[s] - floor < a.h_max)), 4)}
@@ -686,6 +757,18 @@ def measure(doc: dict, a) -> dict:
         fewest = min(out["plants_per_foot"][s] for s in need)
         gates.append(gate("plants_min_per_foot", fewest, ">= 1 per foot" + ("" if need == SIDES else
                           f" on the ground ({', '.join(need)})"), fewest >= 1, (">=", 1)))
+    if a.state in ("walk", "run"):
+        stand = two_foot_stand({s: soles[s] - floor < a.h_max for s in SIDES}, feet_xy, fps, a.v_max)
+        outside = int(np.sum(~stand))
+        out["stand_frames"] = n - outside
+        for s in SIDES:
+            on = np.zeros(n, bool)
+            for b, e in plant_rec[s]["ranges"]:
+                on[b:e + 1] = True
+            plant_rec[s]["coverage_outside_stand"] = round(float(np.sum(on & ~stand)) / outside, 4) if outside else 0.0
+        cover = min(plant_rec[s]["coverage_outside_stand"] for s in SIDES)
+        limit = PLANT_COVERAGE_MIN[a.state] if a.plant_coverage_min is None else a.plant_coverage_min
+        gates.append(gate("plant_coverage_min", cover, f">= {limit}", cover >= limit, (">=", limit)))
 
     # ground penetration
     depth = np.maximum(0.0, floor - np.minimum(soles["l"], soles["r"]))
@@ -859,7 +942,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--root")
     p.add_argument("--feet", action="append", help="l=FOOT,TOE (repeat for r)")
     p.add_argument("--floor", default="0.0", help="metres, or auto")
-    p.add_argument("--travel-mps", help="VX,VY: an in-place loop's travel speed (replaces travel_mps)")
+    p.add_argument("--travel-mps", help="VX,VY: an in-place loop's travel speed (replaces travel_mps); auto: "
+                   "the file's travel_mps, else the estimate from the stance feet")
+    p.add_argument("--plant-coverage-min", type=float,
+                   help="with --state walk|run: the least share of the frames outside a two-foot stand each foot "
+                        "spends planted (walk 0.15, run 0.10)")
     p.add_argument("--two-view")
     p.add_argument("--h-max", type=float, default=PLANT_H_MAX)
     p.add_argument("--v-max", type=float, default=PLANT_V_MAX)
@@ -1304,6 +1391,141 @@ def selftest() -> int:
               and "pops_in_source" not in rep_npz)
         np.savez(z, positions=pos, names=np.array(names), fps=30.0, meta=json.dumps(meta), reading_joints=pos)
         check("npz reading_joints without reading_names: exit 1", run([str(z)])[0] == 1)
+
+        # 11a. a walk on a belt: the stance foot moves backward at the walking speed
+        def belt(doc, stand=0):
+            n = len(doc["joints"]["Hips"])
+            off = np.stack([np.zeros(n), 1.2 * np.arange(n) / 30.0, np.zeros(n)], 1)
+            J = {k: np.asarray(v) - off for k, v in doc["joints"].items()}
+            if stand:
+                J = {k: np.concatenate([np.repeat(v[16:17], stand, axis=0), v[16:]]) for k, v in J.items()}   # both feet low
+            return dict(doc, joints={k: v.tolist() for k, v in J.items()})
+
+        def track(doc):
+            J = {k: np.asarray(v) for k, v in doc["joints"].items()}
+            so = {s: np.min(np.stack([J[j][:, 2] for j in doc["feet"][s]]), axis=0) for s in SIDES}
+            return so, {s: np.mean(np.stack([J[j] for j in doc["feet"][s]]), axis=0)[:, :2] for s in SIDES}
+
+        est = estimate_travel(*track(belt(_body())), 30.0)
+        check("estimate_travel: a belt reads its speed, travel = -v", abs(est[0]) < 0.01 and abs(est[1] - 1.2) < 0.01)
+        est = estimate_travel(*track(belt(_body(), stand=12)), 30.0)
+        check("estimate_travel: an opening stand does not pull the belt speed down", abs(est[1] - 1.2) < 0.01)
+        check("estimate_travel: a real forward walk is exactly [0, 0]",
+              estimate_travel(*track(_body()), 30.0) == [0.0, 0.0])
+        march = _body(travel=0.0)
+        check("estimate_travel: a march in place is exactly [0, 0]",
+              estimate_travel(*track(march), 30.0) == [0.0, 0.0])
+        still = _body(travel=0.0)
+        still["joints"] = {k: [v[0]] * len(v) for k, v in still["joints"].items()}
+        check("estimate_travel: a foot with no height range and no motion is exactly [0, 0]",
+              estimate_travel(*track(still), 30.0) == [0.0, 0.0])
+        skate = _body()
+        ns = len(skate["joints"]["Hips"])
+        extra = np.stack([np.zeros(ns), 0.3 * np.arange(ns) / 30.0, np.zeros(ns)], 1)
+        skate["joints"] = {k: (np.asarray(v) + extra).tolist() for k, v in skate["joints"].items()}
+        check("estimate_travel: feet skating while they travel are no belt",
+              estimate_travel(*track(skate), 30.0) == [0.0, 0.0])
+        code, rep, _ = go(skate, "--state", "walk", "--travel-mps", "auto")
+        check("skating under auto: travel stays 0 and the plant gates still fail, exit 2",
+              code == 2 and rep["travel_mps"] == [0.0, 0.0] and not next(
+                  g for g in rep["gates"] if g["name"] == "plants_min_per_foot")["pass"])
+
+        tread = belt(_body(), stand=12)
+        code, rep, _ = go(tread, "--state", "walk")
+        cg = next((g for g in rep["gates"] if g["name"] == "plant_coverage_min"), {})
+        pm = next(g for g in rep["gates"] if g["name"] == "plants_min_per_foot")
+        slides = [g for g in rep["gates"] if g["name"].startswith("foot_slide")]
+        check("treadmill, no travel: plants only in the stand pass the count and the slide, the coverage fails, exit 2",
+              code == 2 and pm["pass"] and all(g["pass"] for g in slides) and cg.get("pass") is False
+              and cg.get("margin", 0) < 0 and rep["travel_source"] == "none" and rep["state"] == "walk")
+        code, rep, _ = go(tread, "--state", "walk", "--travel-mps", "auto")
+        cg = next((g for g in rep["gates"] if g["name"] == "plant_coverage_min"), {})
+        check("treadmill with --travel-mps auto: planted, the coverage and the slide pass, exit 0",
+              code == 0 and cg.get("pass") is True and rep["travel_source"] == "estimated"
+              and abs(rep["travel_mps"][1] - 1.2) < 0.01)
+        code, rep, _ = go(_body(), "--travel-mps", "auto")
+        check("no state: no coverage gate, state null; a plain walk under auto keeps travel 0",
+              code == 0 and rep["state"] is None and rep["travel_mps"] == [0.0, 0.0]
+              and rep["travel_source"] == "estimated" and all(g["name"] != "plant_coverage_min" for g in rep["gates"]))
+        code, rep, _ = go(_body(), "--state", "walk", "--plant-coverage-min", "0.9")
+        check("--plant-coverage-min raises the limit: exit 2", code == 2 and not next(
+            g for g in rep["gates"] if g["name"] == "plant_coverage_min")["pass"])
+        code, rep, _ = go(dict(tread, travel_mps=[0.0, 1.2]), "--state", "walk", "--travel-mps", "auto")
+        check("travel declared in the file beats auto", code == 0 and rep["travel_source"] == "declared"
+              and rep["travel_mps"] == [0.0, 1.2])
+        code, rep, _ = go(dict(tread, travel_mps=[0.0, 0.0]), "--state", "walk", "--travel-mps", "auto")
+        check("a declared [0, 0] is declared and beats auto: the belt fails, exit 2",
+              code == 2 and rep["travel_source"] == "declared" and rep["travel_mps"] == [0.0, 0.0])
+        code, rep, _ = go(dict(tread, travel_mps=[0.0, 0.5]), "--state", "walk", "--travel-mps", "0,1.2")
+        check("an explicit VX,VY beats the file", code == 0 and rep["travel_source"] == "given"
+              and rep["travel_mps"] == [0.0, 1.2])
+        check("a malformed --travel-mps: exit 1", go(tread, "--travel-mps", "fast")[0] == 1)
+        zn = list(tread["joints"])
+        zpos = np.stack([np.asarray(tread["joints"][k]) for k in zn], 1)
+        zmeta = {k: tread[k] for k in ("root", "feet", "segments", "limits")}
+        ztp = Path(d) / "belt.npz"
+        np.savez(ztp, positions=zpos, names=np.array(zn), fps=30.0, meta=json.dumps(dict(zmeta, travel_mps=[0.0, 1.2])))
+        code, rep, _ = run([str(ztp), "--state", "walk"])
+        check("npz: travel_mps in the meta reads as declared, exit 0",
+              code == 0 and rep["travel_source"] == "declared" and rep["travel_mps"] == [0.0, 1.2])
+
+        # 11b. a stand of any length: the belt is still read, and the stand is not coverage
+        for frames in (48, 100, 200):
+            long_stand = belt(_body(), stand=frames)
+            est = estimate_travel(*track(long_stand), 30.0)
+            check(f"estimate_travel: a {frames}-frame stand (over a third of the take) still reads the belt",
+                  abs(est[1] - 1.2) < 0.01)
+            code, rep, _ = go(long_stand, "--state", "walk", "--travel-mps", "auto")
+            check(f"{frames}-frame stand under auto: exit 0, planted outside the stand",
+                  code == 0 and rep["stand_frames"] >= frames and abs(rep["travel_mps"][1] - 1.2) < 0.01)
+            code, rep, _ = go(long_stand, "--state", "walk")
+            cg = next(g for g in rep["gates"] if g["name"] == "plant_coverage_min")
+            whole = min(rep["plants"][s]["coverage"] for s in SIDES)
+            check(f"{frames}-frame stand, no travel: over the limit on all frames, the coverage outside the stand fails",
+                  code == 2 and whole >= 0.15 and not cg["pass"] and cg["value"] < 0.05 and rep["travel_source"] == "none")
+        code, rep, _ = go(still, "--state", "walk")
+        cg = next(g for g in rep["gates"] if g["name"] == "plant_coverage_min")
+        check("a take that is all stand scores 0 coverage under --state walk: exit 2",
+              code == 2 and cg["value"] == 0.0 and rep["stand_frames"] == rep["frames"])
+        code, rep, _ = go(_body(), "--state", "walk")
+        check("a real walk keeps its coverage outside the stand",
+              code == 0 and all(rep["plants"][s]["coverage_outside_stand"] >= 0.3 for s in SIDES))
+
+        # 11c. a short stance: the belt's speed from the steady samples, a clean run over its own limit
+        def short_stance(per, st, v, on_belt, fps=30.0):
+            n = per * 5
+            t = np.arange(n)
+            stride = v * per / fps
+            J = {"Hips": np.stack([np.zeros(n), (0.0 if on_belt else v) * t / fps, np.full(n, 0.95)], 1)}
+            for k, side in enumerate("LR"):
+                ph, cyc = (t + k * per // 2) % per, (t + k * per // 2) // per
+                u = np.where(ph < st, 0.0, (ph - st + 1) / (per - st + 1))
+                y = cyc * stride + stride * (3 * u**2 - 2 * u**3) - k * stride / 2 - (v * t / fps if on_belt else 0.0)
+                z = np.where(ph < st, 0.0, 0.25 * np.sin(np.pi * u)) + 0.02
+                J[f"foot.{side}"] = np.stack([np.full(n, 0.1 if side == "L" else -0.1), y, z], 1)
+                J[f"toe.{side}"] = J[f"foot.{side}"] + [0.0, 0.15, 0.0]
+            return {"schema": SCHEMA, "clip": "courier_run", "fps": fps, "root": "Hips",
+                    "joints": {k: x.tolist() for k, x in J.items()},
+                    "feet": {"l": ["foot.L", "toe.L"], "r": ["foot.R", "toe.R"]}}
+
+        for per, st in ((21, 5), (12, 3)):
+            fps = 30.0 if per == 21 else 24.0
+            est = estimate_travel(*track(short_stance(per, st, 3.5, True, fps)), fps)
+            check(f"estimate_travel: a belt run of {per} frames with a {st}-frame stance reads within 3 %",
+                  abs(est[1] - 3.5) < 0.03 * 3.5)
+        code, rep, _ = go(short_stance(21, 5, 3.5, True), "--state", "run", "--travel-mps", "auto")
+        lost = [g["name"] for g in rep["gates"] if not g["pass"]]
+        check("a clean belt run under auto plants on both feet", "plants_min_per_foot" not in lost
+              and "plant_coverage_min" not in lost)
+        clean = short_stance(21, 4, 3.5, False)
+        check("a clean forward run reads no belt", estimate_travel(*track(clean), 30.0) == [0.0, 0.0])
+        code, rep, _ = go(clean, "--state", "run")
+        cg = next(g for g in rep["gates"] if g["name"] == "plant_coverage_min")
+        check("a clean run with a 4-frame stance in 21 passes run's coverage limit (0.10)",
+              cg["pass"] and cg["limit"] == ">= 0.1" and 0.1 < cg["value"] < 0.15)
+        code, rep, _ = go(short_stance(21, 4, 3.5, True), "--state", "run")
+        cg = next(g for g in rep["gates"] if g["name"] == "plant_coverage_min")
+        check("the same run on a belt with no travel fails it, exit 2", code == 2 and not cg["pass"])
 
         # 12. refused inputs exit 1
         bad = _body()

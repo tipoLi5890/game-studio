@@ -94,6 +94,9 @@ The gate `world_drift_after_parenting` (< 1e-4) compares the result with the wan
 The same order applies to anything parented to a bone by hand: parent, update, then assign
 `matrix_world`.
 
+A prop on a two-camera clip keeps this parenting and takes its direction through the hand bone
+(`humanoid-motion` → `reference/two-camera.md`, A held prop).
+
 ## Calling again
 
 - A prop already parented to that bone by this module returns `reused: true` with the stored

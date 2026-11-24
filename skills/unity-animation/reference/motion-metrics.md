@@ -48,10 +48,15 @@ even when no gate asks for plants.
 
 The offline report carries those windows (`plants.<side>.ranges`) and counts them per foot
 (`plants_per_foot`) and in total (`plants_found`, as `contact_bake` reports it); its gate
-`plants_min_per_foot` needs at least one on each foot. The runtime plant below is the foot lock's
-vote over them. A baked clip is gated offline with `blender-retarget` →
-`scripts/motion_metrics.py` (foot slide, ground penetration, jitter, joint limits, loop seam,
-root drift, pops) before it reaches Unity.
+`plants_min_per_foot` needs at least one on each foot. With `--state walk` or `run`,
+`plant_coverage_min` also needs each foot planted on at least 15 % (walk) or 10 % (run) of the frames
+outside a two-foot stand (`--plant-coverage-min`): a walk filmed in place and measured without its
+travel plants only in its opening stand, and slide and plant count both pass on that stand. `--travel-mps VX,VY` names an
+in-place clip's speed, `--travel-mps auto` reads it from the stance feet, and the report's
+`travel_mps` and `travel_source` (`given`, `declared`, `estimated` or `none`) say what it used. The
+runtime plant below is the foot lock's vote over them. A baked clip is gated offline with
+`blender-retarget` → `scripts/motion_metrics.py` (foot slide, plant coverage, ground penetration,
+jitter, joint limits, loop seam, root drift, pops) before it reaches Unity.
 
 Choices that made these honest:
 

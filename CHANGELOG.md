@@ -2,6 +2,96 @@
 
 Versions are the plugin's, in `.claude-plugin/plugin.json`.
 
+## 0.56.0
+
+A walk filmed on one spot now bakes and loops, and a held prop points where the video shows it. The
+stance foot of an in-place walk slides back at the walking speed, so it never met the plant test;
+the belt's speed is now read from the feet, the feet lock in the belt's frame and a new `loop` stage
+cuts the period. Two views do not see twist about the forearm, so a strike could fit its arm and
+still point the prop the wrong way; a new `prop` stage reads the prop's direction from the pictures
+and turns the hand to it. Limits of existing gates are unchanged.
+
+- **The in-place walk** (`motion_metrics.py`, `contact_bake.py`, `twocam.py`, `pipeline.md`,
+  `two-camera.md`, `motion-metrics.md`). `--travel-mps auto` estimates the belt's speed from the
+  feet's stance, leaving out the frames where both feet stand and the samples of a foot landing or
+  lifting; `[0, 0]` means no belt was found, and `--travel-mps VX,VY` names the speed by hand. The
+  report says what it used (`travel_mps`, `travel_source`: `given`, `declared`, `estimated` or
+  `none`). `contact_bake.py` detects plants with the speed added back and locks each foot in the
+  belt frame, so the clip stays in place and `travel_mps` is the speed a controller moves it at.
+  `capture` and `bake` take `--state walk|run|idle`, and `bake` records the state it ran with in
+  `bake.json`.
+- **New gate `plant_coverage_min`** (`motion_metrics.py`, with `--state walk|run`): the foot that
+  plants least is planted on at least 0.15 (walk) or 0.10 (run) of the frames outside a two-foot
+  stand (`--plant-coverage-min`). A belt walk measured without its travel used to pass on its opening
+  stand; a stand of any length cannot fill this gate.
+- **The `loop` stage** (`twocam.py loop CHAR NAME`). `motion_metrics --loop` searches the period,
+  `contact_bake.py --sample-only --loop-report` samples the cut and saves `loop.blend`, whose action
+  runs to the closing frame with its frame range and cyclic flag on, and `motion_metrics` gates the
+  cut. It reads the state from `bake.json` and refuses anything but a walk or run; a failed search
+  stops before a cut is sampled, and each run removes the previous cut's files.
+- **`two_view_agreement` with the feet planted** (`solve.py`, `motion_metrics.py`). The 0.8 limit is
+  unchanged; what it reads changes. A foot used to count when its height's standard deviation passed
+  0.5 px in both views, so a planted foot's reader noise was scored. It now counts when its spread,
+  clipped to the 5th-95th percentiles, reaches 4.5 px x H / 768 in either view, so a foot stepping in
+  one view alone counts and scores near 0, and a clip between the two floors is read on its moving
+  joints or left out. When every foot was read and none
+  moves (a strike from a planted stance), the score comes from the other joints that move: at least
+  3, each spreading at least 6.5 px x H / 768, read relative to its own limb's root, and scored as the
+  worst limb's mean correlation, so one arm that differs between the views fails the clip. The report
+  names `agreement_source`, `limb_scores`, `worst_limb`, `joints_used` and `moving_joints`. With fewer
+  than 3 such joints the gate is left out with a warning.
+- **Limb paint takes twist bones** (`skeleton.py`). A limb's paint now covers the bones lying between
+  its joints at rest (Auto-Rig Pro's `arm_twist`, `forearm_twist`, `thigh_twist`, `leg_twist`), so skin
+  weighted to a twist bone is painted with its limb. A bone beside the limb, pointing away from it,
+  on another limb or past the hand stays out.
+- **The held prop** (`prop_track.py`, `solve.py --prop-track`, `prepare_rig.py --prop`, `twocam.py
+  prop`, `two-camera.md`, `prop-on-bone.md`). The prop stays a bone-parented child of the hand,
+  unkeyed. `prepare --prop OBJECT` writes `twocam.prop` in `rig_info.json`, its axis the shaft (the
+  faces' principal axis refined through slice medians), and refuses an origin far from the shaft or
+  the bone. `twocam.py prop` runs after `capture` and before `bake`: `prop_track.py` follows the
+  prop's 3D direction through both views (`--polarity dark|light`), then `solve.py --prop-track`
+  refits the upper arm, forearm and hand with a robust term on the prop's angle, inside the unchanged
+  joint limits. The capture's files are kept as `*_noprop.*` and every run starts from them. A despike
+  on that arm stands only if the prop angle rises by at most 8° on the repaired frames and both axis
+  gates still pass; a pop it cannot repair stays, listed in `prop.despike_kept`.
+- **New prop gates.** `prop.track_low_share` (≤ 0.25), `prop.track_vs_hand` (≥ 0, or the hand-fixed
+  line at ≥ 0.85 of each frame's best), `prop.track_evidence` (≥ 0.5) and `prop.track_off_forearm`
+  (≤ 0.5) stop the stage before the solve, with the free fit back in place;
+  `prop.axis_error_p95_deg` (≤ 15°) and `prop.axis_error_worst3_deg` (≤ 30°) hold the solved hand to
+  the track.
+- **The prop's trade-off.** The term buys the prop's direction with wrist position. A hinge budgets
+  how far the wrist may leave the free fit (`--prop-wrist-px`, default 24 px at H 768, a penalty past
+  it and not a wall); the report gives `prop.hand_shift_px` and `prop.elbow_shift_px`, and the page
+  teaches raising the budget only after looking at `prop_overlay.mp4`.
+- **Windows host notes** (`two-camera.md`). A venv with `--system-site-packages` can inherit a
+  CPU-only torch; a Hugging Face cache needs symlinks, so NTFS and not exFAT; `COPYFILE_DISABLE=1`
+  keeps `._` files out of a tar packed on a Mac; the dataset renders on the training machine with a
+  portable Blender through `--blender`; a job's end is known from a done file it writes, since a match
+  on process command lines can match the waiting command itself.
+- **Failures row** (`character-autorig` `failures.md`). `markers.windows` on a stylised big-head
+  adult, with adult limbs and trunk: a person checks the marker picture, then measures outside the
+  runner with `arp_markers.py --no-window-gate --adjust` and goes on with `autorig.py arp`,
+  `contract` and `deform`, not `all`. The chibi route stays closed to this body.
+- **Bench.** One walk and one strike through `capture`, `prop`, `bake` and, for the walk, `loop`.
+  - Walk: plant coverage 0.07 → 0.42; foot slide p95, read in the belt's frame, 2.1 cm → 0.32 cm;
+    the 34-frame cut passes its gates. Prop axis error p95 14° → 1.0°.
+  - Strike: `two_view_agreement` 0.46 → 0.94, read from the moving joints. Prop axis error p95
+    106° → 6.6°, worst 3-frame mean 8.0°. Its limb reprojection rises from 9.3 to 16.0 px (limit 32);
+    the wrist moves by up to the 24 px budget, the elbow by up to 20 px.
+  - Both clips: the prop stays parented and unkeyed, `brt_drift` 0, and the FBX round trip passes
+    `rig_gate.py`. The prop's far tip goes below the floor by up to 5 mm, on 23-28 frames.
+- **Not verified:** Unity. The limits of `prop.track_evidence` and `prop.track_off_forearm` are set on
+  synthetic clips, where a true prop alone reads at least 0.63 and a clip with no prop at most 0.40.
+  A prop with one or two equally strong extra lines through its grip reads above the limit (lowest
+  0.53) and passes every gate, also with the track on the other line from the first frame or for the
+  whole clip.
+  Known residuals: nothing solves the prop's contact with the ground; a stray line followed for up to
+  three frames, or a line as strong as the prop through the grip, can pass the track; `solve.py` run
+  by hand fits a track that failed its gates, and only the runner stops there; the final solved line
+  is not scored against the pictures; the wrist budget scales with the frame height but the hinge's
+  weight, per pixel, does not; a `prop` run does not invalidate an earlier bake, so `loop` can cut a
+  stale `baked.blend`.
+
 ## 0.55.0
 
 The fit route's rest-pose bake no longer leaves a notch at the shoulder top: positional weights

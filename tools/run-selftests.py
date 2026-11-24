@@ -101,6 +101,7 @@ SELFTESTS = [
     ('humanoid-motion/scripts/twocam/film.py', ['--selftest'], ['numpy', 'cv2']),
     ('humanoid-motion/scripts/twocam/layout.py', ['--selftest'], ['numpy']),
     ('humanoid-motion/scripts/twocam/make_prompt.py', ['--selftest'], ['numpy']),
+    ('humanoid-motion/scripts/twocam/prop_track.py', ['--selftest'], ['numpy', 'cv2', 'torch']),
     ('humanoid-motion/scripts/twocam/skeleton.py', ['--selftest'], ['numpy']),
     ('humanoid-motion/scripts/twocam/solve.py', ['--selftest'], ['numpy', 'torch']),
     ('humanoid-motion/scripts/twocam/train.py', ['--selftest'], ['numpy', 'cv2', 'torch']),

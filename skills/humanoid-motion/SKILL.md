@@ -24,9 +24,11 @@ half cleans, gates and ships it.
 | "The solve pops": `pops` in the solve; `pops_in_source` | `reference/pipeline.md` §4 |
 | Jitter on a clean overlay | raise `solve.py --acc-weight` (`reference/two-camera.md`, Fit) |
 | "Feet slide", "lock the feet"; no plant found | `twocam.py bake`; `reference/pipeline.md` §2 (`--rig-info`) |
+| `plant_coverage_min` fails; a walk filmed in place | `--state walk` at `capture` or `bake`; `reference/two-camera.md` (A walk in place) |
 | `reach_m` or `contact_height_m` fails | `reference/pipeline.md` §4 |
-| Where to cut the walk loop; the loop pops at the seam | `reference/pipeline.md` §2 |
-| A clip without travel for a controller | `blender-retarget` (in place) |
+| Where to cut the walk loop; the loop pops at the seam | `twocam.py loop`; `reference/pipeline.md` §2 |
+| A character holds a prop in the move | `reference/two-camera.md` (A held prop) |
+| Take the travel out of a clip that has it | `blender-retarget` (in place) |
 | Fingers flat or wrong | `reference/hands.md` |
 | Can this clip be sold in the EU? | `reference/pipeline.md` §3; `art-asset-registry` → `reference/licences.md` |
 
@@ -50,13 +52,15 @@ look at), 1 refused input or an error (it stops).
 
 | # | Subcommand | Once per | Writes | Look at before the next |
 |---|---|---|---|---|
-| 1 | `prepare` | character | `rig/rig_info.json`, `rig/twocam.blend` (the painted copy) | the solved bones and feet it lists |
+| 1 | `prepare` (a held prop: `--prop OBJECT`) | character | `rig/rig_info.json`, `rig/twocam.blend` (the painted copy) | the solved bones and feet it lists |
 | 2 | `ref` | character | `ref/ref.png`, the first frame | `ref.inside_frame`, `ref.on_ground` |
 | 3 | `film` | move | `videos/<move>/s<seed>/h3.mp4`, `film.json` (its licence) | **the H3 take itself**: both halves in step, colours unswapped. A bad take is rerolled here, before an hour of training |
 | 4 | `dataset` | character | `dataset/` | `dataset.in_view`, `dataset.written` |
 | 5 | `train` | character (CUDA) | `reader.pt`: 20 epochs, or 12 with `--init` for the next character on about 1,000 new samples | `reader.val_mean_px` |
-| 6 | `capture` | move | `clips/<name>/`: detect → `solve.py --samples-out` (despike on) → `motion_metrics samples.json --pops-min-move 0.03` → `apply_motion --glb` | `overlay.mp4`, `two_view_agreement`, `pops`; exit 2 on `foot_slide_*` is expected, `bake` locks the feet |
-| 7 | `bake` | move | `apply_motion --save keyed.blend` → `contact_bake.py` in Blender, `--legs contract --rig-info rig_info.json` (its `contract_names` find an Auto-Rig Pro rig's bones) `--readings samples.json` → `motion_metrics` on the baked samples; `--render`: `baked.mp4`, front \| side | slide, `reach_m`, `contact_height_m`, `pops` and jitter (what the video has is discounted: `pops_in_source`, `jitter_over_source_mps2`) |
+| 6 | `capture` (a walk or run: `--state walk\|run`) | move | `clips/<name>/`: detect → `solve.py --samples-out` (despike on) → `motion_metrics samples.json --pops-min-move 0.03`, on a walk or run with `--travel-mps auto` → `apply_motion --glb` | `overlay.mp4`, `two_view_agreement`, `pops`; exit 2 on `foot_slide_*` is expected, `bake` locks the feet |
+| 7 | `prop` (a held prop, after `capture`) | move with a prop | `prop_track.py` (`prop_track.json`, `prop_overlay.mp4`) → `solve.py --prop-track` → metrics → GLB; the free fit kept as `*_noprop.*` | the overlay on the prop, `prop.axis_error_*`, `prop.hand_shift_px` (`reference/two-camera.md`, A held prop) |
+| 8 | `bake` (state from `capture`, or `--state`) | move | `apply_motion --save keyed.blend` → `contact_bake.py` in Blender, `--legs contract --rig-info rig_info.json` (its `contract_names` find an Auto-Rig Pro rig's bones) `--readings samples.json`, on a walk or run `--travel-mps auto` → `motion_metrics` on the baked samples; `--render`: `baked.mp4`, front \| side | slide, `plant_coverage_min`, `reach_m`, `contact_height_m`, `pops` and jitter (what the video has is discounted: `pops_in_source`, `jitter_over_source_mps2`) |
+| 9 | `loop` | walk or run | `motion_metrics --loop --pops-min-move 0.03` (`loop.json`) → `contact_bake.py --sample-only --loop-report` (`cut.npz`, `loop.blend`) → `motion_metrics` on the cut (`cut_metrics.json`) | `loop_period_found`, `loop_seam_ratio`, the cut's slide; a failed search stops before the cut |
 
 The prompt for `film` comes from `make_prompt.py` (one action sentence per clip). Training does not
 run on a Mac; read and fit do. The stages, the frame, the reader, the fit and their gates:
@@ -66,8 +70,8 @@ run on a Mac; read and fit do. The stages, the frame, the reader, the fit and th
 
 | # | Stage | Run | Gate |
 |---|---|---|---|
-| 1 | Contact bake | `twocam.py bake`, or `blender -b keyed.blend -P contact_bake.py -- --armature RIG --action ACT --legs contract --rig-info rig_info.json --out baked.blend --samples-out S.npz` | exit 0: slide p95 ≤ 1.5 cm, max ≤ 3 cm, `reach_m`, `contact_height_m` |
-| 2 | Loop cut | `motion_metrics.py S.npz --state walk --loop` → `loop.start/length`; set the action's range; `contact_bake.py ... --sample-only --frame-range A B` on the cut | `loop_period_found`, `loop_periodicity`, `loop_seam_ratio` |
+| 1 | Contact bake | `twocam.py bake`, or `blender -b keyed.blend -P contact_bake.py -- --armature RIG --action ACT --legs contract --rig-info rig_info.json --out baked.blend --samples-out S.npz` (a walk or run: `--travel-mps auto`) | exit 0: slide p95 ≤ 1.5 cm, max ≤ 3 cm, `reach_m`, `contact_height_m` |
+| 2 | Loop cut | `twocam.py loop`, or `motion_metrics.py S.npz --state walk --loop --pops-min-move 0.03 --out loop.json`, then `contact_bake.py ... --sample-only --loop-report loop.json --out loop.blend` on the cut | `loop_period_found`, `loop_periodicity`, `loop_seam_ratio` |
 | 3 | Gate | `motion_metrics.py CUT.npz --state walk --pops-min-move 0.03` (no `--loop`: one period, its seam gated in 2) | exit 0 |
 | 4 | FBX | `blender-character-rig` `bcr_fbx` snapshot → export → reimport, `rig_gate.py` | `rig_gate.py` exit 0 |
 | 5 | Unity | `unity-rigged-character` `SharedSkeletonClipImporter.cs`, `RootBonePath` = `<rig>/Root/Hips` | every binding resolves on every contract character |
@@ -80,9 +84,10 @@ Commands in full, the runner's walk worked through, and what each failure means:
 
 | Path | Role |
 |---|---|
-| `scripts/twocam/twocam.py` | the runner: `prepare`, `ref`, `film`, `dataset`, `train`, `capture`, `bake`; exit 0/2/1 |
+| `scripts/twocam/twocam.py` | the runner: `prepare`, `ref`, `film`, `dataset`, `train`, `capture`, `prop`, `bake`, `loop`; exit 0/2/1 |
 | `scripts/twocam/` | the stages it calls (layout, skeleton, prompt, film, reader, detect, solve, exam, Blender scripts): `reference/two-camera.md` |
-| `scripts/contact_bake.py` | host (BVH) or Blender (action): plants from contact probabilities or the shared plant detector, sole heights from `--rig-info` or a samples file's `sole_offsets` (rig bone names through its `contract_names`), `--readings` carried into the samples, foot point locked per plant, analytic two-bone leg IK, slide before/after through `motion_metrics`; `--sample-only` measures; exit 0/2/1 |
+| `scripts/twocam/prop_track.py` | a held prop's 3D direction from the two views, for `solve.py --prop-track`; `prop.track_*` gates, overlay; exit 0/2/1 |
+| `scripts/contact_bake.py` | host (BVH) or Blender (action): plants from contact probabilities or the shared plant detector, sole heights from `--rig-info` or a samples file's `sole_offsets` (rig bone names through its `contract_names`), `--readings` carried into the samples, foot point locked per plant (in the belt frame with `--travel-mps`), analytic two-bone leg IK, slide before/after through `motion_metrics`; `--sample-only` measures, `--loop-report` samples and saves the cut; exit 0/2/1 |
 | `scripts/bvh_io.py` | BVH read/write/FK and Euler conversions for `contact_bake.py`'s host mode |
 | `reference/two-camera.md` | the front half: the frame, the skeleton, the stages, the reader, the fit, the gates, the exam |
 | `reference/pipeline.md` | the back half: commands, the ledger records, failures and fixes |
@@ -105,7 +110,11 @@ torch (`reference/two-camera.md`).
 - **Look at the take before training.** `film` comes before `dataset` and `train`: a take whose
   halves drift apart is rerolled for a few minutes of filming, not discovered after the reader.
 - **Translation is part of the clip.** The solve moves Hips; `Root` stays at rest until root
-  motion is split off downstream.
+  motion is split off downstream. A walk filmed in place has none to split: its speed is
+  `travel_mps`.
+- **A walk in place stands on a belt.** The prompt keeps the character on one spot, so the
+  stance foot slides back at the walking speed. `--state walk` measures that speed and locks the
+  feet in the belt frame; `plant_coverage_min` catches a walk whose feet were not planted.
 - **Plant once, measure everywhere.** A plant is the shared definition (sole under 4 cm, under
   0.15 m/s ground-relative, 3 frames) or a contact probability ≥ 0.5. The sole is the joint's
   height less its rest height above the ground (`sole_offsets`), and the bake and the gate read the
