@@ -347,7 +347,7 @@ Check the names against the server's `/object_info` first (`comfyui-asset-genera
 
 | Component | Licence | Use here |
 |---|---|---|
-| P-H3-Image (Pruna AI, on MiniMax H3 FL2VA: the FL2VA model, the P-H3 LoRA and VAE) | MiniMax H3 Community License: not in the US, the EU, the UK or South Korea, outputs included; a commercial product shows "MiniMax H3" in its UI; a licensee over USD 20 M yearly revenue needs MiniMax's written authorization; outputs may not train other models | the default paint model (`--backend p-h3`), `licence_source` `p-h3-image-local` |
+| P-H3-Image (Pruna AI, on MiniMax H3 FL2VA: the FL2VA model, the P-H3 LoRA and VAE) | MiniMax H3 Community License: excludes some territories, outputs included; its terms in `art-asset-registry` → `reference/licences.md` | the default paint model (`--backend p-h3`), `licence_source` `p-h3-image-local` |
 | P-H3 text encoder (Qwen3-VL-4B parts) and prompt upsampler (Qwen3.5-9B) | Apache-2.0 | inside the P-H3 graph; the upsampler only with `--upsample` |
 | Qwen-Image-Edit-2511 | Apache-2.0 | the worldwide paint model (`--backend qwen`), `licence_source` `qwen-image-edit-2511` |
 | Qwen-Image-Edit-2511 Lightning LoRA (4-step) | Apache-2.0 | Qwen's 4-step sampler |

@@ -62,11 +62,11 @@ result, project the painted pixels into the UV texture, pick the next camera, re
   higher limit): projected, it would write the prior back as if it were paint.
 - **Steep cameras are not used.** Pitch stays in −40…50°; steeper views come back drawn at eye
   level. Undersides keep the prior.
-- **Licences:** P-H3 runs under the MiniMax H3 Community License: it excludes the US, the EU, the
-  UK and South Korea, outputs included, and a commercial product shows "MiniMax H3" in its UI. For
-  those territories, or worldwide, paint with `--backend qwen` (Apache-2.0, worldwide). `report.json`
-  and `gates.json` carry the licence source, so the territory travels with every texture. No
-  non-commercial rasteriser (projection is numpy); table in `reference/painting.md` §8.
+- **Licences:** P-H3's licence excludes some territories, outputs included; for a game sold in one,
+  or worldwide, paint with `--backend qwen` (Apache-2.0, worldwide). The terms: `art-asset-registry`
+  → `reference/licences.md`. `report.json` and `gates.json` carry the licence source, so the
+  territory travels with every texture. No non-commercial rasteriser (projection is numpy); table in
+  `reference/painting.md` §8.
 
 ## Files
 

@@ -152,34 +152,25 @@ Reading the output:
 ## The Unity check
 
 The round trip proves the file against Blender's own importer. Then import it into a throwaway
-Unity project and read the imported asset before the character is called done:
+Unity project and run the checks of `blender-retarget` → `reference/unity-handoff.md` (The minimal
+validation, step 2) before the character is called done. What this rig adds to them:
 
-1. **Scale.** Model tab: File Scale 1. The root and the armature sit at (1, 1, 1) and the
-   character stands at its authored height. Read three bones' world positions and compare with
-   the snapshot's heads in metres under the axis change, Blender (x, y, z) → Unity (−x, z, −y):
-   they match to the millimetre when scale was applied and the file was exported with
-   `FBX_SCALE_ALL` (the example above). Anything else is unapplied scale in the .blend or an
-   export without `FBX_SCALE_ALL`: fix it there, never with the importer's Scale Factor.
-   `rig_gate.py`'s `scale` and `bone_positions` gates pass with or without that option, so the
-   unit scale is read here, in Unity.
-2. **The clip.** One clip under the expected name (the scene's, or `<rig>|<action>` with
-   all-actions on), frames 1–40 at 24 fps (39 intervals, about 1.63 s), looping from its last
-   frame into its first. The model's default pose in Unity is the clip's first frame, not the
-   rest pose.
-3. **The rig type: Generic.** Rig tab → Generic, Create From This Model. Sample the clip at a
-   contact frame and compare a hand with the same frame in Blender: about a degree with the
-   default Keyframe Reduction, a few hundredths with Anim. Compression Off. Humanoid only when the
-   game needs a body-part mask or IK, and only after measuring its deviation on this clip — on a
-   courier rig it moved bones up to 20° and a hand socket 13–15 cm; the extra `Ear`, `EarTip`
-   and `Tail` bones and very short limbs also need the Configure screen there
-   (`unity-rigged-character` → `reference/unity-import.md` §1).
-4. **The prop.** `Mallet` is a child of `Hand.R` and follows it through the clip. With Optimize
-   Game Objects on, the hand bone or socket survives only when listed in Extra Transforms to
-   Expose, and it then sits directly under the model root, still following the hand.
-5. **Materials.** Base colour and normal arrive bound. The metallic and roughness maps are in the
-   FBX but Unity's material does not bind them: build the metallic/smoothness map in Unity
-   (`unity-rigged-character` → `reference/textures.md`). With embedded textures, check that the
-   bound images are this character's own and not same-named files elsewhere in the project.
+- **Scale.** The armature sits at (1, 1, 1) too and the character stands at its authored height;
+  the heads to compare are the snapshot's. A mismatch is unapplied scale in the .blend or an export
+  without `FBX_SCALE_ALL` (the example above): fix it there, never with the importer's Scale
+  Factor. `rig_gate.py`'s `scale` and `bone_positions` gates pass with or without that option, so
+  the unit scale is read in Unity.
+- **The clip.** Frames 1–40 at 24 fps (39 intervals, about 1.63 s), looping from its last frame
+  into its first.
+- **The rig type.** Rig tab → Generic, Create From This Model. A hand at a contact frame is about a
+  degree off Blender with the default Keyframe Reduction, a few hundredths with Anim. Compression
+  Off. Humanoid only when the game needs a body-part mask or IK, and only after measuring its
+  deviation on this clip — on a courier rig it moved bones up to 20° and a hand socket 13–15 cm;
+  the extra `Ear`, `EarTip` and `Tail` bones and very short limbs also need the Configure screen
+  there (`unity-rigged-character` → `reference/unity-import.md` §1).
+- **The prop.** `Mallet` is a child of `Hand.R` and follows it through the clip.
+- **Embedded textures.** The bound images are this character's own, not same-named files elsewhere
+  in the project.
 
 The import steps themselves — rig type, Avatar, clip settings, the Animator — are in
 `unity-rigged-character` → `reference/unity-import.md`.

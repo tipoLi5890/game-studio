@@ -39,10 +39,6 @@ infer permission to upload private inputs unless the user authorizes those actio
 
 Read only the references relevant to the current request.
 
-`agents/openai.yaml` is host packaging rather than method: it registers this skill
-with the Codex host — display name, one-line summary, and the
-`$comfyui-asset-generation` prompt that invokes it. Nothing below depends on it.
-
 ## Working contract
 
 - Resolve the server URL in this order: explicit `--server`,

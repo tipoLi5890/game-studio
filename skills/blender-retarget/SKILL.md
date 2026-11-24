@@ -29,6 +29,7 @@ instead of by role) or the mode (an arm baked onto FK controls and played in IK)
 | Handing the library to Unity: which skeleton, which clips, what survives the FBX, the minimal validation | `reference/unity-handoff.md` |
 | A worked example: a T-pose stock clip and a pack clip onto the runner | `reference/worked-example.md` |
 | The parameters of one module | its docstring, `scripts/brt_*.py` |
+| A module changed: its tests, on synthetic rigs and stub Auto-Rig Pro operators, headless in Blender | `scripts/tests/`, each run as its docstring says |
 
 > **Convert the frame, prove one clip, then widen.** A wrong conversion is wrong in the same way
 > on every clip, so a batch only multiplies it.

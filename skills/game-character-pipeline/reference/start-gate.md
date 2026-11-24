@@ -140,8 +140,8 @@ generated (S3, `comfyui-asset-generation` `part_views.py`, which runs `hand_view
 
 | Backend | Model | Licence source (`art-asset-registry` → `reference/licences.md`) | For |
 |---|---|---|---|
-| `p-h3`, the repaint default | P-H3-Image, built on MiniMax H3, local weights | `p-h3-image-local`: excludes the US, the EU, the UK and Korea, outputs included; a commercial game shows "MiniMax H3" in its UI; above USD 20 million yearly revenue, MiniMax's prior written authorization; no output used to improve another AI model | a game sold only outside those four |
-| `qwen` | Qwen-Image-Edit-2511, local weights, Apache-2.0 | `qwen-image-edit-2511`: worldwide | a game sold worldwide or in any of the four |
+| `p-h3`, the repaint default | P-H3-Image, built on MiniMax H3, local weights | `p-h3-image-local`: excludes some territories, outputs included | a game sold in none of them |
+| `qwen` | Qwen-Image-Edit-2511, local weights, Apache-2.0 | `qwen-image-edit-2511`: worldwide | a game sold worldwide or in an excluded territory |
 
 Write `Sales territory:` in `ART_DIRECTION.md` before the first redraw, and pick the backend from
 it. Every run writes its `licence_source` into its report; S13 records it, and `check` follows the

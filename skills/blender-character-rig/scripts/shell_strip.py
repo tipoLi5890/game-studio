@@ -56,7 +56,8 @@ winding, rims closed by fans, a rim of a piece wound both ways walked either way
 A file this does not read (no TEXCOORD_0, several meshes or primitives, morph targets, Draco or meshopt,
 sparse accessors) is refused: pass false, exit 2.
 
-Needs the mesh-texture-paint skill beside this one (scripts/mvtex.py: the GLB reader and fibonacci_dirs).
+Needs the mesh-texture-paint skill beside this one (scripts/mvtex.py: the GLB reader, fibonacci_dirs and
+behind_partner).
 
 Exit codes: 0 every gate passed, 2 a gate failed or the input was refused, 1 usage.
 """
@@ -78,7 +79,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MVTEX_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "mesh-texture-paint", "scripts"))
 
 SHELL_GAP = 0.006          # x largest extent: how far behind a triangle its back-to-back partner may sit
-PARTNER_COS = -0.5         # partner normals at least 120 degrees apart
 FOLD_COS = -0.25           # a shared edge whose normals turn more than ~105 degrees is a fold: no labels cross
 TEX_RES = 1024             # UV raster for the texture gates
 CHECK_SIZE = 512           # check views render at least this size
@@ -261,73 +261,6 @@ def face_normals(v, f):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-20)
 
 
-def behind_partner(v, f, fn, gap):
-    """For each triangle, the first triangle hit by a ray from its centroid along -normal within gap that
-    faces the other way (-1 when none), and the hit distance."""
-    nf = len(f)
-    tri = v[f]
-    cen = tri.mean(1)
-    cell = gap
-    lo = np.floor(tri.min(1) / cell).astype(np.int64)
-    hi = np.floor(tri.max(1) / cell).astype(np.int64)
-    base = np.minimum(lo.min(0), np.floor((cen - fn * gap).min(0) / cell).astype(np.int64)) - 1
-    ext = hi - lo + 1
-    span = np.maximum(hi.max(0), np.floor((cen + gap).max(0) / cell).astype(np.int64)) - base + 2
-    cnt = ext.prod(1)
-    owner = np.repeat(np.arange(nf), cnt)
-    k = np.arange(cnt.sum()) - np.repeat(np.cumsum(cnt) - cnt, cnt)
-    ex, ey = ext[owner, 0], ext[owner, 1]
-    cx = lo[owner, 0] + k % ex - base[0]
-    cy = lo[owner, 1] + (k // ex) % ey - base[1]
-    cz = lo[owner, 2] + k // (ex * ey) - base[2]
-    keys = (cx * span[1] + cy) * span[2] + cz
-    o = np.argsort(keys, kind="stable")
-    keys, owner = keys[o], owner[o]
-    steps = np.linspace(0.0, 1.0, 9)
-    pts = cen[:, None, :] - fn[:, None, :] * (steps[None, :, None] * gap)
-    pc = np.floor(pts / cell).astype(np.int64) - base
-    qk = (pc[..., 0] * span[1] + pc[..., 1]) * span[2] + pc[..., 2]
-    qi = np.repeat(np.arange(nf), len(steps))
-    qk = qk.ravel()
-    pair = np.unique(qi * (span.prod() + 1) + qk)
-    qi, qk = pair // (span.prod() + 1), pair % (span.prod() + 1)
-    s0 = np.searchsorted(keys, qk, "left")
-    s1 = np.searchsorted(keys, qk, "right")
-    n = s1 - s0
-    q = np.repeat(qi, n)
-    c = owner[np.repeat(s0, n) + (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n))]
-    keep = (q != c) & (np.einsum("ij,ij->i", fn[q], fn[c]) < PARTNER_COS)
-    q, c = q[keep], c[keep]
-    pc2 = np.unique(q.astype(np.int64) * nf + c)
-    q, c = pc2 // nf, pc2 % nf
-    partner = np.full(nf, -1, np.int64)
-    dist = np.full(nf, np.nan)
-    if not q.size:
-        return partner, dist
-    o_, dvec = cen[q], -fn[q]
-    a = tri[c, 0]
-    e1, e2 = tri[c, 1] - a, tri[c, 2] - a
-    h = np.cross(dvec, e2)
-    det = np.einsum("ij,ij->i", e1, h)
-    good = np.abs(det) > 1e-18
-    inv = np.where(good, 1.0 / np.where(good, det, 1.0), 0.0)
-    sv = o_ - a
-    u = inv * np.einsum("ij,ij->i", sv, h)
-    qv = np.cross(sv, e1)
-    w = inv * np.einsum("ij,ij->i", dvec, qv)
-    t = inv * np.einsum("ij,ij->i", e2, qv)
-    eps = 1e-6
-    hit = good & (u >= -eps) & (w >= -eps) & (u + w <= 1 + eps) & (t > 0.05 * gap) & (t <= gap)
-    q, c, t = q[hit], c[hit], t[hit]
-    o = np.lexsort((t, q))
-    q, c, t = q[o], c[o], t[o]
-    first = np.ones(q.size, bool)
-    first[1:] = q[1:] != q[:-1]
-    partner[q[first]] = c[first]
-    dist[q[first]] = t[first]
-    return partner, dist
-
-
 def smooth_edges(v, f, fn):
     """Triangle pairs sharing a manifold edge (exactly two triangles, vertices welded by position) whose
     normals do not fold over."""
@@ -363,7 +296,7 @@ def classify(v, f, views=512, size=256):
     for d in mvtex.fibonacci_dirs(views):
         ids = ortho_ids(v, f, d, center, radius, size)
         seen[ids[ids >= 0]] = True
-    partner, dist = behind_partner(v, f, fn, gap)
+    partner, dist = mvtex.behind_partner(v, f, fn, gap)
     label = np.where(seen, OUTER, 0)
     has = partner >= 0
     label[(~seen) & has & seen[np.where(has, partner, 0)]] = INNER

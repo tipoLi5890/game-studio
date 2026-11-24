@@ -111,11 +111,8 @@ The contract report's `retarget_map` feeds `deform_gate.py --map` and `blender-r
 | every marker inside its body's windows (adult, `--body skirt`, `--body chibi`), or confirmed by the AI | a marker outside them |
 | one body mesh, limbs clear of the torso | (both need stage 1 to pass: no route rigs fused limbs well) |
 
-**Check the Blender version first.** Auto-Rig Pro lists support up to Blender 5.2. On any newer
-Blender, run `blender -b --python scripts/tests/test_arp_pipeline.py` (without
-`--factory-startup`) before the first character: it must end `16/16 passed`. If append, Match,
-bind or export fails there, rig in Blender 5.2 (same scripts, same gates) or take the hand-built
-route.
+**Check the Blender version first:** on a Blender newer than 5.2, the pipeline test must pass
+before the first character (`reference/arp-pipeline.md` → "Before the call").
 
 The hand-built route builds `contract_bones` from the same markers with `blender-character-rig`'s
 modules and gates it the same way (`reference/hand-built-route.md`).
@@ -131,10 +128,8 @@ With stage 2, Go!'s finger references replace a `fixed` hand (`fingers.mode` `ai
 
 ## Upgrade track — after the demo, decided by a person
 
-A person, never a gate, picks an approved demo character; a paid cloud service regenerates
-**only its mesh**, which is normalised and comes back to stage 1 and the same local stages. The
-skeleton is the contract, so the demo's clips play on it unchanged. Record the new mesh in
-`art-asset-registry` with its own licence; the rig keeps `auto-rig-pro`.
+A cloud mesh comes back to stage 1 and the same local stages, on the same contract:
+`game-character-pipeline` → `reference/start-gate.md` §4.
 
 ## Scope — what this skill does NOT do
 

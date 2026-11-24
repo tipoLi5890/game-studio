@@ -85,11 +85,9 @@ use that skill's `ph3_paint.py GUIDE REF OUT --prompt ...` (its
 | Prompt upsampler (optional, off by default) | `text_encoders` | `p-h3-image_prompt_upsampler_w4a8.safetensors` | Apache-2.0 (Qwen3.5-9B) |
 | VAE | `vae` | `p-h3-image_vae_int8_convrot.safetensors` | MiniMax H3 Community License |
 
-The MiniMax H3 Community License excludes some territories, outputs included, asks a commercial
-product to name MiniMax H3 in its UI, needs MiniMax's written authorization above a revenue threshold
-and forbids training other models on the outputs: the ledger's licence source is `p-h3-image-local`
-(`art-asset-registry` → `reference/licences.md`); a game sold in an excluded territory uses
-`--backend qwen` (`qwen-image-edit-2511`).
+The MiniMax H3 Community License excludes some territories, outputs included: the ledger's licence
+source is `p-h3-image-local`, its terms in `art-asset-registry` → `reference/licences.md`; a game
+sold in an excluded territory uses `--backend qwen` (`qwen-image-edit-2511`).
 
 It is its own model family although it loads the H3 video FL2VA file: the LoRA, text encoder and VAE
 differ, so free before switching to or from H3 video, Qwen image edit, Qwen-Image-Layered or 3D.

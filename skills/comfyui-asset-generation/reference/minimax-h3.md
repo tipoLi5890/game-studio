@@ -5,10 +5,10 @@ the available inputs and the control wanted:
 
 | Mode | Node and model family | Use when |
 |---|---|---|
-| T2V | `MiniMaxH3ImageToVideo`, FL2VA | No image is supplied |
+| T2V | `MiniMaxH3ImageToVideo`, FL2VA | No image is supplied: `templates/minimax_h3_t2v_api.json` |
 | I2V / FL2V | `MiniMaxH3ImageToVideo`, FL2VA | A first frame, last frame, or both are supplied: `templates/minimax_h3_i2v_api.json` for a first frame, `templates/minimax_h3_fl2v_api.json` for both |
-| R2V | `MiniMaxH3ReferenceToVideo`, REF2VA | Images, videos, or audio are semantic identity/style/motion references |
-| Multi-frame | R2V plus `MiniMaxH3AddGuide`, REF2VA | Exact stills or clips must occur at particular output frames |
+| R2V | `MiniMaxH3ReferenceToVideo`, REF2VA | Images, videos, or audio are semantic identity/style/motion references: `templates/minimax_h3_r2v_api.json` |
+| Multi-frame | R2V plus `MiniMaxH3AddGuide`, REF2VA | Exact stills or clips must occur at particular output frames: `templates/minimax_h3_multiframe_api.json` |
 
 ## Duration and sampling
 

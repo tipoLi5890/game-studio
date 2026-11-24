@@ -2,6 +2,27 @@
 
 Versions are the plugin's, in `.claude-plugin/plugin.json`.
 
+## 0.56.1
+
+A tidy-up of the character and art skills: facts stated in one place, one copy of a shared function,
+tests that run. No method, gate limit or default changes.
+
+- **Licence terms in one place.** The P-H3-Image terms live in `art-asset-registry` →
+  `reference/licences.md`; `game-character-pipeline` (`start-gate.md`), `mesh-texture-paint`
+  (`SKILL.md`, `pipeline.md`, `painting.md`) and `comfyui-asset-generation` (`server-inventory.md`)
+  keep the one-line rule (an excluded territory → `--backend qwen`) and point there.
+- **`behind_partner` once.** `shell_strip.py` calls `mvtex.behind_partner` through the edge it
+  already declares; its own copy and `PARTNER_COS` are gone.
+- **The retarget tests run.** The nine Blender tests in `blender-retarget/scripts/tests/` are rows
+  of `run-selftests.py` (`--blender`), and `SKILL.md` names the folder.
+- **The Unity check once.** `blender-character-rig` → `reference/fbx-export.md` points at
+  `blender-retarget` → `reference/unity-handoff.md` and keeps what a hand-built rig adds.
+- **Smaller routers.** `character-autorig/SKILL.md` points at `arp-pipeline.md` for the Blender
+  version and at `game-character-pipeline` → `reference/start-gate.md` for the upgrade track.
+- **Corrections.** `minimax-h3.md` names the T2V, R2V and multi-frame templates;
+  `cross-skill-deps.txt` no longer calls `--backend p-h3` the default of `part_views.py` and
+  `hand_views.py` (it is `qwen`); `split_.log` is removed.
+
 ## 0.56.0
 
 A walk filmed on one spot now bakes and loops, and a held prop points where the video shows it. The

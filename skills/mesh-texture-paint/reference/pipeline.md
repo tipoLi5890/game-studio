@@ -127,12 +127,11 @@ python3 "$MTP/paint_loop.py" out/backpack_r01/backpack.glb \
 ```
 
 **Backend.** Both runs paint with P-H3-Image, the default, which shows unpainted surface flat grey
-(its default context; Qwen's is the prior, `painting.md` §5). Its licence excludes the US, the EU, the
-UK and South Korea (outputs included) and asks a commercial product to show "MiniMax H3" in its UI:
-check the game's sales territory (`ART_DIRECTION.md`, `art-asset-registry`) before the first run, and
-for any of those territories, or worldwide, add `--backend qwen` (Apache-2.0). The run records its
-backend and licence source in `report.json` and `gates.json` (`painting.md` §8); a texture painted
-with the wrong one is repainted, not relabelled.
+(its default context; Qwen's is the prior, `painting.md` §5). Its licence excludes some territories,
+outputs included (`art-asset-registry` → `reference/licences.md`): check the game's sales territory
+(`ART_DIRECTION.md`) before the first run, and for an excluded territory, or worldwide, add
+`--backend qwen` (Apache-2.0). The run records its backend and licence source in `report.json` and
+`gates.json` (`painting.md` §8); a texture painted with the wrong one is repainted, not relabelled.
 
 ```bash
 python3 "$MTP/paint_loop.py" out/runner_r01/runner.glb --backend qwen \
