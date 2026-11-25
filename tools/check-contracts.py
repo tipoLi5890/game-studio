@@ -11,18 +11,19 @@ Four checks, each over the whole repository:
              end.samples equal to the number of samples. A `.npz` (motion-samples/1 as
              contact_bake writes it: positions, names, fps, optional contacts, reading_joints,
              reading_names and a JSON `meta`) is rebuilt as motion_metrics reads it, its array
-             shapes checked, and validated the same way. Fenced JSON examples in skills/**/*.md
+             shapes checked, and validated the same way. Fenced JSON examples in plugins/*/skills/**/*.md
              that carry a known stamp are validated the same way. Rows whose dependencies are
              missing print SKIP, as in tools/run-selftests.py, whose table this reuses.
   flags      each long flag in a documented command line (`scripts/....py --flag` inside a code
-             block in skills/**/*.md) is a string the script's source defines; each documented
+             block in plugins/*/skills/**/*.md) is a string the script's source defines; each documented
              `-executeMethod Ns.Class.Method` names a `static void|int|Task Method(` in a class
-             of that name, in shipped C# under skills/ or in a C# block of the docs.
+             of that name, in shipped C# under a plugin's skills/ or in a C# block of the docs.
   deps       a skill script that reaches into another skill (a path built from the other skill's
              name, `skills/B/...` or `../B/...`) is declared in tools/cross-skill-deps.txt, and
-             every path declared there exists.
+             every path declared there exists. The two skills must be in the same plugin: an
+             edge across plugins fails, declared or not, since a plugin installs without the others.
   versions   every token in VERSIONS.md's Token column names a value a skill may carry for that
-             key; every occurrence of a tracked key in skills/ (a package pin, a package version
+             key; every occurrence of a tracked key in the plugins' skills (a package pin, a package version
              in a table row or next to the name, a targetSdkVersion/minSdkVersion assignment)
              carries one of those values.
 
@@ -49,8 +50,9 @@ import shlex
 import sys
 import tempfile
 
+import plugins
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SKILLS = ROOT / 'skills'
 SCHEMAS = ROOT / 'schemas'
 DEPS_FILE = ROOT / 'tools' / 'cross-skill-deps.txt'
 VERSIONS = ROOT / 'VERSIONS.md'
@@ -87,7 +89,12 @@ def rel(p: pathlib.Path) -> str:
 
 
 def skill_names() -> set:
-    return {d.name for d in SKILLS.iterdir() if d.is_dir()}
+    return plugins.skill_names()
+
+
+def skill_files(pattern: str) -> list:
+    """Every file matching pattern under any skill of any plugin, sorted by path."""
+    return sorted(f for d in plugins.skill_dirs() for f in d.rglob(pattern))
 
 
 def _no_constants(name):
@@ -274,7 +281,7 @@ def check_file(validators, path: pathlib.Path, rep: Report) -> bool:
 def check_doc_examples(validators, rep: Report) -> int:
     """Fenced JSON in the docs that carries a known stamp must validate. Returns how many."""
     n = 0
-    for md in sorted(SKILLS.rglob('*.md')):
+    for md in skill_files('*.md'):
         for info, body, line in fenced_blocks(md.read_text(encoding='utf-8')):
             if info not in ('json', 'jsonl', 'jsonc', ''):
                 continue
@@ -318,9 +325,9 @@ def check_outputs(rep: Report, blender, only_rows) -> None:
     for path, argv, deps in runner.SELFTESTS:
         if only_rows and only_rows not in path:
             continue
-        script = SKILLS / path
+        script = plugins.skill_path(path)
         if not script.is_file():
-            rep.broken(f'outputs: skills/{path} is in run-selftests but missing')
+            rep.broken(f'outputs: {path} is in run-selftests but missing')
             continue
         src = script.read_text(encoding='utf-8', errors='replace')
         if not HANDS_OFF.search(src):
@@ -406,7 +413,7 @@ def defined_flags(script: pathlib.Path, cache={}) -> set:
 
 
 def resolve_script(token: str, own_skill: str, names: set):
-    """The skills/ file a documented script names, or None. A path with scripts/ in it is read
+    """The file under a plugin's skills/ a documented script names, or None. A path with scripts/ in it is read
     as that skill's (or this doc's skill's) script; a bare `name.py` is looked up by name in
     this skill's scripts/, then in every skill's, and must be unique."""
     token = token.strip('"\'`')
@@ -414,14 +421,14 @@ def resolve_script(token: str, own_skill: str, names: set):
     skill = m.group(1) if m and m.group(1) in names else own_skill
     if m or 'scripts/' in token:
         tail = m.group(2) if m else token.split('scripts/', 1)[1]
-        cand = SKILLS / skill / 'scripts' / tail
+        cand = plugins.find_skill(skill) / 'scripts' / tail
         if cand.is_file():
             return cand
     name = pathlib.Path(token).name
-    own = SKILLS / skill / 'scripts'
+    own = plugins.find_skill(skill) / 'scripts'
     hits = sorted(own.rglob(name)) if own.is_dir() else []
     if len(hits) != 1:
-        hits = sorted(SKILLS.glob(f'*/scripts/**/{name}'))
+        hits = sorted(h for d in plugins.skill_dirs() for h in (d / 'scripts').glob(f'**/{name}'))
     return hits[0] if len(hits) == 1 else None
 
 
@@ -468,10 +475,10 @@ def csharp_sources() -> list:
     """(where, code, declarations) of shipped C# and of each doc's C# blocks. A doc may name its
     class and namespace in prose and show only the methods, so its declarations are its text."""
     out = []
-    for f in sorted(SKILLS.rglob('*.cs')):
+    for f in skill_files('*.cs'):
         src = f.read_text(encoding='utf-8', errors='replace')
         out.append((rel(f), src, src))
-    for md in sorted(SKILLS.rglob('*.md')):
+    for md in skill_files('*.md'):
         text = md.read_text(encoding='utf-8')
         code = '\n'.join(body for info, body, _ in fenced_blocks(text) if info in ('csharp', 'cs', 'c#'))
         if code:
@@ -489,7 +496,7 @@ def check_command(toks: list, where: str, own: str, names: set, rep: Report) -> 
         script = resolve_script(bare, own, names)
         if script is None:
             if SCRIPT_TOKEN.match(bare):
-                rep.bad(f'flags: {where}: {bare} names no script under skills/')
+                rep.bad(f'flags: {where}: {bare} names no script in any plugin')
             continue    # a bare name.py that is not a skill script: the reader's own tool
         commands += 1
         have = defined_flags(script)
@@ -509,8 +516,8 @@ def check_command(toks: list, where: str, own: str, names: set, rep: Report) -> 
 def check_flags(rep: Report) -> None:
     names = skill_names()
     commands = flags_checked = 0
-    for md in sorted(SKILLS.rglob('*.md')):
-        own = md.relative_to(SKILLS).parts[0]
+    for md in skill_files('*.md'):
+        own = plugins.rel_to_skills(md).split('/')[0]
         text = md.read_text(encoding='utf-8')
         units = []      # (line no, command text)
         for info, body, line in fenced_blocks(text):
@@ -524,7 +531,7 @@ def check_flags(rep: Report) -> None:
             flags_checked += f
     sources = csharp_sources()
     targets = found = 0
-    for md in sorted(SKILLS.rglob('*.md')):
+    for md in skill_files('*.md'):
         for no, text in enumerate(md.read_text(encoding='utf-8').splitlines(), 1):
             for target in EXECUTE.findall(text):
                 if target in PROJECT_CODE:
@@ -542,7 +549,7 @@ def check_flags(rep: Report) -> None:
                     found += 1
                 else:
                     rep.bad(f'flags: {rel(md)}:{no}: -executeMethod {target}: no static {method}() in a '
-                            f'class {cls}{" in " + prefix if prefix else ""} in skills/ C# or a doc C# block')
+                            f'class {cls}{" in " + prefix if prefix else ""} in C# under the plugins or a doc C# block')
     print(f'flags: {commands} documented commands, {flags_checked} flags, '
           f'{found}/{targets} -executeMethod targets found')
 
@@ -610,7 +617,10 @@ def shell_refs(path: pathlib.Path, own: str, names: set) -> set:
 
 
 def read_declared(rep: Report) -> dict:
-    """{(source, target skill): (target path, reason)} from cross-skill-deps.txt."""
+    """{(source, target skill): [(target path, reason), ...]} from cross-skill-deps.txt.
+
+    Paths are `<skill>/<path>`, resolved in whichever plugin carries the skill. Several rows may
+    name one edge (a source that reads two files of the same skill)."""
     out = {}
     if not DEPS_FILE.is_file():
         rep.bad(f'deps: {rel(DEPS_FILE)} is missing')
@@ -624,12 +634,23 @@ def read_declared(rep: Report) -> dict:
             rep.bad(f'deps: {rel(DEPS_FILE)}:{no}: not "SOURCE -> TARGET | reason"')
             continue
         src, tgt, why = m.groups()
+        known = True
         for p in (src, tgt):
-            if not (SKILLS / p).exists():
-                rep.bad(f'deps: {rel(DEPS_FILE)}:{no}: skills/{p} does not exist')
+            try:
+                exists = plugins.skill_path(p).exists()
+            except plugins.PluginsError:
+                exists = False
+            if not exists:
+                known = False
+                rep.bad(f'deps: {rel(DEPS_FILE)}:{no}: {p} does not exist in any plugin')
         if src.split('/')[0] == tgt.split('/')[0]:
             rep.bad(f'deps: {rel(DEPS_FILE)}:{no}: {src} and {tgt} are in the same skill')
-        out[(src, tgt.split('/')[0])] = (tgt, why)
+        if known:
+            a, b = plugins.plugin_of(src.split('/')[0]), plugins.plugin_of(tgt.split('/')[0])
+            if a.name != b.name:
+                rep.bad(f'deps: {rel(DEPS_FILE)}:{no}: {src} ({a.name}) -> {tgt} ({b.name}) crosses plugins; '
+                        'a plugin installs without the others, so no code may depend across them')
+        out.setdefault((src, tgt.split('/')[0]), []).append((tgt, why))
     return out
 
 
@@ -638,9 +659,10 @@ def check_deps(rep: Report) -> None:
     declared = read_declared(rep)
     detected = set()
     for skill in sorted(names):
-        sdir = SKILLS / skill / 'scripts'
+        sdir = plugins.find_skill(skill) / 'scripts'
         if not sdir.is_dir():
             continue
+        mine = plugins.plugin_of(skill).name
         for f in sorted(sdir.rglob('*')):
             if '__pycache__' in f.parts or not f.is_file():
                 continue
@@ -650,14 +672,18 @@ def check_deps(rep: Report) -> None:
                 refs = shell_refs(f, skill, names)
             else:
                 continue
-            src = f.relative_to(SKILLS).as_posix()
+            src = plugins.rel_to_skills(f)
             for b in sorted(refs):
                 detected.add((src, b))
-                if (src, b) not in declared:
-                    rep.bad(f'deps: skills/{src} reaches into {b} but tools/cross-skill-deps.txt does not declare it')
+                theirs = plugins.plugin_of(b).name
+                if theirs != mine:
+                    rep.bad(f'deps: {src} ({mine}) reaches into {b} ({theirs}): no code may depend across plugins')
+                elif (src, b) not in declared:
+                    rep.bad(f'deps: {src} reaches into {b} but tools/cross-skill-deps.txt does not declare it')
     for key in sorted(set(declared) - detected):
         print(f'WARN deps: {key[0]} -> {key[1]} is declared but not detected (stale, or a path the detector cannot see)')
-    print(f'deps: {len(detected)} cross-skill references, {len(declared)} declared')
+    rows = sum(len(v) for v in declared.values())
+    print(f'deps: {len(detected)} cross-skill references, {len(declared)} declared ({rows} rows)')
 
 
 # --------------------------------------------------------------------------------- versions
@@ -744,7 +770,7 @@ def check_versions(rep: Report) -> None:
     keys = read_tokens(rep)
     checked = 0
     exts = {'.md', '.cs', '.json', '.py', '.sh', '.txt', '.yml', '.yaml', '.gradle', '.kts', '.example'}
-    for f in sorted(SKILLS.rglob('*')):
+    for f in skill_files('*'):
         if not f.is_file() or f.suffix not in exts or '__pycache__' in f.parts:
             continue
         text = f.read_text(encoding='utf-8', errors='replace')
@@ -757,7 +783,7 @@ def check_versions(rep: Report) -> None:
                 if not value_ok(val, kinds[kind]):
                     rep.bad(f'versions: {rel(f)}:{no}: {key} {val} is not a VERSIONS.md {kind} '
                             f'({", ".join(sorted(kinds[kind]))})')
-    print(f'versions: {len(keys)} tracked keys, {checked} occurrences in skills/')
+    print(f'versions: {len(keys)} tracked keys, {checked} occurrences in the plugins')
 
 
 # ------------------------------------------------------------------------------------- main
@@ -795,4 +821,4 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(plugins.guarded(main))

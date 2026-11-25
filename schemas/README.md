@@ -20,7 +20,7 @@ misread the file. Adding an optional key does not need a new version.
 | The rig exam's files (`NAME.truth.json`, `fault.json`, `exam.json`) | [`exam-1.json`](exam-1.json) | `character-autorig` `rig_exam.py` (`reference`, `faults`, `score`), `rig_exam_blender.py` (`cast`) | `rig_exam.py score`, `bench` |
 | One version's rig readings, `<label>.bench.json` | [`bench-1.json`](bench-1.json) | `character-autorig` `rig_exam.py bench` | `rig_exam.py compare` |
 | A pre-review of one review sheet `NAME.review.json` | [`review-1.json`](review-1.json) | `codex-visual` `prereview.py` (`new`, `answer`, `check`) | `prereview.py check`, `registry_ingest.py` |
-| A rest skeleton (`<fbx>.skeleton.json`, `contract_map.py contract/bvh --out`) | [`skeleton-1.json`](skeleton-1.json) | `unity-rigged-character` `contract_map.py contract`, `bvh`; `blender-retarget` `brt_arp.py` `pipeline`/`export`; `humanoid-motion` `twocam/skeleton.py` (`demo_skeleton`) | `contract_map.py map`, `suggest`; `twocam/skeleton.py rig-info` |
+| A rest skeleton (`<fbx>.skeleton.json`, `contract_map.py contract/bvh --out`) | [`skeleton-1.json`](skeleton-1.json) | `blender-retarget` `contract_map.py contract`, `bvh`, `brt_arp.py` `pipeline`/`export`; `humanoid-motion` `twocam/skeleton.py` (`demo_skeleton`) | `contract_map.py map`, `suggest`; `twocam/skeleton.py rig-info` |
 | One clip's joint positions (`samples.json`, or `.npz` with a JSON `meta`) | [`motion-samples-1.json`](motion-samples-1.json) | `humanoid-motion` `twocam/solve.py --samples-out` (JSON), `contact_bake.py --samples-out` (NPZ) | `blender-retarget` `motion_metrics.py`, `clip_metrics.py`; `contact_bake.py --rig-info`, `--readings` |
 
 ## frames/1

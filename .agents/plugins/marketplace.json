@@ -1,15 +1,24 @@
 {
-  "name": "unity-dev",
-  "description": "Unity 6 game development skills for AI coding agents — sixty-one load-by-situation skills covering the loop from an empty project to a verified artifact.",
+  "name": "game-studio",
+  "description": "A game studio as plugins: engine-neutral asset generation, rigging and motion (game-assets) and Unity 6 development (unity-dev), each a set of load-by-situation skills.",
   "plugins": [
     {
-      "name": "unity-dev",
-      "description": "Unity 6 game development: sixty-one load-by-situation skills from an empty project to a verified build. Start here: unity-gameplay for gameplay, unity-game-ui for UI, game-character-pipeline for a rigged character from an image, unity-live-services for backend, online and monetisation.",
+      "name": "game-assets",
+      "description": "AI and Blender asset generation for games: concept art and sprites, a rigged character from an image, humanoid motion, mesh textures, sprites from video and an asset registry, as engine-neutral files handed to an engine plugin. Start here: game-character-pipeline for a rigged character from an image.",
       "source": {
         "source": "local",
-        "path": "."
+        "path": "./plugins/game-assets"
       },
-      "homepage": "https://github.com/tipoLi5890/unity-dev-skills"
+      "homepage": "https://github.com/tipoLi5890/game-studio"
+    },
+    {
+      "name": "unity-dev",
+      "description": "Unity 6 game development: fifty-one load-by-situation skills from an empty project to a verified build. Start here: unity-gameplay for gameplay, unity-game-ui for UI, unity-live-services for backend, online and monetisation.",
+      "source": {
+        "source": "local",
+        "path": "./plugins/unity-dev"
+      },
+      "homepage": "https://github.com/tipoLi5890/game-studio"
     }
   ]
 }

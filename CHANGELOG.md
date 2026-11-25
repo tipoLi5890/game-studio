@@ -1,6 +1,58 @@
 # Changelog
 
-Versions are the plugin's, in `.claude-plugin/plugin.json`.
+Versions are each plugin's own, in `plugins/<name>/.claude-plugin/plugin.json`; the plugins release together.
+
+## 0.57.0
+
+The repository is now a marketplace, `game-studio`, with two plugins you install by need: the asset,
+character and motion skills that make engine-neutral files, and the Unity skills that use them. No
+method, gate limit or default changes; skills moved and the tooling learned about more than one plugin.
+
+- **Two plugins.** `game-assets` (10 skills: `art-asset-registry`, `blender-character-rig`,
+  `blender-retarget`, `character-autorig`, `codex-visual`, `comfyui-asset-generation`,
+  `game-character-pipeline`, `humanoid-motion`, `mesh-texture-paint`, `sprite-from-video`) and
+  `unity-dev` (51 skills, every `unity-*` one). Both are at 0.57.0. The skills live under
+  `plugins/<name>/skills/`; the root `.claude-plugin/plugin.json` is gone, each plugin has its own
+  manifest, and the marketplace lists both.
+- **Renamed, with a migration.** The repository is `tipoLi5890/game-studio` (GitHub redirects the old
+  URL) and the marketplace is `game-studio`, no longer `unity-dev`. To move: `claude plugin
+  marketplace remove unity-dev`, `claude plugin marketplace add tipoLi5890/game-studio`, then
+  `claude plugin install game-assets@game-studio` and `claude plugin install unity-dev@game-studio`
+  for the plugins you want; the old single plugin's skills are split across the two. The four READMEs
+  show the same steps, a Plugins table, and the skill tables grouped by plugin.
+- **`contract_map.py` and the humanoid contract moved to `blender-retarget`.** `scripts/contract_map.py`
+  and `reference/humanoid-contract.md` came from `unity-rigged-character`: they hold Blender bone
+  names and are the one piece of code the asset side called in the Unity side (`autorig.py` and
+  `test_arp_pipeline.py`), so `game-assets` no longer reaches into `unity-dev`. Their selftest row,
+  CI usage probe, `cross-skill-deps.txt` rows and the `schemas/README.md` writer entries moved with
+  them. The Unity C# still reads only the `--unity-out` file and is untouched; the Mixamo scripts stay
+  in `unity-rigged-character`.
+- **Tooling for N plugins** (`tools/`). `plugins.py` reads the marketplace and is the one place that
+  finds skills (`python3 tools/plugins.py` lists plugins, `find NAME` prints a skill's directory); it
+  fails on a missing source or manifest, a duplicate plugin and a skill name two plugins both carry.
+  Every tool and CI step goes through it, so run-selftests rows, the CI script table, `# targets:`
+  lines and `cross-skill-deps.txt` keep their `<skill>/...` form and a later plugin needs no tool edit.
+  `lint-skills.py` keeps the 8,000-character skill-listing budget per plugin and for any two plugins
+  installed together (they share one listing). `plugins.py` fails on a directory under `plugins/`
+  that the marketplace does not list, and every tool turns its errors into one `ERROR` line. A
+  cross-skill dependency across plugins fails `check-contracts.py` whether declared or not, and so does
+  a filesystem path from one plugin's docs into another's skill; a doc points across plugins in the
+  arrow form, and a new `## Hand-off to an engine` section is a routing section for `game-assets`
+  skills; the first mention of a sibling plugin's skill is tagged "(`<plugin>` plugin)", and
+  `check-consistency.py` checks that the tag names the skill's real owner. It also checks that each
+  plugin's version is in the top heading here.
+- **Generated Codex manifests and root copies.** `tools/sync-codex-manifests.py` writes
+  `plugins/<name>/.codex-plugin/plugin.json`, copies of `LICENSE`, `THIRD_PARTY_NOTICES.md`,
+  `VERSIONS.md` and `schemas/` into each plugin (a plugin installs on its own, so the files its skills
+  cite travel with it) and `.agents/plugins/marketplace.json`, from the Claude-format files; CI fails
+  on any uncommitted or untracked generated file. The CI manifest check parses the marketplace and a
+  manifest pair per plugin. The schemas' `$id`
+  and the badges point at the new repository; `THIRD_PARTY_NOTICES.md` paths follow the move.
+- **Deliberately not renamed.** The `UNITY_DEV_*` environment variables, the `~/.cache/unity-dev`
+  cache directory, the `UnityDev.*` C# namespaces and the compile-check assembly names keep their
+  names: renaming them would break setups that already use them.
+- **Planned, not built.** Further plugins (Godot, Unreal, web games with three.js and Phaser) would
+  each be a directory, a manifest and a marketplace entry.
 
 ## 0.56.1
 

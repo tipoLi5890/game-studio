@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/timeline-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/timeline-1.json",
   "title": "timeline/1 — one line of a journey's timeline.jsonl",
   "description": "JourneyRecorder.cs writes timeline.jsonl: a meta line first (the only line carrying `schema`), one sample line per sampled frame, and an end line last when the run finished. Each line validates against this schema on its own; the file-level rules (meta first, at most one end and only last, samples counted by it) are checked by the reader. journey_report.py, jump_report.py and camera_jitter.py read it.",
   "oneOf": [

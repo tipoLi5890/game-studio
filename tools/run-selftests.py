@@ -4,7 +4,7 @@
 Each row of SELFTESTS below is one script: how its selftest is called and what it needs.
 A row whose dependency is missing prints `SKIP (missing dep: ...)` and does not count as a
 failure; a row that runs passes on exit 0 and fails on anything else (or a timeout). A
-script under skills/ that defines a selftest but has no row fails the run too, so a new
+script under any plugin's skills/ that defines a selftest but has no row fails the run too, so a new
 selftest cannot be left out by accident.
 
 Dependencies: stdlib, numpy, pillow, scipy, cv2 and torch must import in this interpreter;
@@ -29,11 +29,14 @@ import subprocess
 import sys
 import time
 
+import plugins
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 TIMEOUT = 900
 
-# path (under skills/), argv, dependencies. Keep it sorted by path.
+# path (`<skill>/<path>`, resolved in whichever plugin carries the skill), argv, dependencies.
+# Keep it sorted by path.
 SELFTESTS = [
     ('art-asset-registry/scripts/registry.py', ['selftest'], ['stdlib']),
     ('art-asset-registry/scripts/registry_adopt.py', ['selftest'], ['stdlib']),
@@ -52,6 +55,7 @@ SELFTESTS = [
     ('blender-character-rig/scripts/tests/test_bcr_attach.py', ['--selftest'], ['bpy', 'numpy']),
     ('blender-retarget/scripts/bakeoff_report.py', ['selftest'], ['stdlib']),
     ('blender-retarget/scripts/clip_metrics.py', ['selftest'], ['numpy']),
+    ('blender-retarget/scripts/contract_map.py', ['selftest'], ['numpy']),
     ('blender-retarget/scripts/motion_metrics.py', ['--selftest'], ['numpy']),
     ('blender-retarget/scripts/tests/test_arp_clip.py', [], ['bpy', 'numpy']),
     ('blender-retarget/scripts/tests/test_arp_export.py', [], ['bpy', 'numpy']),
@@ -135,7 +139,6 @@ SELFTESTS = [
     ('unity-new-project/scripts/pure_tests.py', ['selftest'], ['stdlib']),
     ('unity-play-harness/scripts/journey_report.py', ['selftest'], ['stdlib']),
     ('unity-profiling/scripts/compare_windows.py', ['selftest'], ['stdlib']),
-    ('unity-rigged-character/scripts/contract_map.py', ['selftest'], ['numpy']),
     ('unity-rigged-character/scripts/fbx_textures.py', ['--selftest'], ['stdlib']),
 ]
 
@@ -179,10 +182,10 @@ def unlisted() -> list:
     """Scripts that define a selftest but have no row."""
     listed = {path for path, _, _ in SELFTESTS}
     out = []
-    for f in sorted((ROOT / 'skills').rglob('*.py')):
+    for f in sorted(p for d in plugins.skill_dirs() for p in d.rglob('*.py')):
         if '__pycache__' in f.parts:
             continue
-        rel = f.relative_to(ROOT / 'skills').as_posix()
+        rel = plugins.rel_to_skills(f)
         if rel not in listed and HAS_SELFTEST.search(f.read_text(encoding='utf-8', errors='replace')):
             out.append(rel)
     return out
@@ -211,7 +214,7 @@ def main() -> int:
             continue
         considered += 1
         label = f'{path} {" ".join(argv)}' + (' (Blender)' if 'bpy' in deps else '')
-        script = ROOT / 'skills' / path
+        script = plugins.skill_path(path)
         if not script.is_file():
             failures.append(label)
             print(f'FAIL {label}: the script is missing')
@@ -238,11 +241,11 @@ def main() -> int:
 
     missing_rows = [] if a.only else unlisted()
     for rel in missing_rows:
-        print(f'FAIL skills/{rel}: defines a selftest but has no row in tools/run-selftests.py')
+        print(f'FAIL {rel}: defines a selftest but has no row in tools/run-selftests.py')
     print(f'{considered} selftests: {ran} ran, {passed} passed, {len(failures)} failed, {skipped} skipped'
           + (f'; {len(missing_rows)} without a row' if missing_rows else ''))
     return 1 if failures or missing_rows else 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(plugins.guarded(main))

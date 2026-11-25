@@ -1,4 +1,4 @@
-# targets: skills/unity-play-harness/scripts/journey_report.py, skills/unity-gameplay/scripts/jump_report.py, skills/unity-camera/scripts/camera_jitter.py
+# targets: unity-play-harness/scripts/journey_report.py, unity-gameplay/scripts/jump_report.py, unity-camera/scripts/camera_jitter.py
 def resolve(sample, key):
     """Value of `key` in one timeline/1 sample, or MISSING. One order, pasted unchanged into
     journey_report.py, jump_report.py and camera_jitter.py: pos.x|y|z and vel.x|y|z (or .0 to .2),

@@ -1,18 +1,53 @@
-# Contributing to unity-dev-skills
+# Contributing to game-studio
 
-The checks CI runs, and the two rules that keep the manifests honest.
+The layout, the checks CI runs, and the rules that keep the manifests honest.
+
+## Layout
+
+One marketplace, `game-studio`, with one directory per plugin:
+
+```
+.claude-plugin/marketplace.json     the marketplace: one entry per plugin (name, description, source, ...)
+plugins/<name>/.claude-plugin/plugin.json   the plugin's manifest and version
+plugins/<name>/skills/<skill>/      the skills (SKILL.md, reference/, scripts/, templates/)
+plugins/<name>/.codex-plugin/plugin.json    generated
+plugins/<name>/LICENSE, THIRD_PARTY_NOTICES.md   generated copies of the root files
+.agents/plugins/marketplace.json    generated
+schemas/ evals/ tools/ VERSIONS.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md   shared, at the root
+```
+
+Today there are two plugins: `game-assets` (engine-neutral art, character and motion work) and
+`unity-dev` (everything that lives in a Unity project). Each installs and works on its own.
+
+- **Skill names are unique across the whole repo.** A tool fails on a duplicate. Tools address a
+  file as `<skill>/<path>` and find the plugin through [`tools/plugins.py`](../tools/plugins.py)
+  (`python3 tools/plugins.py` lists the plugins and their skill counts; `python3 tools/plugins.py find NAME`
+  prints a skill's directory). No tool names a plugin or a `skills/` path of its own.
+- **No code crosses a plugin.** A cross-skill dependency (a script building a path into another
+  skill, an import, a subprocess path) has to stay inside one plugin, and so does a filesystem path
+  in a skill's docs. A document points at a skill in another plugin in the arrow form
+  `` `skill` → `reference/x.md` ``, which the gates resolve in any plugin of the marketplace.
+- **A hand-off to an engine goes in one section.** A `game-assets` skill gathers its pointers into
+  an engine plugin under `## Hand-off to an engine`, and names the plugin once, at the first
+  mention of the sibling skill (`unity-rigged-character` (`unity-dev` plugin)); later mentions stay bare.
+  No skill tells the reader to install a plugin.
+- **Adding a plugin** (a later `godot-dev`, say): create `plugins/<name>/skills/` with its skills and
+  `plugins/<name>/.claude-plugin/plugin.json`, add its entry to `.claude-plugin/marketplace.json`, then run
+  `python3 tools/sync-codex-manifests.py`. The tools read the marketplace, so none of them needs an edit.
 
 ## Working on this repo
 
 ```bash
-python3 tools/lint-skills.py            # frontmatter + name/dir match + size and listing budgets + executable syntax
+python3 tools/lint-skills.py            # frontmatter + name/dir match + size budgets + one listing budget per plugin + executable syntax
 python3 tools/run-selftests.py          # every script's selftest this machine can run (SKIP on a missing dep)
 python3 tools/check-csharp.py           # C# rules: class = file name, UnityEditor only in Editor code, no new global types
-python3 tools/check-consistency.py      # manifests agree, companions declared
+python3 tools/check-consistency.py      # manifests agree, each plugin's version is in the CHANGELOG, routes declared
 python3 tools/check-registry.py         # asset registry selftests and fixtures, the budget table in one place
 python3 tools/check-contracts.py        # schemas, documented flags and -executeMethod entries, cross-skill paths, version tokens
-python3 tools/sync-codex-manifests.py   # regenerate the Codex manifests
-claude plugin validate .                # manifest shape
+python3 tools/sync-codex-manifests.py   # regenerate the Codex manifests and each plugin's licence copies
+python3 tools/plugins.py                # the plugins and their skill counts (the marketplace and the directories agree)
+claude plugin validate .                # the marketplace
+claude plugin validate plugins/<name>   # one plugin's manifest and skills
 ```
 
 Run them from the repository root. CI runs them on Python 3.10 and 3.12 with numpy, Pillow,
@@ -96,15 +131,23 @@ says what each field means and who reads it.
   Editor version in an example, an API fork) are not checked. Keep them few and point at
   `VERSIONS.md`.
 - **[`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt)** lists every skill script that
-  builds a path into another skill (`SOURCE -> TARGET | reason`, relative to `skills/`). Declare a
-  new one there rather than hide it. Both paths must exist.
+  builds a path into another skill (`SOURCE -> TARGET | reason`, as `<skill>/<path>`). Declare a
+  new one there rather than hide it. Both paths must exist, and both skills must be in the same
+  plugin: an edge across plugins fails the gate.
 
-[`.claude-plugin/*`](../.claude-plugin/) are the sources of truth.
-[`.codex-plugin/plugin.json`](../.codex-plugin/plugin.json) and
-[`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json) are **generated — never
-hand-edit them.**
+The sources of truth are [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) and
+each plugin's `plugins/<name>/.claude-plugin/plugin.json` (its description, author, homepage, licence
+and version appear in both, and `tools/check-consistency.py` fails when they differ), plus the root
+[`LICENSE`](../LICENSE) and [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). These are **generated — never
+hand-edit them:** each `plugins/<name>/.codex-plugin/plugin.json`, each plugin's `LICENSE` and
+`THIRD_PARTY_NOTICES.md`, and [`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json).
+Run `python3 tools/sync-codex-manifests.py` after a change and commit what it writes.
 
-Routing to a plugin outside this repo is a declared dependency: add it to `COMPANIONS` in
+A release bumps every plugin's version together, and the top `## ` heading of
+[CHANGELOG.md](../CHANGELOG.md) names it.
+
+Routing between the plugins of this marketplace is legal. Routing to a plugin outside it is a
+declared dependency: add it to `COMPANIONS` in
 [`tools/check-consistency.py`](../tools/check-consistency.py), with the reason. An undeclared one
 fails the gate.
 

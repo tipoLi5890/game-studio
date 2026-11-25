@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/gate-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/gate-1.json",
   "title": "gate/1 — a gated script's report",
   "description": "The JSON a gate script prints or writes: one verdict, `pass`, over named gates. A gate with no boolean `pass` is a failed gate, and a report with no boolean `pass` is a failed report. Both levels stay open to the extras producers carry (tool, clip, blender, per-gate detail); the required keys are what catch a misspelt or old-dialect verdict.",
   "type": "object",

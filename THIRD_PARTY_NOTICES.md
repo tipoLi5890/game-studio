@@ -6,7 +6,7 @@ of the model weights and tools the skills call but do not ship.
 
 ## Real-PixelArt
 
-- **File:** `skills/codex-visual/scripts/pixel_ops.py` — the cut-line fit, the per-cell colour
+- **File:** `plugins/game-assets/skills/codex-visual/scripts/pixel_ops.py` — the cut-line fit, the per-cell colour
   recovery, the Lab / CIEDE2000 colour distance and the palette selection. The functions ported are
   listed in that file's header.
 - **Source:** <https://github.com/Bocchi-The-Glock/Real-PixelArt>, commit
@@ -41,47 +41,47 @@ SOFTWARE.
 
 - **Files:** each file's header lists the functions it ports, by upstream file.
   - `tools/shared-blocks/chroma_unmix.py` — the canonical copy of the `chroma_unmix` shared block,
-    pasted into `skills/codex-visual/scripts/key_unmix.py` and
-    `skills/sprite-from-video/scripts/video_frames.py`. From `frames/extract.py`: the key channel
+    pasted into `plugins/game-assets/skills/codex-visual/scripts/key_unmix.py` and
+    `plugins/game-assets/skills/sprite-from-video/scripts/video_frames.py`. From `frames/extract.py`: the key channel
     split, the key tint score and field, the key distance field, `despill_color` and
     `unmix_key_blend`, the key-family and border-candidate signatures with the painted-key lean,
     the Chebyshev and bounded grows, `detect_background_key_rgb` (the painted key read from the
     border), `hard_key_mask`, and the classification, depth-ring un-mix and trapped-spill despill
     passes of `remove_chroma_background` (`--edge tint`).
-  - `skills/codex-visual/scripts/pick_key.py` — from `gen/prepare.py`: the chroma candidates, the
+  - `plugins/game-assets/skills/codex-visual/scripts/pick_key.py` — from `gen/prepare.py`: the chroma candidates, the
     border ring, `detect_reference_background`, the background mask and its flood fill, the
     subject pixels with the speck test, `analyze_reference`, the scoring and eligibility rule of
     `choose_chroma_key`, and their constants.
-  - `skills/codex-visual/scripts/sheet_to_frames.py` — from `frames/extract.py`: `fit_scale`
+  - `plugins/game-assets/skills/codex-visual/scripts/sheet_to_frames.py` — from `frames/extract.py`: `fit_scale`
     (`--scale reach`) and the band rule of the `foot-centroid` mode (the bottom fifth of the
     content rows, at least two, the whole frame when that band is empty; `--align foot`); from `util/resample.py`: `resize_cell` behind `--resample split`.
-  - `skills/codex-visual/scripts/sprite_ops.py` — from `util/resample.py`: `MIX_SUPPORT`,
+  - `plugins/game-assets/skills/codex-visual/scripts/sprite_ops.py` — from `util/resample.py`: `MIX_SUPPORT`,
     `support_bounds`, `mix_windows`, `window_extrema` and `resize_cell` (here `resize_split`).
-  - `skills/codex-visual/scripts/audit_frames.py` — from `frames/extract.py`:
+  - `plugins/game-assets/skills/codex-visual/scripts/audit_frames.py` — from `frames/extract.py`:
     `chroma_adjacent_count` and its thresholds (the residual gate), `alpha_nonzero_count` and the
     sparse-frame error of `inspect_frames`; from `spec/subject.py`: `SUBJECT_FLOOR_RATIOS`,
     `_ceil_ratio_sqrt` and `default_min_used_pixels` (the sparse floor).
-  - `skills/codex-visual/scripts/breathe.py` — from `effects/breathe.py`: the wave, smoothstep,
+  - `plugins/game-assets/skills/codex-visual/scripts/breathe.py` — from `effects/breathe.py`: the wave, smoothstep,
     envelope, appendage protection, row strain, the pixel-mode warp (row accumulation, the
     monotone column map about a fixed axis column, the outline-end copy, the off-canvas refusal),
     the per-row strain refusal, the integer-folded phases and the defaults; from
     `effects/anatomy.py`: the axis column, centre runs, width profile, bottleneck prominences, the
     neck bottleneck search, torso metrics, the rigid and basis rows and the appendage test.
-  - `skills/sprite-from-video/scripts/video_canvas.py` — from `video/canvas.py`: the canvas
+  - `plugins/game-assets/skills/sprite-from-video/scripts/video_canvas.py` — from `video/canvas.py`: the canvas
     profiles and the per-state canvas table (with the wide overrides), the corner tolerance, the
     corner key, key resolution, key normalisation and the square / tall / wide placement of
     `pad_canvas`.
-  - `skills/sprite-from-video/scripts/video_frames.py` — from `video/frames.py`: probe and
+  - `plugins/game-assets/skills/sprite-from-video/scripts/video_frames.py` — from `video/frames.py`: probe and
     extract, speck removal, the edge bands, edge-contact classification and its two refusal
     messages, the keyed / refused hand-over and their constants; plus the `chroma_unmix` block
     above.
-  - `skills/sprite-from-video/scripts/video_loop.py` — from `video/loop.py`: the analysis size,
+  - `plugins/game-assets/skills/sprite-from-video/scripts/video_loop.py` — from `video/loop.py`: the analysis size,
     seam, periodicity, one-shot and half-step constants, the per-state loop profiles and windows,
     the small-feature distance matrix, repeat context, `detect_cycle`, the periodicity floor,
     `detect_one_shot`, the body and foot centres, the body wrap offset and drift ramp, the cycle
     subsampling and the seam gate's re-read on moved cells; from `video/period.py`: the divisors,
     the near and exact returns, local minima, the pose measure, the verdict and the screen.
-  - `skills/blender-retarget/scripts/motion_metrics.py` — its loop search (the period, periodicity,
+  - `plugins/game-assets/skills/blender-retarget/scripts/motion_metrics.py` — its loop search (the period, periodicity,
     seam and gait-double constants and the cut search) follows `video_loop.py` above, with joint
     distance in place of pixel distance.
 - **Source:** <https://github.com/aldegad/sprite-gen>, commit
@@ -346,7 +346,7 @@ from that release's rife-v4.6 model, which sprite-gen does not ship.
 
 ## anymove
 
-- **Files:** under `skills/humanoid-motion/scripts/twocam/`; each file's header names the upstream file
+- **Files:** under `plugins/game-assets/skills/humanoid-motion/scripts/twocam/`; each file's header names the upstream file
   it ports and what changed.
   - `layout.py` — from `mocap/layout.py` and the layout half of `blender/common.py`: the two-view frame,
     `compose`, `split`, `project`, `unproject_front`, `unproject_side`; from `tools/compose_ref.py`: the
@@ -378,7 +378,7 @@ from that release's rife-v4.6 model, which sprite-gen does not ship.
   `mocap/showcase.py`, `tools/build_lora_set.py`, the mesh, rig and fur tools, the assets and prompts.
 - **Source:** <https://github.com/patch-gg/anymove>, commit
   `7a82a0a8fadffddd5c24fabf0697d9b6c814ce6e`. The two-camera method is @CanItCode's; the H3 LoRA idea,
-  not ported here, is @Graalitoo's (credited in `skills/humanoid-motion/reference/two-camera.md`).
+  not ported here, is @Graalitoo's (credited in `plugins/game-assets/skills/humanoid-motion/reference/two-camera.md`).
 - **Licence:** Apache License 2.0, the text reproduced in the sprite-gen section above. Each of the files
   above states its changes from the upstream code in its header, as §4(b) asks. anymove ships no NOTICE
   file. Its licence does not cover the Patch name and marks, which are not used here; MiniMax H3's weights
@@ -387,7 +387,7 @@ from that release's rife-v4.6 model, which sprite-gen does not ship.
 ## Model weights and tools the skills call
 
 Nothing in this section is shipped or ported. The ComfyUI templates under
-`skills/comfyui-asset-generation/templates/` and `skills/mesh-texture-paint/templates/` name weight
+`plugins/game-assets/skills/comfyui-asset-generation/templates/` and `plugins/game-assets/skills/mesh-texture-paint/templates/` name weight
 files that the user downloads, the Blender skills drive an add-on that the user buys, and
 `codex-visual` `embed.py` loads two image encoders from the Hugging Face hub on first use. Each one is
 governed by its own licence, linked below. `VERSIONS.md` → Asset toolchain lists the file names, the

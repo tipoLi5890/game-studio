@@ -1,4 +1,4 @@
-# targets: skills/blender-character-rig/scripts/bcr_common.py, skills/blender-retarget/scripts/brt_common.py
+# targets: blender-character-rig/scripts/bcr_common.py, blender-retarget/scripts/brt_common.py
 import functools
 import json
 import os

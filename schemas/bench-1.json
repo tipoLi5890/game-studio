@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/bench-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/bench-1.json",
   "title": "bench/1 — one version's rig readings, to compare with another",
   "description": "What character-autorig's `rig_exam.py bench` writes and `rig_exam.py compare` reads: the rig exam's summary (exam/1's report summary, or null) and, per real character, every gate its autorig.py stages read, with the margin, plus the stability of `autorig.py all --repeat`. The required keys are what compare reads; every level stays open to extra keys.",
   "type": "object",

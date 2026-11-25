@@ -1,4 +1,4 @@
-# targets: skills/codex-visual/scripts/key_unmix.py, skills/sprite-from-video/scripts/video_frames.py
+# targets: codex-visual/scripts/key_unmix.py, sprite-from-video/scripts/video_frames.py
 # ---------------------------------------------------------------------------
 # Third-party code. Portions are ported, with identifiers and structure
 # adapted, from sprite-gen

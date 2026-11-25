@@ -5,7 +5,7 @@ file in the repository that carries source links and check dates. A skill names 
 number, and points here; where a skill must show a number (a pin in a code sample, a version fork
 in an API), the number must match this table.
 
-When a fact changes, change it here first, then grep `skills/` for the old value.
+When a fact changes, change it here first, then grep `plugins/*/skills/` for the old value.
 
 The **Token** column is what `tools/check-contracts.py` reads: every value a skill may carry for a
 key. `pkg@1.2.3` is a pin (`"pkg": "1.2.3"` in a manifest, or `pkg@1.2.3`); `17.x` takes any 17
@@ -20,7 +20,7 @@ in the column is not checked, and `—` marks a fact that names no package or ke
 | Google Play: target API for new apps and app updates | Android 16, API 36, from 2026-08-31 (extension available to 2026-11-01). Wear OS and Automotive: 35. TV and XR: 34 | `targetSdkVersion=36` | [developer.android.com](https://developer.android.com/google/play/requirements/target-sdk) | 2026-10-30 |
 | Google Play: target API for existing apps to stay visible to new users | API 35 from 2026-08-31; below that, the app is offered only to devices on its target version or lower | `targetSdkVersion=35` | [developer.android.com](https://developer.android.com/google/play/requirements/target-sdk) | 2026-10-30 |
 | Google Play: 16 KB memory page support | Required on 64-bit devices for every app that targets API 35 or higher. From 2027-02-01 an update without it cannot be released | `targetSdkVersion=35` | [developer.android.com](https://developer.android.com/guide/practices/page-sizes) | 2026-10-30 |
-| Consequence for this plugin | A store build can no longer pin `targetSdk` 34 to dodge a 4 KB-aligned native library. The library must be rebuilt or replaced. A pin at 34 is for sideloaded or internal builds only | `targetSdkVersion=34` | derived from the three rows above | 2026-10-30 |
+| Consequence for the Unity build | A store build can no longer pin `targetSdk` 34 to dodge a 4 KB-aligned native library. The library must be rebuilt or replaced. A pin at 34 is for sideloaded or internal builds only | `targetSdkVersion=34` | derived from the three rows above | 2026-10-30 |
 
 ## Unity Editor
 

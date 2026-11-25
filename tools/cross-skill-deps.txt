@@ -3,7 +3,12 @@
 # exceptions, declared so a copy knows what else it needs. tools/check-contracts.py (deps) fails
 # on an undeclared reference and on a declared path that does not exist.
 #
-# SOURCE -> TARGET | reason        (both relative to skills/; TARGET is what the source reads or runs)
+# SOURCE -> TARGET | reason        (both `<skill>/<path>`, resolved in whichever plugin carries the
+#                                   skill; TARGET is what the source reads or runs)
+#
+# Both skills of an edge must be in the same plugin: a plugin installs without the others, so an
+# edge across plugins is forbidden, declared or not (the deps check fails on it). A plugin hands
+# its files to another through a documented file format (schemas/), never through a path.
 
 blender-retarget/scripts/tests/test_blender_common.py -> blender-character-rig/scripts/bcr_common.py | checks the shared report() in the other pasted copy; skips when that skill is not installed beside this one
 blender-character-rig/scripts/assemble_parts.py -> blender-retarget/scripts | bind imports brt_arp (op export) to re-export the rig's FBX with the hair bound to the Head bone
@@ -13,10 +18,10 @@ blender-character-rig/scripts/game_mesh.py -> character-autorig/scripts/mesh_che
 blender-character-rig/scripts/shell_strip.py -> mesh-texture-paint/scripts/mvtex.py | imports mvtex (_glb_chunks, _accessor, load_glb, glb_image, fibonacci_dirs, behind_partner) to read and re-read the GLB, place the strip views and find each triangle's back-to-back partner; exits 1 naming the missing skill when it is not installed beside this one
 character-autorig/scripts/autorig.py -> blender-character-rig/scripts | imports bcr_import_prep inside Blender for the prep stage; runs assemble_parts.py bind for a character in parts (parts_bind) and eye_fit.py bind for its eyeballs (eyes_bind)
 character-autorig/scripts/autorig.py -> blender-retarget/scripts | imports brt_arp (the Auto-Rig Pro pipeline) and brt_weights (the weight repair) inside Blender
-character-autorig/scripts/autorig.py -> unity-rigged-character/scripts/contract_map.py | maps the rig onto the humanoid contract (contract_map.py map)
+character-autorig/scripts/autorig.py -> blender-retarget/scripts/contract_map.py | maps the rig onto the humanoid contract (contract_map.py map)
 character-autorig/scripts/secondary_chains.py -> blender-retarget/scripts | imports brt_arp inside Blender to export the rig with its chains (op export)
 character-autorig/scripts/tests/test_arp_pipeline.py -> blender-retarget/scripts | imports the brt modules the pipeline drives
-character-autorig/scripts/tests/test_arp_pipeline.py -> unity-rigged-character/scripts/contract_map.py | runs the contract step on the test rig
+character-autorig/scripts/tests/test_arp_pipeline.py -> blender-retarget/scripts/contract_map.py | runs the contract step on the test rig
 comfyui-asset-generation/scripts/hand_views.py -> blender-character-rig/scripts/hand_parts.py | runs hand_parts.py gate (registration and finger gates, numpy) after each hand job, and generates again with other seeds on a failure
 comfyui-asset-generation/scripts/hand_views.py -> mesh-texture-paint/scripts/paint_loop.py | part_views.py generate --paint repaints each generated part with paint_loop.py (hands: --kind object)
 comfyui-asset-generation/scripts/hand_views.py -> mesh-texture-paint/scripts/ph3_paint.py | redraws each hand view through part_views.py's backend module (--backend p-h3, opt-in: the guide as picture 1, the clean view as picture 2)

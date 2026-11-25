@@ -12,13 +12,13 @@ from. Both are easy to break without anything else noticing.
      fixture's ARGS file (shell words) when there is one, otherwise
      `--ledger <ledger>` when the fixture holds exactly one *.jsonl, which is also
      set as ART_LEDGER.
-  c  The default budget table exists once: unity-3d-models/reference/budgets.md
+  c  The default budget table exists once: unity-3d-models/reference/budgets.md (of the unity-dev plugin)
      has a table whose first column is `class` and which has a triangle, face or
      texture column; no other skill file has such a table listing three or more
      of its classes as rows (a one-row example is fine); and
      codex-visual/reference/art-direction-schema.md points at
      `unity-3d-models` → `reference/budgets.md` instead.
-  d  No skill file still carries one of the four fixed triangle bands the skills
+  d  No skill file (of any plugin) still carries one of the four fixed triangle bands the skills
      used to quote (OBSOLETE_TRIS below) or the old `hero` budget class, unless the
      line says it is removed or obsolete. A budget is a row a person chose in the
      project's ART_DIRECTION.md, not a number written in prose.
@@ -34,12 +34,15 @@ import shlex
 import subprocess
 import sys
 
+import plugins
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-REGISTRY = 'skills/art-asset-registry/scripts/registry.py'
-NEGATIVE = 'skills/art-asset-registry/scripts/fixtures/negative'
-BUDGETS = 'skills/unity-3d-models/reference/budgets.md'
-SCHEMA = 'skills/codex-visual/reference/art-direction-schema.md'
+# `<skill>/<path>`, resolved in whichever plugin carries the skill (plugins.skill_path).
+REGISTRY = 'art-asset-registry/scripts/registry.py'
+NEGATIVE = 'art-asset-registry/scripts/fixtures/negative'
+BUDGETS = 'unity-3d-models/reference/budgets.md'
+SCHEMA = 'codex-visual/reference/art-direction-schema.md'
 
 TIMEOUT = 900
 
@@ -69,17 +72,17 @@ def tail(out: str, n: int = 15) -> str:
 
 
 def stage_registry_selftest() -> tuple:
-    if not (ROOT / REGISTRY).is_file():
+    if not plugins.skill_path(REGISTRY).is_file():
         return [f'{REGISTRY}: missing, so its selftest cannot run'], None
-    code, out = run([str(ROOT / REGISTRY), 'selftest'])
+    code, out = run([str(plugins.skill_path(REGISTRY)), 'selftest'])
     return ([] if code == 0 else [f'{REGISTRY}: `selftest` exited {code}, expected 0{tail(out)}']), None
 
 
 def stage_negative_fixtures() -> tuple:
-    base = ROOT / NEGATIVE
+    base = plugins.skill_path(NEGATIVE)
     if not base.is_dir():
         return [], f'{NEGATIVE}/ not present'
-    if not (ROOT / REGISTRY).is_file():
+    if not plugins.skill_path(REGISTRY).is_file():
         return [], f'{REGISTRY} not present (stage a reports it)'
     fixtures = sorted(d for d in base.iterdir() if d.is_dir())
     if not fixtures:
@@ -101,7 +104,7 @@ def stage_negative_fixtures() -> tuple:
             args = ['--ledger', str(ledgers[0])] if len(ledgers) == 1 else []
             if len(ledgers) == 1:
                 env['ART_LEDGER'] = str(ledgers[0])
-        code, out = run([str(ROOT / REGISTRY), 'check', *args], cwd=d, env=env)
+        code, out = run([str(plugins.skill_path(REGISTRY)), 'check', *args], cwd=d, env=env)
         if code not in (2, 3):
             errors.append(f'{rel}: `registry.py check` exited {code}, expected 2 or 3{tail(out)}')
         for name in wanted:
@@ -143,7 +146,7 @@ COPIED = 3        # a table outside BUDGETS listing this many default classes is
 
 def stage_budget_home() -> tuple:
     errors = []
-    budgets, schema = ROOT / BUDGETS, ROOT / SCHEMA
+    budgets, schema = plugins.skill_path(BUDGETS), plugins.skill_path(SCHEMA)
     defaults = set()
     if not budgets.is_file():
         errors.append(f'{BUDGETS}: missing; the default budget table lives there')
@@ -153,9 +156,9 @@ def stage_budget_home() -> tuple:
             errors.append(f'{BUDGETS}: no table whose first column is `class` with a triangle, '
                           'face or texture column; the default budget table lives here')
         defaults = set().union(*(rows for _, rows in tables)) - {''}
-    for f in sorted((ROOT / 'skills').rglob('*.md')):
+    for f in sorted(p for d in plugins.skill_dirs() for p in d.rglob('*.md')):
         rel = f.relative_to(ROOT).as_posix()
-        if rel == BUDGETS:
+        if plugins.rel_to_skills(f) == BUDGETS:
             continue
         for n, rows in budget_tables(f.read_text(encoding='utf-8')):
             if len(rows & defaults) >= COPIED:
@@ -174,7 +177,7 @@ def stage_budget_home() -> tuple:
 
 def stage_obsolete_budgets() -> tuple:
     errors = []
-    files = sorted(p for pattern in ('*.md', '*.py') for p in (ROOT / 'skills').rglob(pattern)
+    files = sorted(p for pattern in ('*.md', '*.py') for d in plugins.skill_dirs() for p in d.rglob(pattern)
                    if '__pycache__' not in p.parts)
     for f in files:
         rel = f.relative_to(ROOT)
@@ -213,4 +216,4 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(plugins.guarded(main))

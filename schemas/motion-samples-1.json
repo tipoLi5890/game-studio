@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/motion-samples-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/motion-samples-1.json",
   "title": "motion-samples/1 — one clip's world joint positions per frame",
   "description": "Written as JSON by humanoid-motion twocam/solve.py (--samples-out) and as NPZ by humanoid-motion contact_bake.py (--samples-out: `positions` (frames, joints, 3), `names`, `fps`, optional `contacts` (frames, 2: l, r), `reading_joints` with `reading_names`, and `meta`, a JSON string holding the optional keys below; a reader stamps it motion-samples/1 and rebuilds `joints` from `positions` and `names`); read by blender-retarget motion_metrics.py (and clip_metrics.py's plant helpers) and by contact_bake.py (--rig-info for `sole_offsets`, --readings for `reading_joints`). Metres, Z up unless `up` says y. Every joint has the same number of frames (motion_metrics refuses fewer than 4, and refuses a named joint that is missing; not expressible here). Producers add their own keys freely.",
   "type": "object",

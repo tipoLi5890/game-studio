@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/secondary-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/secondary-1.json",
   "title": "secondary/1 — a rigged character's secondary-motion chains and body colliders",
   "description": "Written beside the character FBX (<name>.secondary.json) by character-autorig secondary_chains.py; read by unity-rigged-character SecondaryMotionSetup. Every bone is named as it is in the exported FBX. Positions are optional rest-pose checks in the skeleton/1 frame (metres, +Z up, facing -Y); the Unity side anchors everything on bones. An empty chain list is valid: the body has nothing loose.",
   "type": "object",

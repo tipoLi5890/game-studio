@@ -1,14 +1,14 @@
 <div align="center">
 
-<h1>unity-dev-skills</h1>
+<h1>game-studio</h1>
 
-<p><b>一組 Unity 6 skill，讓 Claude Code 和 Codex 像謹慎的 Unity 開發者一樣做事，而且每一步都拿得出證明。</b></p>
+<p><b>一組遊戲開發 skill，讓 Claude Code 和 Codex 像謹慎的開發者一樣做事，而且每一步都拿得出證明。</b></p>
 
-<p><i>61 個 skill，從最初的構想一路到真機上的建置。</i></p>
+<p><i>依需求安裝的 plugin：game-assets（10 個 skill）與 unity-dev（51 個 skill）。</i></p>
 
 <p>
-<a href="../.claude-plugin/plugin.json"><img alt="版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Funity-dev-skills%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
-<a href="https://github.com/tipoLi5890/unity-dev-skills/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipoLi5890/unity-dev-skills/actions/workflows/ci.yml/badge.svg"></a>
+<a href="../plugins/unity-dev/.claude-plugin/plugin.json"><img alt="版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Fgame-studio%2Fmain%2Fplugins%2Funity-dev%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
+<a href="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml/badge.svg"></a>
 <a href="../LICENSE"><img alt="授權：MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 <img alt="Unity 6" src="https://img.shields.io/badge/Unity-6-black?logo=unity">
 <img alt="支援 Claude Code · Codex" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-d97757">
@@ -34,27 +34,58 @@
 | 「把這張守衛的圖拆成圖層，在 Unity 裡綁好骨。」 | `comfyui-asset-generation` 把圖拆成每個會動的部位一層，補畫手臂擋住的地方；`unity-2d-animation` 替 PSB 寫入骨頭、網格和權重，不必進 Skinning Editor，長棍和盾牌跟著他的手走 |
 | 「幫我裝到 iPhone 上，不要開 Xcode。」 | `unity-ios-build` 跑 headless 建置、過編譯閘門、用你這台 Mac 上現有的簽章資料簽章、以 `devicectl` 安裝，並讀取 App 的 console |
 
+## Plugin 一覽
+
+依需求安裝；每個 plugin 都能單獨使用。
+
+| Plugin | 涵蓋範圍 | 從這裡開始 | 安裝 |
+|---|---|---|---|
+| **game-assets**（10 個 skill） | 與引擎無關的美術與角色工作：概念圖與 sprite、從圖片生成 3D、貼圖、綁骨並帶動作的人形角色、從影片解算動作、資產帳本。它把純檔案（FBX、`frames.json`、骨架資料）交給引擎 plugin。 | `game-character-pipeline` | `game-assets@game-studio` |
+| **unity-dev**（51 個 skill） | Unity 6，從空專案一路到真機上驗證過的建置：gameplay、UI、2D 與 3D 世界、量產、打磨、出貨、後端。 | `unity-gameplay`、`unity-game-ui`、`unity-live-services` | `unity-dev@game-studio` |
+
+Godot、Unreal 與網頁遊戲（three.js、Phaser）的 plugin 已在規劃中。
+
 ## 安裝
 
 ```bash
-claude plugin marketplace add tipoLi5890/unity-dev-skills
-claude plugin install unity-dev@unity-dev
+claude plugin marketplace add tipoLi5890/game-studio
+claude plugin install game-assets@game-studio
+claude plugin install unity-dev@game-studio
 ```
 
-**Codex** 讀的是同一棵目錄樹：把它指向 `.agents/plugins/marketplace.json`；只要 plugin 本身的話，就指向 `.codex-plugin/plugin.json`。兩份都由 Claude 格式的 manifest 生成，所以內容永遠不會分歧。
+兩個可以只裝其中一個，也可以都裝。
 
-**或者直接複製** skill 到專案裡：把 `skills/*` 複製到 `<project>/.claude/skills/`。
+**Codex** 讀的是同一棵目錄樹：把它指向 `.agents/plugins/marketplace.json`；只要單一 plugin 的話，就指向 `plugins/<name>/.codex-plugin/plugin.json`。這些都由 Claude 格式的 manifest 生成，所以內容永遠不會分歧。
+
+**或者直接複製** skill 到專案裡：把 `plugins/<name>/skills/*` 複製到 `<project>/.claude/skills/`。
+
+### 從 unity-dev-skills 搬過來
+
+這個 repo 已從 `unity-dev-skills` 改名為 `game-studio`，舊網址會自動轉址。marketplace 現在叫 `game-studio`（原本是 `unity-dev`），原本單一的 plugin 也拆成兩個，所以要自己換一次：
+
+```bash
+claude plugin marketplace remove unity-dev
+claude plugin marketplace add tipoLi5890/game-studio
+claude plugin install game-assets@game-studio   # 資產與角色的 skill
+claude plugin install unity-dev@game-studio     # Unity 的 skill
+```
+
+移除舊的 `unity-dev` marketplace 時，舊的 `unity-dev@unity-dev` plugin 也會一併解除安裝，上面的安裝指令會取代它；若跳過移除，同樣的 skill 會有兩份。
+
+裝你要用的就好；舊 plugin 的 skill 現在分在這兩個 plugin 裡。
 
 ### 需求
 
-- **必要**：Claude Code 或 Codex；一個 Unity 6 專案；執行腳本需要 Python 3.10 以上，讀取圖片或音訊的腳本另需 NumPy 與 Pillow。
-- **選用，只有資產與角色管線需要**：Blender，版本須是你那一版 Auto-Rig Pro 支援的（`character-autorig` 有說明）；Auto-Rig Pro，作者 Artell 的付費 add-on：請在 [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) 或 [Superhive](https://superhivemarket.com/products/auto-rig-pro) 購買正版授權，這也支持它的開發與後續更新；選用的 AI 檔隨授權提供，一份授權限一台裝置；在 GPU 機器上自架的 ComfyUI；做 2D 美術用的 `codex` CLI；SciPy，`mesh-texture-paint` 和 `comfyui-asset-generation` 的部件、拆層與場景腳本都需要。
+- **必要**：Claude Code 或 Codex；一個 Unity 6 專案（用 `unity-dev` 時）；執行腳本需要 Python 3.10 以上，讀取圖片或音訊的腳本另需 NumPy 與 Pillow。
+- **選用，只有 `game-assets` 需要**：Blender，版本須是你那一版 Auto-Rig Pro 支援的（`character-autorig` 有說明）；Auto-Rig Pro，作者 Artell 的付費 add-on：請在 [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) 或 [Superhive](https://superhivemarket.com/products/auto-rig-pro) 購買正版授權，這也支持它的開發與後續更新；選用的 AI 檔隨授權提供，一份授權限一台裝置；在 GPU 機器上自架的 ComfyUI；做 2D 美術用的 `codex` CLI；SciPy，`mesh-texture-paint` 和 `comfyui-asset-generation` 的部件、拆層與場景腳本都需要。
 - **選用，影片用**：ffmpeg，凡是要輸出影片的都需要（預覽、reel、由影片做成的 sprite）。
 - **選用，裝置用**：iOS 需要一台裝有 Xcode 15 以上的 Mac；Android 需要 Android SDK。
 
-在 Unity 裡工作，不需要任何資產管線或影片工具；手機建置只需要該平台本來就要求的東西。
+`unity-dev` 不需要任何資產管線或影片工具；手機建置只需要該平台本來就要求的東西。
 
 ## 實際效果
+
+*其中有些橫跨兩個 plugin：每個箭頭都是一個 skill，下面的〈Skill 一覽〉會註明它屬於哪個 plugin。*
 
 ### 寫程式之前先看到遊戲
 
@@ -63,8 +94,8 @@ claude plugin install unity-dev@unity-dev
 <p><sub>這趟送件的模擬遊玩預覽，用的是遊戲自己的美術。</sub></p>
 </div>
 
-[`unity-game-brief`](../skills/unity-game-brief/SKILL.md) →
-[`codex-visual`](../skills/codex-visual/SKILL.md)
+[`unity-game-brief`](../plugins/unity-dev/skills/unity-game-brief/SKILL.md) →
+[`codex-visual`](../plugins/game-assets/skills/codex-visual/SKILL.md)
 
 每個拾取物和閘門的時機都依遊戲自己的規則常數計算，並記錄成事件，一行程式碼都還沒寫。
 
@@ -85,11 +116,11 @@ claude plugin install unity-dev@unity-dev
 <p><sub>同一批 sprite 放進 Unity 6：跑者跳過每一個三角錐、收集每一個包裹，然後跑過閘門。</sub></p>
 </div>
 
-[`codex-visual`](../skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) →
-[`sprite-from-video`](../skills/sprite-from-video/SKILL.md) →
-[`unity-2d-sprites`](../skills/unity-2d-sprites/SKILL.md) →
-[`unity-2d-controller`](../skills/unity-2d-controller/SKILL.md)
+[`codex-visual`](../plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](../plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`sprite-from-video`](../plugins/game-assets/skills/sprite-from-video/SKILL.md) →
+[`unity-2d-sprites`](../plugins/unity-dev/skills/unity-2d-sprites/SKILL.md) →
+[`unity-2d-controller`](../plugins/unity-dev/skills/unity-2d-controller/SKILL.md)
 
 ### 從灰暗的生成貼圖，到與概念圖一致的貼圖
 
@@ -103,9 +134,9 @@ claude plugin install unity-dev@unity-dev
 <p><sub>迴圈中的一步：渲染目前已上色的樣子，讓本地圖像編輯模型依概念圖重畫這個視角，通過閘門後投影回 UV 貼圖，再挑下一個鏡頭。</sub></p>
 </div>
 
-[`codex-visual`](../skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) →
-[`mesh-texture-paint`](../skills/mesh-texture-paint/SKILL.md)
+[`codex-visual`](../plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](../plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`mesh-texture-paint`](../plugins/game-assets/skills/mesh-texture-paint/SKILL.md)
 
 圖生 3D 的形狀做得好，顏色卻混濁。這裡保留網格、UV 和烘好的法線與 AO 貼圖，只在你自己的 ComfyUI 上
 一個鏡頭一個鏡頭地重畫 base color。每個視角寫進貼圖前都要和渲染圖比對（輪廓、多人拼貼、顏色漂移、
@@ -120,12 +151,12 @@ claude plugin install unity-dev@unity-dev
 <p><sub>上：生成的雙機位影片。下：角色的骨架，由從影片解算出的動作驅動。</sub></p>
 </div>
 
-[`codex-visual`](../skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) →
-[`mesh-texture-paint`](../skills/mesh-texture-paint/SKILL.md) →
-[`character-autorig`](../skills/character-autorig/SKILL.md) →
-[`humanoid-motion`](../skills/humanoid-motion/SKILL.md) →
-[`unity-rigged-character`](../skills/unity-rigged-character/SKILL.md)
+[`codex-visual`](../plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](../plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`mesh-texture-paint`](../plugins/game-assets/skills/mesh-texture-paint/SKILL.md) →
+[`character-autorig`](../plugins/game-assets/skills/character-autorig/SKILL.md) →
+[`humanoid-motion`](../plugins/game-assets/skills/humanoid-motion/SKILL.md) →
+[`unity-rigged-character`](../plugins/unity-dev/skills/unity-rigged-character/SKILL.md)
 
 3D 模型、骨架和動作都在你自己的機器上製作；只有 2D 美術會經過 `codex` CLI。雙機位解算移植自 [anymove](https://github.com/patch-gg/anymove)（Apache-2.0；見 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）。sprite 片段與動作影片皆由 MiniMax H3 機器生成，依 MiniMax H3 Community License Agreement，在本地以其開放權重執行。
 
@@ -141,8 +172,8 @@ claude plugin install unity-dev@unity-dev
 <p><sub>轉身的頭幾格：開啟骨鏈時，背包落後於身體。</sub></p>
 </div>
 
-[`character-autorig`](../skills/character-autorig/SKILL.md) →
-[`unity-rigged-character`](../skills/unity-rigged-character/SKILL.md)
+[`character-autorig`](../plugins/game-assets/skills/character-autorig/SKILL.md) →
+[`unity-rigged-character`](../plugins/unity-dev/skills/unity-rigged-character/SKILL.md)
 
 綁骨步驟為背包、帽兜、頭髮、外套下襬和短褲加上骨鏈（其他角色身上則是腰包、長大衣的下襬或披風），並把每條的硬度與身體的位置寫進 `<name>.secondary.json`。在 Unity 裡一個指令就把它們變成彈簧骨，在任何影格率下都保持長度、不穿進身體。
 
@@ -153,9 +184,9 @@ claude plugin install unity-dev@unity-dev
 <p><sub>左：整個身體一次生成。中：頭部另外生成。右：雙手也另外生成，加上會轉動的眼球。</sub></p>
 </div>
 
-[`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) →
-[`blender-character-rig`](../skills/blender-character-rig/SKILL.md) →
-[`character-autorig`](../skills/character-autorig/SKILL.md)
+[`comfyui-asset-generation`](../plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`blender-character-rig`](../plugins/game-assets/skills/blender-character-rig/SKILL.md) →
+[`character-autorig`](../plugins/game-assets/skills/character-autorig/SKILL.md)
 
 臉部重要的角色，頭部會依概念圖以自己的比例重繪，當成獨立的部件生成，再裝回全身網格上，比例仍以全身為準。頭髮拆成第三個網格，脖子的接縫藏進衣領並對齊膚色，綁骨步驟再把頭髮綁到頭上。要近看手時，每隻手各自生成、手指之間留空，再接進袖口，綁骨時每根手指都找得到；畫上去的眼睛後面放進眼球，跟著眼骨轉動。做遊戲版時，各部件合併成一個網格、一張貼圖圖集，只要一次繪製呼叫。
 
@@ -171,9 +202,9 @@ claude plugin install unity-dev@unity-dev
 <p><sub>頭部佔身高三分之一的 Q 版吉祥物：舉手、深蹲、抬膝、握起連指手套，手套整片一起彎。</sub></p>
 </div>
 
-[`game-character-pipeline`](../skills/game-character-pipeline/SKILL.md) →
-[`character-autorig`](../skills/character-autorig/SKILL.md) →
-[`unity-rigged-character`](../skills/unity-rigged-character/SKILL.md)
+[`game-character-pipeline`](../plugins/game-assets/skills/game-character-pipeline/SKILL.md) →
+[`character-autorig`](../plugins/game-assets/skills/character-autorig/SKILL.md) →
+[`unity-rigged-character`](../plugins/unity-dev/skills/unity-rigged-character/SKILL.md)
 
 身材類型在一開始由人決定。長大衣或裙子走裙裝路線（`--body skirt`）：綁骨會沿著大衣裡的每條腿找到胯下，把大衣的權重分給臀部和兩條大腿，下襬另外加上自己的彈簧骨鏈，大衣若在兩腿之間撕開就判定不通過。Q 版走自己的路線（`--body chibi`），大頭、短脖子、粗四肢各有自己的量測範圍與窗口，門檻不變；連指手套會被當成一整片來讀、一整片來彎。綁骨的每一次改動都要經過一份綁骨考卷評分：已知關節位置的種子身體，加上刻意埋入、每道閘門都必須抓到的錯誤。
 
@@ -189,10 +220,10 @@ claude plugin install unity-dev@unity-dev
 <p><sub>原圖、它的圖層和骨頭，以及在 Unity 裡擺出原圖沒畫過的姿勢的綁骨角色。</sub></p>
 </div>
 
-[`codex-visual`](../skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) →
-[`unity-2d-animation`](../skills/unity-2d-animation/SKILL.md) →
-[`unity-2d-rendering`](../skills/unity-2d-rendering/SKILL.md)
+[`codex-visual`](../plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](../plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`unity-2d-animation`](../plugins/unity-dev/skills/unity-2d-animation/SKILL.md) →
+[`unity-2d-rendering`](../plugins/unity-dev/skills/unity-2d-rendering/SKILL.md)
 
 圖在你自己的 ComfyUI 上拆成每個會動的部位一層，手臂和頭髮擋住的地方由 Qwen-Image-Edit 補畫，Unity 再替 PSB 寫入骨頭、網格和權重，不必進 Skinning Editor；街景由 Qwen-Image-Layered 依深度拆層（兩者都是 Apache-2.0），做成視差捲動，道具不會和自己的複本並排。同一套圖層也會輸出成 Live2D Cubism 可直接匯入的 PSD，再由人在 Cubism Editor 裡依 Live2D 自己的授權綁定。臉部由與 Cubism 相同範圍的參數驅動（頭部角度、睜眼、視線、張嘴），內建眨眼、視線跟隨與口型同步，轉頭依 Marigold v2（Apache-2.0）的深度位移；上眼瞼先以網格下壓，再換成畫好的閉眼；保留原姿勢的圖則做成會呼吸、眨眼、說話的立繪，手持的道具會拆成獨立圖層自行擺動。
 
@@ -208,9 +239,9 @@ claude plugin install unity-dev@unity-dev
 <p><sub>上：`eyeOpen` 從 1 到 0，眼瞼網格先在睜開的眼睛上壓下來，最後才換成畫好的閉眼。下：切出來的球拍、補畫好的底下，以及兩者合在一起。</sub></p>
 </div>
 
-[`codex-visual`](../skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) →
-[`unity-2d-animation`](../skills/unity-2d-animation/SKILL.md)
+[`codex-visual`](../plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](../plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`unity-2d-animation`](../plugins/unity-dev/skills/unity-2d-animation/SKILL.md)
 
 `FaceDriver2D` 接受與 Cubism 相同範圍的頭部角度、睜眼、視線和張嘴參數，另外有眨眼、注視、待機動作和對嘴。上眼瞼是獨立的一層，一條皮膚加睫毛，由骨頭拉下來蓋住睜開的眼睛，所以眨眼是連續閉合的，只有最後一步換成畫好的圖；睫毛切不出來的角色維持三態互換。眼睛和嘴的圖層只留自己畫出的部分，周圍不再帶一圈皮膚。保持原本姿勢的圖會變成立繪：一片會呼吸、搖擺的網格，眼和嘴的貼片，再加上具名的部件。手上的道具切成獨立圖層、掛在自己的骨頭上，底下補畫完整；手臂或馬尾靠在自己的骨頭上；切不乾淨的部件改在圖內擺動。每一刀都有 gate：圖層疊回去要和原圖一致，部件擺到最大也不能露出自己的殘影。
 
@@ -221,9 +252,9 @@ claude plugin install unity-dev@unity-dev
 <p><sub>左：守衛的長棍和盾牌各是獨立圖層，跟著他的手走。右：快遞員的滑板有自己的骨頭，腿部 IK 讓兩隻腳在蹬地和 ollie 時都踩在板上。</sub></p>
 </div>
 
-[`codex-visual`](../skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) →
-[`unity-2d-animation`](../skills/unity-2d-animation/SKILL.md)
+[`codex-visual`](../plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](../plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`unity-2d-animation`](../plugins/unity-dev/skills/unity-2d-animation/SKILL.md)
 
 道具在拆圖時就先命名。拿在手上的道具成為那隻手上的獨立圖層，被手臂擋住的部分依它自己的形狀補完（圓盾用擬合出的橢圓）；踩在雙腳下的滑板有自己的骨頭，兩段式腿部 IK 讓雙腳一直踩在上面。拆圖有閘門把關（道具不能留下缺口、滑板要在兩隻鞋底下），Unity 裡的姿勢也有：腳不能踩空，也不能陷進地面。
 
@@ -242,20 +273,46 @@ flowchart LR
 - **從你的描述找到對的方法**。每個 skill 開頭都是一張用白話寫成的症狀表，另有四個「從這裡開始」的 skill 負責分派任何 gameplay、UI、角色或後端需求。
 - **執行的是程式碼，不是建議**。130+ 支 Python 腳本、200+ 個 C# 檔案和 50+ 份範本，直接複製進你的專案，不用照著筆記重打。
 - **拿得出證明**。每套方法都以一項你看得到的檢查收尾：probe 快照、journey test、重新匯入的 FBX、裝置 log。
-- **少佔上下文，自成一體**。`SKILL.md` 只負責分派；深入的內容等情境需要時才載入。不需要任何其他 plugin：skill 之間透過各自的 Scope 段落互相交接。少數綁骨與動作腳本會呼叫相鄰 skill 的腳本，清單見 [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt)，這些 skill 要一起安裝。
+- **少佔上下文，各 plugin 自成一體**。`SKILL.md` 只負責分派；深入的內容等情境需要時才載入。skill 之間透過各自的 Scope 段落互相交接，`game-assets` 則在 `Hand-off to an engine` 段落把與引擎無關的檔案交給引擎 plugin。兩個 plugin 彼此都不是必要的，程式碼也不會跨 plugin 呼叫：閘門會擋下。少數綁骨與動作腳本會呼叫同一個 plugin 內相鄰 skill 的腳本，清單見 [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt)，所以那個 plugin 要整個裝。
 
 ## Skill 一覽
 
 > [!TIP]
 > 不知道從哪裡開始？任何 gameplay 需求用 `unity-gameplay`，任何 UI 需求用 `unity-game-ui`，要從圖片做出綁骨角色就用 `game-character-pipeline`，任何後端、連線或商業化需求用 `unity-live-services`。
 
+### game-assets
+
+與引擎無關：這些 skill 寫出的檔案（FBX、`frames.json`、骨架與動作資料）交給引擎 plugin。
+
+<details>
+<summary><b>量產——AI 資產生成</b>：角色的階段順序、2D 美術、音訊、影片與 3D、綁骨與動作、資產帳本</summary>
+
+| Skill | 什麼時候用 |
+|---|---|
+| [`game-character-pipeline`](../plugins/game-assets/skills/game-character-pipeline/SKILL.md) | 從一張圖做出綁骨角色，**從這裡開始**：S0–S13 各階段，每一段都有閘門 |
+| [`codex-visual`](../plugins/game-assets/skills/codex-visual/SKILL.md) | 透過 `codex` 影像模型出 2D 美術，靠一份美術聖經維持風格一致；量測幀序列的角色一致性與動作，並在人審核前先預審每張審查圖 |
+| [`comfyui-asset-generation`](../plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) | 用你自己的 ComfyUI 出音樂、音效、影片、3D 模型與分層 2D 美術，每項各一個 job |
+| [`mesh-texture-paint`](../plugins/game-assets/skills/mesh-texture-paint/SKILL.md) | 依概念圖逐一視角重繪生成 3D 模型暗沉的貼圖，網格與 UV 不動；量測網格與概念圖有多接近 |
+| [`sprite-from-video`](../plugins/game-assets/skills/sprite-from-video/SKILL.md) | 透過生成影片，把一張角色靜態圖變成透明的 sprite 循環動畫 |
+| [`blender-character-rig`](../plugins/game-assets/skills/blender-character-rig/SKILL.md) | `character-autorig` 不適用時在 Blender 裡手工綁骨，再重新匯入 FBX 來證明；切掉生成網格看不見的內層殼，並從展示版重新烘焙出有閘門把關的低面數遊戲網格 |
+| [`blender-retarget`](../plugins/game-assets/skills/blender-retarget/SKILL.md) | 把現成的 clip 套到你的 Blender 骨架上，以滑步、抖動與 pop 把關 |
+| [`character-autorig`](../plugins/game-assets/skills/character-autorig/SKILL.md) | 用你自己的 Auto-Rig Pro 在本地替人形角色綁骨，長大衣和 Q 版也行，一個指令完成，可重複跑來確認綁骨穩不穩；選用的 AI 偵測會開一個 Blender 視窗 |
+| [`humanoid-motion`](../plugins/game-assets/skills/humanoid-motion/SKILL.md) | 把一個動作做成 clip：從雙機位影片直接解算到骨架上 |
+| [`art-asset-registry`](../plugins/game-assets/skills/art-asset-registry/SKILL.md) | 哪件生成的資產從哪裡來、哪些已經過期：一份只增不改的帳本 |
+
+</details>
+
+### unity-dev
+
+Unity 6 開發，從第一份企劃書到真機上的建置。
+
 <details>
 <summary><b>每個階段——終端機與搜尋</b>：Unity CLI，以及在專案裡找出任何東西</summary>
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-cli`](../skills/unity-cli/SKILL.md) | 從終端機操作 Unity，exit code 會告訴你重試是否合理 |
-| [`unity-search`](../skills/unity-search/SKILL.md) | 「它在哪？誰引用了它？」用一條 Unity Search 查詢回答 |
+| [`unity-cli`](../plugins/unity-dev/skills/unity-cli/SKILL.md) | 從終端機操作 Unity，exit code 會告訴你重試是否合理 |
+| [`unity-search`](../plugins/unity-dev/skills/unity-search/SKILL.md) | 「它在哪？誰引用了它？」用一條 Unity Search 查詢回答 |
 
 </details>
 
@@ -264,9 +321,9 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-game-brief`](../skills/unity-game-brief/SKILL.md) | 把一個點子變成一份企劃書、一套定案的視覺風格、一段遊玩預覽、一個可以玩的互動 |
-| [`unity-new-project`](../skills/unity-new-project/SKILL.md) | 第一天就該定下、事後補做代價很高的決策，外加不開 Editor 就能跑的測試 |
-| [`unity-gameplay`](../skills/unity-gameplay/SKILL.md) | 任何 gameplay 需求都**從這裡開始**：它先辨識專案的特徵，再分派工作 |
+| [`unity-game-brief`](../plugins/unity-dev/skills/unity-game-brief/SKILL.md) | 把一個點子變成一份企劃書、一套定案的視覺風格、一段遊玩預覽、一個可以玩的互動 |
+| [`unity-new-project`](../plugins/unity-dev/skills/unity-new-project/SKILL.md) | 第一天就該定下、事後補做代價很高的決策，外加不開 Editor 就能跑的測試 |
+| [`unity-gameplay`](../plugins/unity-dev/skills/unity-gameplay/SKILL.md) | 任何 gameplay 需求都**從這裡開始**：它先辨識專案的特徵，再分派工作 |
 
 </details>
 
@@ -275,14 +332,14 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-input`](../skills/unity-input/SKILL.md) | 會漏掉或連發兩次的跳躍；gameplay 讀取單一輸入 struct |
-| [`unity-camera`](../skills/unity-camera/SKILL.md) | 會抖動、拍到關卡外面或穿牆的攝影機 |
-| [`unity-2d-controller`](../skills/unity-2d-controller/SKILL.md) | 沿斜坡滑下去或黏在牆上的 2D 角色：一個 kinematic motor |
-| [`unity-3d-controller`](../skills/unity-3d-controller/SKILL.md) | `isGrounded` 忽真忽假，或跳躍高度隨幀率改變：一個 3D motor |
-| [`unity-animation`](../skills/unity-animation/SKILL.md) | 卡在某個狀態的 Animator，或自己播出來的攻擊 |
-| [`unity-physics-2d`](../skills/unity-physics-2d/SKILL.md) | 永遠不觸發的 2D 碰撞或 trigger，用 Box2D 自己的術語來診斷 |
-| [`unity-physics-3d`](../skills/unity-physics-3d/SKILL.md) | 永遠不觸發的碰撞或 trigger，或是由遊戲自己積分的球 |
-| [`unity-play-harness`](../skills/unity-play-harness/SKILL.md) | 讓遊戲可以被驅動：一行 probe 快照，以及斷言不變量的 journey test |
+| [`unity-input`](../plugins/unity-dev/skills/unity-input/SKILL.md) | 會漏掉或連發兩次的跳躍；gameplay 讀取單一輸入 struct |
+| [`unity-camera`](../plugins/unity-dev/skills/unity-camera/SKILL.md) | 會抖動、拍到關卡外面或穿牆的攝影機 |
+| [`unity-2d-controller`](../plugins/unity-dev/skills/unity-2d-controller/SKILL.md) | 沿斜坡滑下去或黏在牆上的 2D 角色：一個 kinematic motor |
+| [`unity-3d-controller`](../plugins/unity-dev/skills/unity-3d-controller/SKILL.md) | `isGrounded` 忽真忽假，或跳躍高度隨幀率改變：一個 3D motor |
+| [`unity-animation`](../plugins/unity-dev/skills/unity-animation/SKILL.md) | 卡在某個狀態的 Animator，或自己播出來的攻擊 |
+| [`unity-physics-2d`](../plugins/unity-dev/skills/unity-physics-2d/SKILL.md) | 永遠不觸發的 2D 碰撞或 trigger，用 Box2D 自己的術語來診斷 |
+| [`unity-physics-3d`](../plugins/unity-dev/skills/unity-physics-3d/SKILL.md) | 永遠不觸發的碰撞或 trigger，或是由遊戲自己積分的球 |
+| [`unity-play-harness`](../plugins/unity-dev/skills/unity-play-harness/SKILL.md) | 讓遊戲可以被驅動：一行 probe 快照，以及斷言不變量的 journey test |
 
 </details>
 
@@ -291,10 +348,10 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-2d-level`](../skills/unity-2d-level/SKILL.md) | 以資料表示的 2D 關卡，附種子生成，會檢查每個拾取物都到得了 |
-| [`unity-2d-grid`](../skills/unity-2d-grid/SKILL.md) | 戰棋與方塊解謎的棋盤邏輯，支援方格、等角與六角網格 |
-| [`unity-tilemap`](../skills/unity-tilemap/SKILL.md) | 畫的時候接不起來的 tile：用你的圖集產出 RuleTile，每個網格各一套 palette |
-| [`unity-2d-rendering`](../skills/unity-2d-rendering/SKILL.md) | 前後順序畫錯的 sprite、讓整個畫面變黑的 `Light2D`，或是視差背景 |
+| [`unity-2d-level`](../plugins/unity-dev/skills/unity-2d-level/SKILL.md) | 以資料表示的 2D 關卡，附種子生成，會檢查每個拾取物都到得了 |
+| [`unity-2d-grid`](../plugins/unity-dev/skills/unity-2d-grid/SKILL.md) | 戰棋與方塊解謎的棋盤邏輯，支援方格、等角與六角網格 |
+| [`unity-tilemap`](../plugins/unity-dev/skills/unity-tilemap/SKILL.md) | 畫的時候接不起來的 tile：用你的圖集產出 RuleTile，每個網格各一套 palette |
+| [`unity-2d-rendering`](../plugins/unity-dev/skills/unity-2d-rendering/SKILL.md) | 前後順序畫錯的 sprite、讓整個畫面變黑的 `Light2D`，或是視差背景 |
 
 </details>
 
@@ -303,9 +360,9 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-3d-level`](../skills/unity-3d-level/SKILL.md) | 依尺寸表蓋出、再用行走 journey 證明的 3D greybox |
-| [`unity-lighting`](../skills/unity-lighting/SKILL.md) | URP 上烘焙了卻沒變化，或角色在烘焙過的牆邊一片黑 |
-| [`unity-navigation`](../skills/unity-navigation/SKILL.md) | 不肯動或直接穿牆走的 agent：NavMesh、link、transform 歸屬 |
+| [`unity-3d-level`](../plugins/unity-dev/skills/unity-3d-level/SKILL.md) | 依尺寸表蓋出、再用行走 journey 證明的 3D greybox |
+| [`unity-lighting`](../plugins/unity-dev/skills/unity-lighting/SKILL.md) | URP 上烘焙了卻沒變化，或角色在烘焙過的牆邊一片黑 |
+| [`unity-navigation`](../plugins/unity-dev/skills/unity-navigation/SKILL.md) | 不肯動或直接穿牆走的 agent：NavMesh、link、transform 歸屬 |
 
 </details>
 
@@ -314,10 +371,10 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-interaction`](../skills/unity-interaction/SKILL.md) | 會閃爍或開兩次的「按 E 開啟」：一個目標、一個提示 |
-| [`unity-combat`](../skills/unity-combat/SKILL.md) | 一次揮擊打中兩次，或子彈直接穿過哨兵：每次只算一次命中 |
-| [`unity-game-ai`](../skills/unity-game-ai/SKILL.md) | 能隔牆看見、或永遠不放棄追擊的敵人：有預算的感知 |
-| [`unity-scene-flow`](../skills/unity-scene-flow/SKILL.md) | 重複的 manager 或損壞的存檔：一個 Boot 場景，加上版本化的原子存檔 |
+| [`unity-interaction`](../plugins/unity-dev/skills/unity-interaction/SKILL.md) | 會閃爍或開兩次的「按 E 開啟」：一個目標、一個提示 |
+| [`unity-combat`](../plugins/unity-dev/skills/unity-combat/SKILL.md) | 一次揮擊打中兩次，或子彈直接穿過哨兵：每次只算一次命中 |
+| [`unity-game-ai`](../plugins/unity-dev/skills/unity-game-ai/SKILL.md) | 能隔牆看見、或永遠不放棄追擊的敵人：有預算的感知 |
+| [`unity-scene-flow`](../plugins/unity-dev/skills/unity-scene-flow/SKILL.md) | 重複的 manager 或損壞的存檔：一個 Boot 場景，加上版本化的原子存檔 |
 
 </details>
 
@@ -326,43 +383,25 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-game-ui`](../skills/unity-game-ui/SKILL.md) | 任何 UI 需求都**從這裡開始**：它偵測專案用的是哪套 UI 系統，再分派 |
-| [`unity-ui-ugui`](../skills/unity-ui-ugui/SKILL.md) | 什麼都畫不出來的 Canvas UI：先做六項檢查，再看錨點與 Layout Group |
-| [`unity-ui-toolkit`](../skills/unity-ui-toolkit/SKILL.md) | 靜默失效的 USS 屬性，外加 UXML、flex 版面與資料綁定 |
+| [`unity-game-ui`](../plugins/unity-dev/skills/unity-game-ui/SKILL.md) | 任何 UI 需求都**從這裡開始**：它偵測專案用的是哪套 UI 系統，再分派 |
+| [`unity-ui-ugui`](../plugins/unity-dev/skills/unity-ui-ugui/SKILL.md) | 什麼都畫不出來的 Canvas UI：先做六項檢查，再看錨點與 Layout Group |
+| [`unity-ui-toolkit`](../plugins/unity-dev/skills/unity-ui-toolkit/SKILL.md) | 靜默失效的 USS 屬性，外加 UXML、flex 版面與資料綁定 |
 
 </details>
 
 <details>
-<summary><b>量產——資產</b>：資產帳本、3D 模型、綁骨角色、sprite、音訊、多語言</summary>
+<summary><b>量產——資產</b>：3D 模型、綁骨角色、sprite、音訊、多語言</summary>
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`art-asset-registry`](../skills/art-asset-registry/SKILL.md) | 哪件生成的資產從哪裡來、哪些已經過期：一份只增不改的帳本 |
-| [`unity-3d-models`](../skills/unity-3d-models/SKILL.md) | 把 3D 模型帶進遊戲，預算在遊戲攝影機下挑選 |
-| [`unity-rigged-character`](../skills/unity-rigged-character/SKILL.md) | 在 Unity 裡卡在 T-pose 的綁骨 FBX：匯入、Avatar、Animator 與 gameplay rig |
-| [`unity-2d-sprites`](../skills/unity-2d-sprites/SKILL.md) | 用腳本切 sprite sheet，再把逐格做成可播放的 clip |
-| [`unity-2d-animation`](../skills/unity-2d-animation/SKILL.md) | 由 PSB 做出骨骼式 2D 角色，用腳本綁骨，含道具與腿部 IK；在執行期換造型與裝備 |
-| [`unity-2d-pixel-perfect`](../skills/unity-2d-pixel-perfect/SKILL.md) | 畫出來糊掉、攝影機一動就閃爍或出現接縫的像素畫 |
-| [`unity-sprite-atlas`](../skills/unity-sprite-atlas/SKILL.md) | 該共用一次 draw call 的 sprite，用腳本打包成 V2 atlas |
-| [`unity-audio`](../skills/unity-audio/SKILL.md) | 削減音訊的記憶體與 CPU，遊戲聽起來卻不變差；重新匯入前先報告 |
-| [`unity-localization`](../skills/unity-localization/SKILL.md) | 用一種以上的語言出貨，也包括會出錯的地方——CJK 字型管線 |
-
-</details>
-
-<details>
-<summary><b>量產——AI 資產生成</b>：角色的階段順序、2D 美術、音訊、影片與 3D、綁骨與動作</summary>
-
-| Skill | 什麼時候用 |
-|---|---|
-| [`game-character-pipeline`](../skills/game-character-pipeline/SKILL.md) | 從一張圖做出綁骨角色，**從這裡開始**：S0–S13 各階段，每一段都有閘門 |
-| [`codex-visual`](../skills/codex-visual/SKILL.md) | 透過 `codex` 影像模型出 2D 美術，靠一份美術聖經維持風格一致；量測幀序列的角色一致性與動作，並在人審核前先預審每張審查圖 |
-| [`comfyui-asset-generation`](../skills/comfyui-asset-generation/SKILL.md) | 用你自己的 ComfyUI 出音樂、音效、影片、3D 模型與分層 2D 美術，每項各一個 job |
-| [`mesh-texture-paint`](../skills/mesh-texture-paint/SKILL.md) | 依概念圖逐一視角重繪生成 3D 模型暗沉的貼圖，網格與 UV 不動；量測網格與概念圖有多接近 |
-| [`sprite-from-video`](../skills/sprite-from-video/SKILL.md) | 透過生成影片，把一張角色靜態圖變成透明的 sprite 循環動畫 |
-| [`blender-character-rig`](../skills/blender-character-rig/SKILL.md) | `character-autorig` 不適用時在 Blender 裡手工綁骨，再重新匯入 FBX 來證明；切掉生成網格看不見的內層殼，並從展示版重新烘焙出有閘門把關的低面數遊戲網格 |
-| [`blender-retarget`](../skills/blender-retarget/SKILL.md) | 把現成的 clip 套到你的 Blender 骨架上，以滑步、抖動與 pop 把關 |
-| [`character-autorig`](../skills/character-autorig/SKILL.md) | 用你自己的 Auto-Rig Pro 在本地替人形角色綁骨，長大衣和 Q 版也行，一個指令完成，可重複跑來確認綁骨穩不穩；選用的 AI 偵測會開一個 Blender 視窗 |
-| [`humanoid-motion`](../skills/humanoid-motion/SKILL.md) | 把一個動作做成 clip：從雙機位影片直接解算到骨架上 |
+| [`unity-3d-models`](../plugins/unity-dev/skills/unity-3d-models/SKILL.md) | 把 3D 模型帶進遊戲，預算在遊戲攝影機下挑選 |
+| [`unity-rigged-character`](../plugins/unity-dev/skills/unity-rigged-character/SKILL.md) | 在 Unity 裡卡在 T-pose 的綁骨 FBX：匯入、Avatar、Animator 與 gameplay rig |
+| [`unity-2d-sprites`](../plugins/unity-dev/skills/unity-2d-sprites/SKILL.md) | 用腳本切 sprite sheet，再把逐格做成可播放的 clip |
+| [`unity-2d-animation`](../plugins/unity-dev/skills/unity-2d-animation/SKILL.md) | 由 PSB 做出骨骼式 2D 角色，用腳本綁骨，含道具與腿部 IK；在執行期換造型與裝備 |
+| [`unity-2d-pixel-perfect`](../plugins/unity-dev/skills/unity-2d-pixel-perfect/SKILL.md) | 畫出來糊掉、攝影機一動就閃爍或出現接縫的像素畫 |
+| [`unity-sprite-atlas`](../plugins/unity-dev/skills/unity-sprite-atlas/SKILL.md) | 該共用一次 draw call 的 sprite，用腳本打包成 V2 atlas |
+| [`unity-audio`](../plugins/unity-dev/skills/unity-audio/SKILL.md) | 削減音訊的記憶體與 CPU，遊戲聽起來卻不變差；重新匯入前先報告 |
+| [`unity-localization`](../plugins/unity-dev/skills/unity-localization/SKILL.md) | 用一種以上的語言出貨，也包括會出錯的地方——CJK 字型管線 |
 
 </details>
 
@@ -371,12 +410,12 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-game-feel`](../skills/unity-game-feel/SKILL.md) | 沒有打擊感的命中：每個 gameplay 事件一列回饋，附預算 |
-| [`unity-render-urp`](../skills/unity-render-urp/SKILL.md) | 怎麼都不出現的後處理效果，以及出貨前審查過的 Render Graph 功能 |
-| [`unity-urp-migration`](../skills/unity-urp-migration/SKILL.md) | 分五個帶閘門的階段從 Built-in 搬到 URP，或診斷搬到一半的專案 |
-| [`unity-profiling`](../skills/unity-profiling/SKILL.md) | 慢幀或不穩定的幀在做什麼，以可互相比較的 90 幀視窗呈現 |
-| [`unity-scene-optimisation`](../skills/unity-scene-optimisation/SKILL.md) | 計數器點出成本之後的修正，再從同一個計數器讀回結果 |
-| [`unity-debug`](../skills/unity-debug/SKILL.md) | 驗證一個你看不見的改動——前提是先證明 harness 說的是實話 |
+| [`unity-game-feel`](../plugins/unity-dev/skills/unity-game-feel/SKILL.md) | 沒有打擊感的命中：每個 gameplay 事件一列回饋，附預算 |
+| [`unity-render-urp`](../plugins/unity-dev/skills/unity-render-urp/SKILL.md) | 怎麼都不出現的後處理效果，以及出貨前審查過的 Render Graph 功能 |
+| [`unity-urp-migration`](../plugins/unity-dev/skills/unity-urp-migration/SKILL.md) | 分五個帶閘門的階段從 Built-in 搬到 URP，或診斷搬到一半的專案 |
+| [`unity-profiling`](../plugins/unity-dev/skills/unity-profiling/SKILL.md) | 慢幀或不穩定的幀在做什麼，以可互相比較的 90 幀視窗呈現 |
+| [`unity-scene-optimisation`](../plugins/unity-dev/skills/unity-scene-optimisation/SKILL.md) | 計數器點出成本之後的修正，再從同一個計數器讀回結果 |
+| [`unity-debug`](../plugins/unity-dev/skills/unity-debug/SKILL.md) | 驗證一個你看不見的改動——前提是先證明 harness 說的是實話 |
 
 </details>
 
@@ -385,10 +424,10 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-device-testing`](../skills/unity-device-testing/SKILL.md) | 在真的手機上驗收：agent 負責驅動，實體的那一步由人來做 |
-| [`unity-android-release`](../skills/unity-android-release/SKILL.md) | 簽好章的 APK 或 AAB，靠讀回產物來證明 |
-| [`unity-ios-build`](../skills/unity-ios-build/SKILL.md) | 不開 Xcode，把 Unity 專案變成在 iPhone 上跑的 App |
-| [`unity-web-release`](../skills/unity-web-release/SKILL.md) | 小到、快到讓人願意等它載完的 WebGL 或 WebGPU 建置 |
+| [`unity-device-testing`](../plugins/unity-dev/skills/unity-device-testing/SKILL.md) | 在真的手機上驗收：agent 負責驅動，實體的那一步由人來做 |
+| [`unity-android-release`](../plugins/unity-dev/skills/unity-android-release/SKILL.md) | 簽好章的 APK 或 AAB，靠讀回產物來證明 |
+| [`unity-ios-build`](../plugins/unity-dev/skills/unity-ios-build/SKILL.md) | 不開 Xcode，把 Unity 專案變成在 iPhone 上跑的 App |
+| [`unity-web-release`](../plugins/unity-dev/skills/unity-web-release/SKILL.md) | 小到、快到讓人願意等它載完的 WebGL 或 WebGPU 建置 |
 
 </details>
 
@@ -397,12 +436,12 @@ flowchart LR
 
 | Skill | 什麼時候用 |
 |---|---|
-| [`unity-live-services`](../skills/unity-live-services/SKILL.md) | 後端、連線與商業化的起點：離線路徑、多人連線拓撲、SDK 與商店宣告的接縫 |
-| [`unity-ugs`](../skills/unity-ugs/SKILL.md) | 因為沒有初始化而丟出例外的服務：照正確順序初始化 Gaming Services |
-| [`unity-iap`](../skills/unity-iap/SKILL.md) | 內容給了兩次或一次都沒給：In-App Purchasing v5，逐個呼叫來看 |
-| [`unity-ads-levelplay`](../skills/unity-ads-levelplay/SKILL.md) | 廣告不出來，或建置被廣告依賴弄壞：LevelPlay，init 之前先取得同意 |
-| [`unity-multiplayer-services`](../skills/unity-multiplayer-services/SKILL.md) | 玩家怎麼進到同一場遊戲，從 join code 到 host 遷移 |
-| [`unity-vivox`](../skills/unity-vivox/SKILL.md) | 加入語音成功卻沒人聽得到：Vivox 聊天，從登入到 push-to-talk |
+| [`unity-live-services`](../plugins/unity-dev/skills/unity-live-services/SKILL.md) | 後端、連線與商業化的起點：離線路徑、多人連線拓撲、SDK 與商店宣告的接縫 |
+| [`unity-ugs`](../plugins/unity-dev/skills/unity-ugs/SKILL.md) | 因為沒有初始化而丟出例外的服務：照正確順序初始化 Gaming Services |
+| [`unity-iap`](../plugins/unity-dev/skills/unity-iap/SKILL.md) | 內容給了兩次或一次都沒給：In-App Purchasing v5，逐個呼叫來看 |
+| [`unity-ads-levelplay`](../plugins/unity-dev/skills/unity-ads-levelplay/SKILL.md) | 廣告不出來，或建置被廣告依賴弄壞：LevelPlay，init 之前先取得同意 |
+| [`unity-multiplayer-services`](../plugins/unity-dev/skills/unity-multiplayer-services/SKILL.md) | 玩家怎麼進到同一場遊戲，從 join code 到 host 遷移 |
+| [`unity-vivox`](../plugins/unity-dev/skills/unity-vivox/SKILL.md) | 加入語音成功卻沒人聽得到：Vivox 聊天，從登入到 push-to-talk |
 
 </details>
 

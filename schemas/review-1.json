@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/review-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/review-1.json",
   "title": "review/1 — a pre-review of one review sheet against a fixed defect checklist",
   "description": "Written by codex-visual prereview.py (`new` writes the draft, `answer` and a direct edit fill `answers`, `check` writes `flagged` and `verdict`); read by registry_ingest.py. Every checklist item is answered twice, on the a sheets (the spec's cell order) and the b sheets (the same cells permuted); a review of several sheets has an a and a b entry for each, named by `sheet`. A review is a pre-review: it never approves anything, a person does (registry.py status ID approved). Paths (the sheets, the subject) are relative to the review file's folder, absolute only where no relative path exists.",
   "type": "object",

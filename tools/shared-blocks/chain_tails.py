@@ -1,4 +1,4 @@
-# targets: skills/character-autorig/scripts/deform_gate.py, skills/blender-retarget/scripts/brt_arp.py, skills/humanoid-motion/scripts/twocam/blender/prepare_rig.py
+# targets: character-autorig/scripts/deform_gate.py, blender-retarget/scripts/brt_arp.py, humanoid-motion/scripts/twocam/blender/prepare_rig.py
 def chain_free_tails(bones, prefix="cc_", tol=1e-4):
     """{name: tail} for bones [(name, parent, head, tail)] (armature space), each tail where Blender's
     FBX importer puts it when the file holds no `prefix` (secondary-chain) bones.

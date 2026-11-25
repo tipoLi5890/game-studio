@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# unity-compile-check.sh — compile every shipped C# file of every skill in one throwaway Unity
+# unity-compile-check.sh — compile every shipped C# file of the unity-dev plugin's skills in one throwaway Unity
 # project, and fail on any `error CS`. Run it before a release; it needs a local Unity Editor
 # and an active licence, so CI runs only the static rules (tools/check-csharp.py).
 #
@@ -30,7 +30,7 @@
 #   4. Compiles twice: once as copied, once with the optional defines on (UNITY_ADDRESSABLES,
 #      PERF_PROFILING_CORE, HAS_UNITY_PIPELINE, each set through versionDefines when its package
 #      is present — the way the skills' docs tell a project to set them).
-#   5. Prints each `error CS` mapped back to its file under skills/, and a summary.
+#   5. Prints each `error CS` mapped back to its file under plugins/unity-dev/skills/, and a summary.
 #
 # One project holds every skill at once, which works because no two skills declare the same
 # global type (tools/check-csharp.py rule c keeps it that way). A file that cannot share the
@@ -265,7 +265,12 @@ for d in pkg_dirs:
             continue        # only present under a define this project does not set
         (editor_refs if editor_only else runtime_refs).add(name)
 
-skills = sorted(p for p in (repo / 'skills').iterdir() if p.is_dir() and (not only or p.name in only))
+# Only the Unity plugin's skills carry C#; UCC_PLUGIN names another engine plugin to check instead.
+plugin = os.environ.get('UCC_PLUGIN', 'unity-dev')
+skills_root = repo / 'plugins' / plugin / 'skills'
+if not skills_root.is_dir():
+    sys.exit(f'layout.py: {skills_root} is not a directory (UCC_PLUGIN={plugin})')
+skills = sorted(p for p in skills_root.iterdir() if p.is_dir() and (not only or p.name in only))
 mapping = {}            # project-relative path -> repo-relative path
 nunit = re.compile(r'^\s*using\s+NUnit\.Framework\s*;', re.M)
 for sk in skills:
@@ -338,7 +343,7 @@ PY
 REPORT="$LOGDIR/report.py"
 cat >"$REPORT" <<'PY'
 """report.py LOG MAP PKGOUT : print each `error CS` in the skills' files once, mapped back under
-skills/; errors inside a package go to PKGOUT instead."""
+plugins/<plugin>/skills/; errors inside a package go to PKGOUT instead."""
 import json, re, sys
 log, mapping = open(sys.argv[1], encoding='utf-8', errors='replace').read(), json.load(open(sys.argv[2]))
 seen, out, pkg = set(), [], []

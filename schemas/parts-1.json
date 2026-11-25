@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/parts-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/parts-1.json",
   "title": "parts/1 — a character's parts plan",
   "description": "Which parts a character is built from: the anchor (the whole-body mesh, always generated first) and the parts generated or split and registered onto it. Geometry is in the anchor GLB's own frame (glTF: +Y up, front = the multi-view front). Paths are relative to the plan file. part_math.py plan writes the anchor measurements, boxes and seam heights; part_views.py writes views.dir, views.sheet, views.colours and generated; a person edits tier, preset, seam.mode, prompt_hint, budget_share and split.delta. Rules the schema cannot say (one anchor, the tier's region set, no Large on a part that carries hair, budget shares summing to at most 1, the anchor hash) are checked by the tools.",
   "type": "object",

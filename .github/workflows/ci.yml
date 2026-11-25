@@ -43,6 +43,8 @@ jobs:
         run: |
           python3 - <<'PY'
           import importlib.util, os, subprocess, sys
+          sys.path.insert(0, 'tools')
+          import plugins
           SCRIPTS = {   # path: modules it imports before parsing its arguments
               'blender-character-rig/scripts/assemble_parts.py': [],
               'blender-character-rig/scripts/eye_fit.py': [],
@@ -54,6 +56,7 @@ jobs:
               'blender-character-rig/scripts/ship_merge.py': [],
               'blender-retarget/scripts/motion_metrics.py': ['numpy'],
               'blender-retarget/scripts/clip_metrics.py': ['numpy'],
+              'blender-retarget/scripts/contract_map.py': ['numpy'],
               'character-autorig/scripts/arp_markers.py': ['numpy'],
               'character-autorig/scripts/arp_smart.py': [],
               'character-autorig/scripts/autorig.py': [],
@@ -97,7 +100,6 @@ jobs:
               'sprite-from-video/scripts/video_loop.py': ['numpy', 'PIL'],
               'unity-new-project/scripts/pure_tests.py': [],
               'unity-profiling/scripts/compare_windows.py': [],
-              'unity-rigged-character/scripts/contract_map.py': ['numpy'],
               'unity-rigged-character/scripts/fbx_textures.py': [],
           }
           bad = ran = 0
@@ -105,7 +107,7 @@ jobs:
               if any(importlib.util.find_spec(m) is None for m in mods):
                   print(f'SKIP (missing dep) {path}'); continue
               ran += 1
-              r = subprocess.run([sys.executable, 'skills/' + path, '--no-such-flag'],
+              r = subprocess.run([sys.executable, str(plugins.skill_path(path)), '--no-such-flag'],
                                  capture_output=True, text=True, timeout=120)
               out = r.stdout + r.stderr
               # exit 1, and from the argument parser: a crash on import also exits 1
@@ -123,16 +125,20 @@ jobs:
       - name: C# static rules
         run: python3 tools/check-csharp.py
 
-      # The Codex manifests are generated. If regenerating them changes anything,
-      # someone hand-edited a generated file or forgot to run the sync.
+      # The Codex manifests and each plugin's copy of the licence, the third-party notices, the
+      # version table and the schemas are generated. If regenerating them changes anything
+      # (a modified, a missing or an untracked file), someone hand-edited a generated file or
+      # forgot to run the sync.
       - name: Codex manifests are in sync
         run: |
           python3 tools/sync-codex-manifests.py
-          git diff --exit-code -- .codex-plugin .agents
+          paths=('plugins/*/.codex-plugin/*' 'plugins/*/LICENSE' 'plugins/*/THIRD_PARTY_NOTICES.md' 'plugins/*/VERSIONS.md' 'plugins/*/schemas/*' .agents)
+          changed=$(git status --porcelain -- "${paths[@]}")
+          if [ -n "$changed" ]; then echo "$changed"; echo 'generated files are out of sync: run tools/sync-codex-manifests.py and commit'; exit 1; fi
 
-      # Two facts this repo writes down twice: the plugin's identity (both
-      # manifests carry it) and which sibling plugins a skill may route to.
-      # Nothing else notices when only one copy moves.
+      # Facts this repo writes down twice: each plugin's identity (its manifest and its
+      # marketplace entry carry it), its version (manifest and changelog) and which plugins
+      # outside the marketplace a skill may route to. Nothing else notices when only one copy moves.
       - name: Manifests and companions are consistent
         run: python3 tools/check-consistency.py
 
@@ -144,11 +150,15 @@ jobs:
       - name: Manifests are valid JSON
         run: |
           python3 - <<'PY'
-          import json
-          for p in ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json',
-                    '.codex-plugin/plugin.json', '.agents/plugins/marketplace.json']:
+          import glob, json
+          paths = (['.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json']
+                   + sorted(glob.glob('plugins/*/.claude-plugin/plugin.json'))
+                   + sorted(glob.glob('plugins/*/.codex-plugin/plugin.json')))
+          if len(paths) < 4:
+              raise SystemExit(f'expected the two marketplace files and a manifest pair per plugin, found {paths}')
+          for p in paths:
               json.load(open(p))
-          print('all manifests parse')
+          print(f'{len(paths)} manifests parse')
           PY
 
       # A translation that has drifted from the source is worse than no translation:
@@ -158,10 +168,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib, re, sys
+          sys.path.insert(0, 'tools')
+          import plugins
           files = {'README.md': pathlib.Path('README.md')}
           for f in sorted(pathlib.Path('.github').glob('README.*.md')):
               files[str(f)] = f
-          names = {d.name for d in pathlib.Path('skills').iterdir() if d.is_dir()}
+          names = plugins.skill_names()
           bad = False
           for label, f in files.items():
               txt = f.read_text(encoding='utf-8')
@@ -175,33 +187,49 @@ jobs:
           sys.exit(1 if bad else 0)
           PY
 
-      # Every skill a SKILL.md names must exist, and the name must match its directory.
+      # Every skill a SKILL.md names must exist, in any plugin of the marketplace, and the
+      # name must match its directory. A skill never reaches into another plugin by a path.
       - name: No dangling reference links
         run: |
           python3 - <<'PY'
           import pathlib, re, sys
-          root = pathlib.Path('skills')
-          names = {d.name for d in root.iterdir() if d.is_dir()}
+          sys.path.insert(0, 'tools')
+          import plugins
+          names = plugins.skill_names()
           # A cross-skill pointer is written `skill` → `reference/x.md`, or a list after one
           # arrow (`skill` → `reference/x.md` §2, `reference/y.md`); each is checked against the
-          # named skill. A bare `reference/x.md` is checked against its own skill.
+          # named skill, wherever its plugin keeps it. A bare `reference/x.md` is checked against
+          # its own skill.
           ref = r'`reference/[a-z0-9-]+\.md`'
           arrow = re.compile(r'`([a-z0-9-]+)`\s*(?:→|->)\s*(' + ref + r'(?:(?:\s*§[\w.-]+)?,\s*' + ref + r')*)')
           bare = re.compile(r'`(reference/[a-z0-9-]+\.md)`')
+          # A filesystem path from one plugin into another (`../X` or `skills/X`, X a skill of
+          # another plugin, with or without a trailing slash; `../P` or `plugins/P`, P another
+          # plugin) cannot resolve once the plugins install on their own. `~/.claude/skills`
+          # and `.codex/skills` are the user's own directories, not a sibling plugin.
+          path_ref = re.compile(r'(?<![\w.-])(?:\.\./|(?:plugins/[a-z0-9-]+/)?(?<!\.claude/)(?<!\.codex/)skills/)([a-z0-9-]+)(?![\w-])')
+          plugin_ref = re.compile(r'(?<![\w.-])(?<!\.claude/)(?<!\.codex/)(?:\.\./|plugins/)([a-z0-9-]+)(?![\w-])')
+          plugin_names = {p.name for p in plugins.plugins()}
           missing = []
-          for sk in root.iterdir():
-              if not sk.is_dir(): continue
+          for sk in plugins.skill_dirs():
+              mine = plugins.plugin_of(sk.name).name
               for f in sk.rglob('*.md'):
                   txt = f.read_text(encoding='utf-8')
                   for skill, refs in set(arrow.findall(txt)):
                       for r in bare.findall(refs):
-                          if skill not in names or not (root / skill / r).exists():
+                          if skill not in names or not (plugins.find_skill(skill) / r).exists():
                               missing.append(f'{f} -> {skill} {r}')
                   rest = arrow.sub('', txt)
                   for r in set(bare.findall(rest)):
                       if not (sk / r).exists():
                           missing.append(f'{f} -> {r}')
+                  for other in set(path_ref.findall(txt)):
+                      if other in names and plugins.plugin_of(other).name != mine:
+                          missing.append(f'{f} -> a path into {other}, a skill of the {plugins.plugin_of(other).name} plugin')
+                  for other in set(plugin_ref.findall(txt)):
+                      if other in plugin_names and other != mine:
+                          missing.append(f'{f} -> a path into the {other} plugin')
           if missing:
               print('\n'.join(missing)); sys.exit(1)
-          print(f'{len(names)} skills, no dangling reference links')
+          print(f'{len(names)} skills in {len(plugins.plugins())} plugins, no dangling reference links')
           PY

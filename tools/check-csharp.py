@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static C# rules the Unity compiler only reports inside a project, or only in a player build.
 
-Every *.cs under skills/ is copied into someone's Assets/ folder as shipped, so three mistakes
+Every *.cs under a plugin's skills/ is copied into someone's Assets/ folder as shipped, so three mistakes
 cost that person a broken project without any error here:
 
   a  A top-level, non-abstract, non-generic class that derives (directly, or through another
@@ -33,8 +33,9 @@ import pathlib
 import re
 import sys
 
+import plugins
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SKILLS = ROOT / 'skills'
 ALLOWLIST = ROOT / 'tools' / 'csharp-global-allowlist.txt'
 
 # Unity bases whose subclasses need the file name to match the class name.
@@ -207,11 +208,11 @@ def base_name(b: str) -> str:
 
 
 def skill_of(path: pathlib.Path) -> str:
-    return path.relative_to(SKILLS).parts[0]
+    return plugins.rel_to_skills(path).split('/')[0]
 
 
 def in_editor_folder(path: pathlib.Path) -> bool:
-    return 'Editor' in path.relative_to(SKILLS).parts[:-1]
+    return 'Editor' in plugins.rel_to_skills(path).split('/')[:-1]
 
 
 def is_test(parsed: dict) -> bool:
@@ -219,7 +220,7 @@ def is_test(parsed: dict) -> bool:
 
 
 def collect() -> dict:
-    return {p: parse(p) for p in sorted(SKILLS.rglob('*.cs'))}
+    return {p: parse(p) for p in sorted(f for d in plugins.skill_dirs() for f in d.rglob('*.cs'))}
 
 
 def global_types(files: dict) -> list:
@@ -361,4 +362,4 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(plugins.guarded(main))

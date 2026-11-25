@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/exam-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/exam-1.json",
   "title": "exam/1 — the rig exam's files",
   "description": "What character-autorig's rig_exam.py (and rig_exam_blender.py) writes, one `kind` per file: `truth` (a built body's joints), `reference` (the markers a person accepted, in the prepared frame), `fault` (one planted defect and the gates it failed) and `report` (score's summary, cases and faults). The required keys are what score, bench and compare read; every level stays open to extra keys.",
   "type": "object",

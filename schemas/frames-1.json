@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/tipoLi5890/unity-dev-skills/main/schemas/frames-1.json",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/frames-1.json",
   "title": "frames/1 — a frame set's frames.json sidecar",
   "description": "Written next to equal-canvas PNG frames by sheet_to_frames.py, breathe.py and video_loop.py; read by audit_frames.py, audit_pixel.py, frames_to_anim.py, registry_ingest.py and the Unity importer and audit. Producers add their own keys freely at the top level; the keys below are the contract.",
   "type": "object",

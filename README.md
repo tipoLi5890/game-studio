@@ -1,14 +1,14 @@
 <div align="center">
 
-<h1>unity-dev-skills</h1>
+<h1>game-studio</h1>
 
-<p><b>Unity 6 skills that make Claude Code and Codex work like a careful Unity developer — and prove each step.</b></p>
+<p><b>Game-development skills that make Claude Code and Codex work like a careful developer — and prove each step.</b></p>
 
-<p><i>61 skills from the first idea to a build on a real phone.</i></p>
+<p><i>Split into plugins you install by need: game-assets (10 skills) and unity-dev (51).</i></p>
 
 <p>
-<a href=".claude-plugin/plugin.json"><img alt="version" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Funity-dev-skills%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
-<a href="https://github.com/tipoLi5890/unity-dev-skills/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipoLi5890/unity-dev-skills/actions/workflows/ci.yml/badge.svg"></a>
+<a href="plugins/unity-dev/.claude-plugin/plugin.json"><img alt="version" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Fgame-studio%2Fmain%2Fplugins%2Funity-dev%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
+<a href="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml/badge.svg"></a>
 <a href="LICENSE"><img alt="licence: MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 <img alt="Unity 6" src="https://img.shields.io/badge/Unity-6-black?logo=unity">
 <img alt="works with Claude Code · Codex" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-d97757">
@@ -34,24 +34,52 @@
 | "Cut this drawing of the guard into layers and rig it in Unity." | `comfyui-asset-generation` cuts it into one layer per moving part and fills what the arms hide; `unity-2d-animation` gives the PSB bones, meshes and weights with no Skinning Editor step, the pole and shield riding his hands |
 | "Put it on my iPhone — without opening Xcode." | `unity-ios-build` runs a headless build, a compile gate, signing with what your Mac holds, a `devicectl` install, and reads the app's console |
 
+## Plugins
+
+Install what you need; each plugin works on its own.
+
+| Plugin | What it covers | Start here | Install |
+|---|---|---|---|
+| **game-assets** (10 skills) | Engine-neutral art and character work: concept art and sprites, 3D from an image, textures, a rigged and animated humanoid, motion from video, an asset ledger. It hands plain files (FBX, `frames.json`, rig data) to an engine plugin. | `game-character-pipeline` | `game-assets@game-studio` |
+| **unity-dev** (51 skills) | Unity 6, from an empty project to a verified build on a real phone: gameplay, UI, 2D and 3D worlds, production, polish, shipping, backend. | `unity-gameplay`, `unity-game-ui`, `unity-live-services` | `unity-dev@game-studio` |
+
+Plugins for Godot, Unreal and web games (three.js, Phaser) are planned.
+
 ## Install
 
 ```bash
-claude plugin marketplace add tipoLi5890/unity-dev-skills
-claude plugin install unity-dev@unity-dev
+claude plugin marketplace add tipoLi5890/game-studio
+claude plugin install game-assets@game-studio
+claude plugin install unity-dev@game-studio
 ```
 
-**Codex** reads the same tree: point it at `.agents/plugins/marketplace.json`, or at
-`.codex-plugin/plugin.json` for the plugin on its own. Both are generated from the Claude-format
-manifests, so they cannot come to say anything different.
+Install either one or both.
 
-**Or copy** the skills straight into a project: `skills/*` into `<project>/.claude/skills/`.
+**Codex** reads the same tree: point it at `.agents/plugins/marketplace.json`, or at
+`plugins/<name>/.codex-plugin/plugin.json` for one plugin on its own. Both are generated from the
+Claude-format manifests, so they cannot come to say anything different.
+
+**Or copy** the skills straight into a project: `plugins/<name>/skills/*` into `<project>/.claude/skills/`.
+
+### Moving from unity-dev-skills
+
+The repository was renamed from `unity-dev-skills` to `game-studio`, and the old URL redirects. The
+marketplace is now `game-studio` (it was `unity-dev`), and the one plugin became two, so switch by hand:
+
+```bash
+claude plugin marketplace remove unity-dev
+claude plugin marketplace add tipoLi5890/game-studio
+claude plugin install game-assets@game-studio   # the asset and character skills
+claude plugin install unity-dev@game-studio     # the Unity skills
+```
+
+Removing the old `unity-dev` marketplace also uninstalls the old `unity-dev@unity-dev` plugin, and the installs above replace it; skip the removal and you keep two copies of the same skills.
 
 ### Requirements
 
-- **Required:** Claude Code or Codex; a Unity 6 project; Python 3.10 or newer for the scripts, with
+- **Required:** Claude Code or Codex; a Unity 6 project for `unity-dev`; Python 3.10 or newer for the scripts, with
   NumPy and Pillow for the ones that read images or audio.
-- **Optional, for the asset and character pipeline only:** Blender, in a version your Auto-Rig Pro
+- **Optional, for `game-assets` only:** Blender, in a version your Auto-Rig Pro
   release supports (`character-autorig` explains); Auto-Rig Pro, a paid add-on by Artell: please
   buy a genuine licence from [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) or
   [Superhive](https://superhivemarket.com/products/auto-rig-pro), which funds its development and
@@ -61,10 +89,12 @@ manifests, so they cannot come to say anything different.
 - **Optional, for video:** ffmpeg, for anything that writes one (previews, reels, sprites from video).
 - **Optional, for devices:** a Mac with Xcode 15 or newer for iOS; the Android SDK for Android.
 
-Work inside Unity needs none of the asset-pipeline or video tools; a phone build needs only what
+`unity-dev` needs none of the asset-pipeline or video tools; a phone build needs only what
 that platform already asks for.
 
 ## See it work
+
+*Some of these span both plugins: each arrow names a skill, and the Skills section below says which plugin carries it.*
 
 ### See the game before code
 
@@ -73,8 +103,8 @@ that platform already asks for.
 <p><sub>A simulated-gameplay preview of the courier run, drawn with the game's own art.</sub></p>
 </div>
 
-[`unity-game-brief`](skills/unity-game-brief/SKILL.md) →
-[`codex-visual`](skills/codex-visual/SKILL.md)
+[`unity-game-brief`](plugins/unity-dev/skills/unity-game-brief/SKILL.md) →
+[`codex-visual`](plugins/game-assets/skills/codex-visual/SKILL.md)
 
 Every pickup and gate is timed from the game's own rule constants and logged as an event, before
 any code is written.
@@ -96,11 +126,11 @@ any code is written.
 <p><sub>The same sprites in Unity 6: the runner jumps every cone, collects every parcel and runs through the gate.</sub></p>
 </div>
 
-[`codex-visual`](skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) →
-[`sprite-from-video`](skills/sprite-from-video/SKILL.md) →
-[`unity-2d-sprites`](skills/unity-2d-sprites/SKILL.md) →
-[`unity-2d-controller`](skills/unity-2d-controller/SKILL.md)
+[`codex-visual`](plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`sprite-from-video`](plugins/game-assets/skills/sprite-from-video/SKILL.md) →
+[`unity-2d-sprites`](plugins/unity-dev/skills/unity-2d-sprites/SKILL.md) →
+[`unity-2d-controller`](plugins/unity-dev/skills/unity-2d-controller/SKILL.md)
 
 ### From a dull generated texture to one that matches the concept
 
@@ -114,9 +144,9 @@ any code is written.
 <p><sub>One step of the loop: render what is painted so far, have a local edit model repaint that view against the concept art, gate it, project it into the UV texture, then pick the next camera.</sub></p>
 </div>
 
-[`codex-visual`](skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) →
-[`mesh-texture-paint`](skills/mesh-texture-paint/SKILL.md)
+[`codex-visual`](plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`mesh-texture-paint`](plugins/game-assets/skills/mesh-texture-paint/SKILL.md)
 
 Image-to-3D gets the shape right and the colours muddy. This keeps the mesh, its UVs and its baked
 normal and occlusion maps, and repaints only the base colour, one camera at a time, on your own
@@ -133,12 +163,12 @@ Qwen-Image-Edit (Apache-2.0).
 <p><sub>Top: a generated two-camera video. Bottom: the character's rig, driven by the motion solved from it.</sub></p>
 </div>
 
-[`codex-visual`](skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) →
-[`mesh-texture-paint`](skills/mesh-texture-paint/SKILL.md) →
-[`character-autorig`](skills/character-autorig/SKILL.md) →
-[`humanoid-motion`](skills/humanoid-motion/SKILL.md) →
-[`unity-rigged-character`](skills/unity-rigged-character/SKILL.md)
+[`codex-visual`](plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`mesh-texture-paint`](plugins/game-assets/skills/mesh-texture-paint/SKILL.md) →
+[`character-autorig`](plugins/game-assets/skills/character-autorig/SKILL.md) →
+[`humanoid-motion`](plugins/game-assets/skills/humanoid-motion/SKILL.md) →
+[`unity-rigged-character`](plugins/unity-dev/skills/unity-rigged-character/SKILL.md)
 
 The 3D model, the rig and the motion are made on your own machines; only the 2D art goes through
 the `codex` CLI. The two-camera solve is ported from [anymove](https://github.com/patch-gg/anymove) (Apache-2.0;
@@ -158,8 +188,8 @@ weights under the MiniMax H3 Community License Agreement.
 <p><sub>The first frames of the turn: with the chains on, the bag lags behind the body.</sub></p>
 </div>
 
-[`character-autorig`](skills/character-autorig/SKILL.md) →
-[`unity-rigged-character`](skills/unity-rigged-character/SKILL.md)
+[`character-autorig`](plugins/game-assets/skills/character-autorig/SKILL.md) →
+[`unity-rigged-character`](plugins/unity-dev/skills/unity-rigged-character/SKILL.md)
 
 The rig step adds bone chains for the bag, hood, hair, jacket hem and shorts (on other characters a
 hip bag, a long coat's hem or a cape), and writes how stiff
@@ -173,9 +203,9 @@ spring bones that keep their length and stay out of the body at any frame rate.
 <p><sub>Left: the whole body from one job. Middle: its head made on its own. Right: its hands too, and eyeballs that turn.</sub></p>
 </div>
 
-[`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) →
-[`blender-character-rig`](skills/blender-character-rig/SKILL.md) →
-[`character-autorig`](skills/character-autorig/SKILL.md)
+[`comfyui-asset-generation`](plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`blender-character-rig`](plugins/game-assets/skills/blender-character-rig/SKILL.md) →
+[`character-autorig`](plugins/game-assets/skills/character-autorig/SKILL.md)
 
 When the face matters, the head is redrawn from the concept at its own scale, generated as a part of its
 own and put back on the whole-body mesh, which keeps the proportions. The hair becomes a third mesh, the
@@ -196,9 +226,9 @@ For a game build the parts merge into one mesh with one texture atlas, one draw 
 <p><sub>A chibi mascot whose head is a third of its height: arms up, a deep squat, a knee raised, and the mittens closed, each bending as one piece.</sub></p>
 </div>
 
-[`game-character-pipeline`](skills/game-character-pipeline/SKILL.md) →
-[`character-autorig`](skills/character-autorig/SKILL.md) →
-[`unity-rigged-character`](skills/unity-rigged-character/SKILL.md)
+[`game-character-pipeline`](plugins/game-assets/skills/game-character-pipeline/SKILL.md) →
+[`character-autorig`](plugins/game-assets/skills/character-autorig/SKILL.md) →
+[`unity-rigged-character`](plugins/unity-dev/skills/unity-rigged-character/SKILL.md)
 
 A person picks the body type at the start. A long coat or a skirt takes the skirt route
 (`--body skirt`): the rig follows each leg inside the coat to the crotch, weights the coat over the
@@ -220,10 +250,10 @@ each gate has to catch.
 <p><sub>The drawing, its layers and bones, and the rig in Unity bent into poses the drawing never showed.</sub></p>
 </div>
 
-[`codex-visual`](skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) →
-[`unity-2d-animation`](skills/unity-2d-animation/SKILL.md) →
-[`unity-2d-rendering`](skills/unity-2d-rendering/SKILL.md)
+[`codex-visual`](plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`unity-2d-animation`](plugins/unity-dev/skills/unity-2d-animation/SKILL.md) →
+[`unity-2d-rendering`](plugins/unity-dev/skills/unity-2d-rendering/SKILL.md)
 
 The drawing is cut into one layer per moving part on your own ComfyUI, with what the arms and hair hide filled in by Qwen-Image-Edit, and Unity gives the PSB its bones, meshes and weights without a Skinning Editor step; the street is split by depth with Qwen-Image-Layered (both Apache-2.0) and scrolls as parallax with no prop beside its own copy. The same layers also come as a PSD ready for Live2D Cubism, which a person rigs in Cubism Editor under Live2D's own licence. The face is driven by parameters in Cubism's ranges (head angle, eye open, gaze, mouth open) with blink, look-at and lip sync, the head turn shifted by Marigold v2 depth (Apache-2.0); the upper lids come down on a mesh before the drawn closed eye shows; a picture kept in its own pose becomes a standing portrait that breathes, blinks and talks, with a held prop cut out to sway on its own.
 
@@ -239,9 +269,9 @@ The drawing is cut into one layer per moving part on your own ComfyUI, with what
 <p><sub>Top: `eyeOpen` from 1 to 0, the lid mesh coming down over one open eye before the drawn closed eye takes over. Bottom: the racket cut out, what it covered painted in, and the two together.</sub></p>
 </div>
 
-[`codex-visual`](skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) →
-[`unity-2d-animation`](skills/unity-2d-animation/SKILL.md)
+[`codex-visual`](plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`unity-2d-animation`](plugins/unity-dev/skills/unity-2d-animation/SKILL.md)
 
 `FaceDriver2D` takes head angle, eye open, gaze and mouth open in Cubism's ranges, with blink, look-at, idle motion and lip sync on top. The upper lid is a layer of its own, a strip of skin and lashes that a bone pulls down over the open eye, so a blink closes smoothly and only its last step is a swapped drawing; a character whose lashes cannot be cut keeps the three-state swap. Eye and mouth layers hold only what they draw, with no ring of skin round them. A picture kept in its own pose becomes a standing portrait: one mesh that breathes and sways, eye and mouth patches, and named parts on top. A held prop is cut out on its own bone with the picture painted in under it, an arm or a ponytail leans on a bone of its own, and a part that cannot be cut cleanly sways inside the picture instead. Every cut is gated: the layers put back must match the picture, and a part turned to the end of its swing must not uncover itself.
 
@@ -252,9 +282,9 @@ The drawing is cut into one layer per moving part on your own ComfyUI, with what
 <p><sub>Left: a guard whose pole and shield are layers of their own, riding his hands. Right: a courier whose board has a bone of its own, with leg IK keeping both feet on it through a push and an ollie.</sub></p>
 </div>
 
-[`codex-visual`](skills/codex-visual/SKILL.md) →
-[`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) →
-[`unity-2d-animation`](skills/unity-2d-animation/SKILL.md)
+[`codex-visual`](plugins/game-assets/skills/codex-visual/SKILL.md) →
+[`comfyui-asset-generation`](plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) →
+[`unity-2d-animation`](plugins/unity-dev/skills/unity-2d-animation/SKILL.md)
 
 Props are named when the drawing is cut. A prop in a hand becomes its own layer on that hand, with
 what the arm hides completed from its own shape (a round shield from its fitted ellipse); a board
@@ -280,9 +310,12 @@ flowchart LR
   your project instead of retyping notes.
 - **Proves it.** Methods end in a check you can read: a probe snapshot, a journey test, a re-imported FBX,
   a device log.
-- **Light on context, self-contained.** A `SKILL.md` only routes; depth loads when the situation
-  needs it. No other plugin is required: skills hand off to each other through their Scope sections. A few rigging and motion scripts call
-  scripts in a sibling skill; [`tools/cross-skill-deps.txt`](tools/cross-skill-deps.txt) lists them, so install those skills together.
+- **Light on context, and each plugin stands alone.** A `SKILL.md` only routes; depth loads when the
+  situation needs it. Skills hand off to each other through their Scope sections, and `game-assets`
+  hands engine-neutral files to an engine plugin in a `Hand-off to an engine` section. Neither
+  plugin needs the other, and no code crosses from one to the other: the gates forbid it. A few
+  rigging and motion scripts call scripts in a sibling skill of the same plugin;
+  [`tools/cross-skill-deps.txt`](tools/cross-skill-deps.txt) lists them, so install that plugin whole.
 
 ## Skills
 
@@ -291,13 +324,39 @@ flowchart LR
 > UI request, `game-character-pipeline` for a rigged character made from an image, and
 > `unity-live-services` for any backend, online or monetisation request.
 
+### game-assets
+
+Engine-neutral: the files these skills write (FBX, `frames.json`, rig and motion data) go to an engine plugin.
+
+<details>
+<summary><b>Production — AI asset generation</b> — the character stage order, 2D art, audio, video and 3D, rigging and motion, the asset ledger</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`game-character-pipeline`](plugins/game-assets/skills/game-character-pipeline/SKILL.md) | **Start here** for a rigged character from an image: stages S0–S13, each gated |
+| [`codex-visual`](plugins/game-assets/skills/codex-visual/SKILL.md) | 2D art through the `codex` image model, kept on-style by one art bible; a frame set's identity and motion numbers and a pre-review of each review sheet |
+| [`comfyui-asset-generation`](plugins/game-assets/skills/comfyui-asset-generation/SKILL.md) | Music, SFX, video, 3D models and layered 2D art from your own ComfyUI, one job each |
+| [`mesh-texture-paint`](plugins/game-assets/skills/mesh-texture-paint/SKILL.md) | A generated 3D model's dull texture repainted from the concept art, view by view, mesh and UVs kept; how close a mesh is to its concept views |
+| [`sprite-from-video`](plugins/game-assets/skills/sprite-from-video/SKILL.md) | One character still turned into transparent sprite loops through a generated video |
+| [`blender-character-rig`](plugins/game-assets/skills/blender-character-rig/SKILL.md) | A rig built by hand in Blender when `character-autorig` does not fit, its FBX proven by re-import; a generated mesh's hidden inner shell cut off, and a gated low-poly game mesh rebaked from the showcase |
+| [`blender-retarget`](plugins/game-assets/skills/blender-retarget/SKILL.md) | Stock clips onto your Blender rig, gated on slide, jitter and pops |
+| [`character-autorig`](plugins/game-assets/skills/character-autorig/SKILL.md) | A humanoid, long coat or chibi included, rigged locally with your own Auto-Rig Pro in one command, repeatable to show how steady the rig is; its optional AI step opens a Blender window |
+| [`humanoid-motion`](plugins/game-assets/skills/humanoid-motion/SKILL.md) | A move as a clip, solved from a two-camera video straight onto the skeleton |
+| [`art-asset-registry`](plugins/game-assets/skills/art-asset-registry/SKILL.md) | Which generated asset came from where, and what went stale: one append-only ledger |
+
+</details>
+
+### unity-dev
+
+Unity 6 development, from the first brief to a build on a phone.
+
 <details>
 <summary><b>Every stage — terminal & search</b> — the Unity CLI, and finding anything in a project</summary>
 
 | Skill | Use it when |
 |---|---|
-| [`unity-cli`](skills/unity-cli/SKILL.md) | Unity from a terminal, with exit codes that say whether a retry is honest |
-| [`unity-search`](skills/unity-search/SKILL.md) | "Where is it, what references it?" answered as one Unity Search query |
+| [`unity-cli`](plugins/unity-dev/skills/unity-cli/SKILL.md) | Unity from a terminal, with exit codes that say whether a retry is honest |
+| [`unity-search`](plugins/unity-dev/skills/unity-search/SKILL.md) | "Where is it, what references it?" answered as one Unity Search query |
 
 </details>
 
@@ -306,9 +365,9 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-game-brief`](skills/unity-game-brief/SKILL.md) | An idea becomes a brief, a locked look, a gameplay preview, one playable interaction |
-| [`unity-new-project`](skills/unity-new-project/SKILL.md) | Day-one decisions that are costly to retrofit, plus tests that run without the Editor |
-| [`unity-gameplay`](skills/unity-gameplay/SKILL.md) | **Start here** for any gameplay request: it fingerprints the project and routes the work |
+| [`unity-game-brief`](plugins/unity-dev/skills/unity-game-brief/SKILL.md) | An idea becomes a brief, a locked look, a gameplay preview, one playable interaction |
+| [`unity-new-project`](plugins/unity-dev/skills/unity-new-project/SKILL.md) | Day-one decisions that are costly to retrofit, plus tests that run without the Editor |
+| [`unity-gameplay`](plugins/unity-dev/skills/unity-gameplay/SKILL.md) | **Start here** for any gameplay request: it fingerprints the project and routes the work |
 
 </details>
 
@@ -317,14 +376,14 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-input`](skills/unity-input/SKILL.md) | A jump that goes missing or fires twice; gameplay reads one input struct |
-| [`unity-camera`](skills/unity-camera/SKILL.md) | A camera that jitters, shows outside the level or clips through walls |
-| [`unity-2d-controller`](skills/unity-2d-controller/SKILL.md) | A 2D character that slides down slopes or sticks to walls: one kinematic motor |
-| [`unity-3d-controller`](skills/unity-3d-controller/SKILL.md) | `isGrounded` flickers or jump height changes with frame rate: one 3D motor |
-| [`unity-animation`](skills/unity-animation/SKILL.md) | An Animator stuck in a state or an attack that plays by itself |
-| [`unity-physics-2d`](skills/unity-physics-2d/SKILL.md) | A 2D collision or trigger that never fires, triaged in Box2D's own vocabulary |
-| [`unity-physics-3d`](skills/unity-physics-3d/SKILL.md) | A collision or trigger that never fires, or a ball your game integrates itself |
-| [`unity-play-harness`](skills/unity-play-harness/SKILL.md) | Make the game drivable: a one-line probe snapshot and journey tests that assert invariants |
+| [`unity-input`](plugins/unity-dev/skills/unity-input/SKILL.md) | A jump that goes missing or fires twice; gameplay reads one input struct |
+| [`unity-camera`](plugins/unity-dev/skills/unity-camera/SKILL.md) | A camera that jitters, shows outside the level or clips through walls |
+| [`unity-2d-controller`](plugins/unity-dev/skills/unity-2d-controller/SKILL.md) | A 2D character that slides down slopes or sticks to walls: one kinematic motor |
+| [`unity-3d-controller`](plugins/unity-dev/skills/unity-3d-controller/SKILL.md) | `isGrounded` flickers or jump height changes with frame rate: one 3D motor |
+| [`unity-animation`](plugins/unity-dev/skills/unity-animation/SKILL.md) | An Animator stuck in a state or an attack that plays by itself |
+| [`unity-physics-2d`](plugins/unity-dev/skills/unity-physics-2d/SKILL.md) | A 2D collision or trigger that never fires, triaged in Box2D's own vocabulary |
+| [`unity-physics-3d`](plugins/unity-dev/skills/unity-physics-3d/SKILL.md) | A collision or trigger that never fires, or a ball your game integrates itself |
+| [`unity-play-harness`](plugins/unity-dev/skills/unity-play-harness/SKILL.md) | Make the game drivable: a one-line probe snapshot and journey tests that assert invariants |
 
 </details>
 
@@ -333,10 +392,10 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-2d-level`](skills/unity-2d-level/SKILL.md) | A 2D level as data, with seeded generation that checks every pickup is reachable |
-| [`unity-2d-grid`](skills/unity-2d-grid/SKILL.md) | Board logic for tactics and tile puzzles on square, isometric or hex grids |
-| [`unity-tilemap`](skills/unity-tilemap/SKILL.md) | Tiles that won't connect as you paint: RuleTiles from your sheet, palettes per grid |
-| [`unity-2d-rendering`](skills/unity-2d-rendering/SKILL.md) | A sprite drawn behind the wrong one, a `Light2D` that turns everything black, or a parallax background |
+| [`unity-2d-level`](plugins/unity-dev/skills/unity-2d-level/SKILL.md) | A 2D level as data, with seeded generation that checks every pickup is reachable |
+| [`unity-2d-grid`](plugins/unity-dev/skills/unity-2d-grid/SKILL.md) | Board logic for tactics and tile puzzles on square, isometric or hex grids |
+| [`unity-tilemap`](plugins/unity-dev/skills/unity-tilemap/SKILL.md) | Tiles that won't connect as you paint: RuleTiles from your sheet, palettes per grid |
+| [`unity-2d-rendering`](plugins/unity-dev/skills/unity-2d-rendering/SKILL.md) | A sprite drawn behind the wrong one, a `Light2D` that turns everything black, or a parallax background |
 
 </details>
 
@@ -345,9 +404,9 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-3d-level`](skills/unity-3d-level/SKILL.md) | A 3D greybox built from a metrics sheet and proven by a walk journey |
-| [`unity-lighting`](skills/unity-lighting/SKILL.md) | A bake that did nothing, or a character black beside baked walls, on URP |
-| [`unity-navigation`](skills/unity-navigation/SKILL.md) | An agent that won't move or walks through walls: NavMesh, links, transform ownership |
+| [`unity-3d-level`](plugins/unity-dev/skills/unity-3d-level/SKILL.md) | A 3D greybox built from a metrics sheet and proven by a walk journey |
+| [`unity-lighting`](plugins/unity-dev/skills/unity-lighting/SKILL.md) | A bake that did nothing, or a character black beside baked walls, on URP |
+| [`unity-navigation`](plugins/unity-dev/skills/unity-navigation/SKILL.md) | An agent that won't move or walks through walls: NavMesh, links, transform ownership |
 
 </details>
 
@@ -356,10 +415,10 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-interaction`](skills/unity-interaction/SKILL.md) | "Press E to open" that flickers or opens twice: one target, one prompt |
-| [`unity-combat`](skills/unity-combat/SKILL.md) | A swing that hits twice or a shot through the sentry: one hit each |
-| [`unity-game-ai`](skills/unity-game-ai/SKILL.md) | An enemy that sees through walls or never gives up: perception on a budget |
-| [`unity-scene-flow`](skills/unity-scene-flow/SKILL.md) | Duplicated managers or a corrupted save: a Boot scene and versioned atomic saves |
+| [`unity-interaction`](plugins/unity-dev/skills/unity-interaction/SKILL.md) | "Press E to open" that flickers or opens twice: one target, one prompt |
+| [`unity-combat`](plugins/unity-dev/skills/unity-combat/SKILL.md) | A swing that hits twice or a shot through the sentry: one hit each |
+| [`unity-game-ai`](plugins/unity-dev/skills/unity-game-ai/SKILL.md) | An enemy that sees through walls or never gives up: perception on a budget |
+| [`unity-scene-flow`](plugins/unity-dev/skills/unity-scene-flow/SKILL.md) | Duplicated managers or a corrupted save: a Boot scene and versioned atomic saves |
 
 </details>
 
@@ -368,43 +427,25 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-game-ui`](skills/unity-game-ui/SKILL.md) | **Start here** for any UI request: it detects the UI system and routes |
-| [`unity-ui-ugui`](skills/unity-ui-ugui/SKILL.md) | A Canvas UI that renders nothing: six checks, then anchors and Layout Groups |
-| [`unity-ui-toolkit`](skills/unity-ui-toolkit/SKILL.md) | A USS property that silently does nothing, plus UXML, flex layout and binding |
+| [`unity-game-ui`](plugins/unity-dev/skills/unity-game-ui/SKILL.md) | **Start here** for any UI request: it detects the UI system and routes |
+| [`unity-ui-ugui`](plugins/unity-dev/skills/unity-ui-ugui/SKILL.md) | A Canvas UI that renders nothing: six checks, then anchors and Layout Groups |
+| [`unity-ui-toolkit`](plugins/unity-dev/skills/unity-ui-toolkit/SKILL.md) | A USS property that silently does nothing, plus UXML, flex layout and binding |
 
 </details>
 
 <details>
-<summary><b>Production — assets</b> — asset ledger, 3D models, rigged characters, sprites, audio, languages</summary>
+<summary><b>Production — assets</b> — 3D models, rigged characters, sprites, audio, languages</summary>
 
 | Skill | Use it when |
 |---|---|
-| [`art-asset-registry`](skills/art-asset-registry/SKILL.md) | Which generated asset came from where, and what went stale: one append-only ledger |
-| [`unity-3d-models`](skills/unity-3d-models/SKILL.md) | A 3D model into the game, at a budget picked under the game camera |
-| [`unity-rigged-character`](skills/unity-rigged-character/SKILL.md) | A rigged FBX that T-poses in Unity: import, Avatar, Animator and gameplay rig |
-| [`unity-2d-sprites`](skills/unity-2d-sprites/SKILL.md) | Sprite sheets sliced from script, and frames turned into a playable clip |
-| [`unity-2d-animation`](skills/unity-2d-animation/SKILL.md) | Skeletal 2D characters from a PSB, rigged by script with props and leg IK; skins and equipment swapped at runtime |
-| [`unity-2d-pixel-perfect`](skills/unity-2d-pixel-perfect/SKILL.md) | Pixel art that renders soft, shimmers as the camera moves or shows seams |
-| [`unity-sprite-atlas`](skills/unity-sprite-atlas/SKILL.md) | Sprites that should share a draw call, packed into V2 atlases from script |
-| [`unity-audio`](skills/unity-audio/SKILL.md) | Audio memory and CPU cut without the game sounding worse; it reports before reimporting |
-| [`unity-localization`](skills/unity-localization/SKILL.md) | Shipping in more than one language, including the CJK font pipeline where it breaks |
-
-</details>
-
-<details>
-<summary><b>Production — AI asset generation</b> — the character stage order, 2D art, audio, video and 3D, rigging and motion</summary>
-
-| Skill | Use it when |
-|---|---|
-| [`game-character-pipeline`](skills/game-character-pipeline/SKILL.md) | **Start here** for a rigged character from an image: stages S0–S13, each gated |
-| [`codex-visual`](skills/codex-visual/SKILL.md) | 2D art through the `codex` image model, kept on-style by one art bible; a frame set's identity and motion numbers and a pre-review of each review sheet |
-| [`comfyui-asset-generation`](skills/comfyui-asset-generation/SKILL.md) | Music, SFX, video, 3D models and layered 2D art from your own ComfyUI, one job each |
-| [`mesh-texture-paint`](skills/mesh-texture-paint/SKILL.md) | A generated 3D model's dull texture repainted from the concept art, view by view, mesh and UVs kept; how close a mesh is to its concept views |
-| [`sprite-from-video`](skills/sprite-from-video/SKILL.md) | One character still turned into transparent sprite loops through a generated video |
-| [`blender-character-rig`](skills/blender-character-rig/SKILL.md) | A rig built by hand in Blender when `character-autorig` does not fit, its FBX proven by re-import; a generated mesh's hidden inner shell cut off, and a gated low-poly game mesh rebaked from the showcase |
-| [`blender-retarget`](skills/blender-retarget/SKILL.md) | Stock clips onto your Blender rig, gated on slide, jitter and pops |
-| [`character-autorig`](skills/character-autorig/SKILL.md) | A humanoid, long coat or chibi included, rigged locally with your own Auto-Rig Pro in one command, repeatable to show how steady the rig is; its optional AI step opens a Blender window |
-| [`humanoid-motion`](skills/humanoid-motion/SKILL.md) | A move as a clip, solved from a two-camera video straight onto the skeleton |
+| [`unity-3d-models`](plugins/unity-dev/skills/unity-3d-models/SKILL.md) | A 3D model into the game, at a budget picked under the game camera |
+| [`unity-rigged-character`](plugins/unity-dev/skills/unity-rigged-character/SKILL.md) | A rigged FBX that T-poses in Unity: import, Avatar, Animator and gameplay rig |
+| [`unity-2d-sprites`](plugins/unity-dev/skills/unity-2d-sprites/SKILL.md) | Sprite sheets sliced from script, and frames turned into a playable clip |
+| [`unity-2d-animation`](plugins/unity-dev/skills/unity-2d-animation/SKILL.md) | Skeletal 2D characters from a PSB, rigged by script with props and leg IK; skins and equipment swapped at runtime |
+| [`unity-2d-pixel-perfect`](plugins/unity-dev/skills/unity-2d-pixel-perfect/SKILL.md) | Pixel art that renders soft, shimmers as the camera moves or shows seams |
+| [`unity-sprite-atlas`](plugins/unity-dev/skills/unity-sprite-atlas/SKILL.md) | Sprites that should share a draw call, packed into V2 atlases from script |
+| [`unity-audio`](plugins/unity-dev/skills/unity-audio/SKILL.md) | Audio memory and CPU cut without the game sounding worse; it reports before reimporting |
+| [`unity-localization`](plugins/unity-dev/skills/unity-localization/SKILL.md) | Shipping in more than one language, including the CJK font pipeline where it breaks |
 
 </details>
 
@@ -413,12 +454,12 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-game-feel`](skills/unity-game-feel/SKILL.md) | A hit with no impact: one feedback row per gameplay event, with a budget |
-| [`unity-render-urp`](skills/unity-render-urp/SKILL.md) | Post-processing that will not appear, and Render Graph features reviewed before shipping |
-| [`unity-urp-migration`](skills/unity-urp-migration/SKILL.md) | Built-in to URP in five gated phases, or a half-moved project diagnosed |
-| [`unity-profiling`](skills/unity-profiling/SKILL.md) | What a slow or uneven frame is doing, as 90-frame windows you compare |
-| [`unity-scene-optimisation`](skills/unity-scene-optimisation/SKILL.md) | The fix once a counter names the cost, read back on the same counter |
-| [`unity-debug`](skills/unity-debug/SKILL.md) | Verifying a change you cannot see — after proving the harness tells the truth |
+| [`unity-game-feel`](plugins/unity-dev/skills/unity-game-feel/SKILL.md) | A hit with no impact: one feedback row per gameplay event, with a budget |
+| [`unity-render-urp`](plugins/unity-dev/skills/unity-render-urp/SKILL.md) | Post-processing that will not appear, and Render Graph features reviewed before shipping |
+| [`unity-urp-migration`](plugins/unity-dev/skills/unity-urp-migration/SKILL.md) | Built-in to URP in five gated phases, or a half-moved project diagnosed |
+| [`unity-profiling`](plugins/unity-dev/skills/unity-profiling/SKILL.md) | What a slow or uneven frame is doing, as 90-frame windows you compare |
+| [`unity-scene-optimisation`](plugins/unity-dev/skills/unity-scene-optimisation/SKILL.md) | The fix once a counter names the cost, read back on the same counter |
+| [`unity-debug`](plugins/unity-dev/skills/unity-debug/SKILL.md) | Verifying a change you cannot see — after proving the harness tells the truth |
 
 </details>
 
@@ -427,10 +468,10 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-device-testing`](skills/unity-device-testing/SKILL.md) | Acceptance on a real phone: an agent drives, a person does the physical step |
-| [`unity-android-release`](skills/unity-android-release/SKILL.md) | A signed APK or AAB, proven by reading the artifact back |
-| [`unity-ios-build`](skills/unity-ios-build/SKILL.md) | A Unity project to a running iPhone app, without opening Xcode |
-| [`unity-web-release`](skills/unity-web-release/SKILL.md) | A WebGL or WebGPU build small and fast enough that people wait for it |
+| [`unity-device-testing`](plugins/unity-dev/skills/unity-device-testing/SKILL.md) | Acceptance on a real phone: an agent drives, a person does the physical step |
+| [`unity-android-release`](plugins/unity-dev/skills/unity-android-release/SKILL.md) | A signed APK or AAB, proven by reading the artifact back |
+| [`unity-ios-build`](plugins/unity-dev/skills/unity-ios-build/SKILL.md) | A Unity project to a running iPhone app, without opening Xcode |
+| [`unity-web-release`](plugins/unity-dev/skills/unity-web-release/SKILL.md) | A WebGL or WebGPU build small and fast enough that people wait for it |
 
 </details>
 
@@ -439,12 +480,12 @@ flowchart LR
 
 | Skill | Use it when |
 |---|---|
-| [`unity-live-services`](skills/unity-live-services/SKILL.md) | Start here for backend, online and monetisation: the offline path, multiplayer topology, the SDK-to-store seam |
-| [`unity-ugs`](skills/unity-ugs/SKILL.md) | A service that throws because nothing initialised: Gaming Services in the right order |
-| [`unity-iap`](skills/unity-iap/SKILL.md) | Content granted twice or not at all: In-App Purchasing v5, call by call |
-| [`unity-ads-levelplay`](skills/unity-ads-levelplay/SKILL.md) | No ads, or a build broken by ad dependencies: LevelPlay, consent before init |
-| [`unity-multiplayer-services`](skills/unity-multiplayer-services/SKILL.md) | How players get into a game together, from join codes to host migration |
-| [`unity-vivox`](skills/unity-vivox/SKILL.md) | A voice join that succeeds while nobody hears: Vivox chat, sign-in to push-to-talk |
+| [`unity-live-services`](plugins/unity-dev/skills/unity-live-services/SKILL.md) | Start here for backend, online and monetisation: the offline path, multiplayer topology, the SDK-to-store seam |
+| [`unity-ugs`](plugins/unity-dev/skills/unity-ugs/SKILL.md) | A service that throws because nothing initialised: Gaming Services in the right order |
+| [`unity-iap`](plugins/unity-dev/skills/unity-iap/SKILL.md) | Content granted twice or not at all: In-App Purchasing v5, call by call |
+| [`unity-ads-levelplay`](plugins/unity-dev/skills/unity-ads-levelplay/SKILL.md) | No ads, or a build broken by ad dependencies: LevelPlay, consent before init |
+| [`unity-multiplayer-services`](plugins/unity-dev/skills/unity-multiplayer-services/SKILL.md) | How players get into a game together, from join codes to host migration |
+| [`unity-vivox`](plugins/unity-dev/skills/unity-vivox/SKILL.md) | A voice join that succeeds while nobody hears: Vivox chat, sign-in to push-to-talk |
 
 </details>
 
