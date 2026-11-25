@@ -38,10 +38,11 @@ MAX_DESCRIPTION_CHARS = 250
 # 8,000 characters at 200K — and drops descriptions once the listing overflows, so a
 # skill past the budget is listed by name alone and stops triggering. The estimate is
 # each line as the listing writes it: `- <plugin>:<name>: <description>`. The budget is
-# shared by every installed plugin, so each plugin must fit on its own and so must any two
-# installed together: game-assets is normally installed with one engine plugin, and the pair
-# is what the session lists. (Three or more at once would not fit; none is a supported set.)
+# shared by every installed plugin, so each plugin must fit on its own and so must each
+# supported set: a plugin in COMPANION_PLUGINS together with any one other (engine) plugin.
+# Two engine plugins at once are not a supported set and are not budgeted together.
 LISTING_BUDGET_CHARS = 8000
+COMPANION_PLUGINS = {'game-assets'}
 
 
 def lint_executables() -> list:
@@ -119,7 +120,8 @@ def main() -> int:
                                   'listing budget')
         listings.append(f'{plugin.name} {listing_chars}/{LISTING_BUDGET_CHARS}')
         sizes[plugin.name] = listing_chars
-    pairs = [(sizes[a] + sizes[b], a, b) for a, b in itertools.combinations(sizes, 2)]
+    pairs = [(sizes[a] + sizes[b], a, b) for a, b in itertools.combinations(sizes, 2)
+             if a in COMPANION_PLUGINS or b in COMPANION_PLUGINS]
     if pairs:
         total, a, b = max(pairs)
         listings.append(f'largest pair {a}+{b} {total}/{LISTING_BUDGET_CHARS}')

@@ -32,8 +32,8 @@ method, gate limit or default changes; skills moved and the tooling learned abou
   fails on a missing source or manifest, a duplicate plugin and a skill name two plugins both carry.
   Every tool and CI step goes through it, so run-selftests rows, the CI script table, `# targets:`
   lines and `cross-skill-deps.txt` keep their `<skill>/...` form and a later plugin needs no tool edit.
-  `lint-skills.py` keeps the 8,000-character skill-listing budget per plugin and for any two plugins
-  installed together (they share one listing). `plugins.py` fails on a directory under `plugins/`
+  `lint-skills.py` keeps the 8,000-character skill-listing budget per plugin and for `game-assets`
+  installed with any one engine plugin (they share one listing). `plugins.py` fails on a directory under `plugins/`
   that the marketplace does not list, and every tool turns its errors into one `ERROR` line. A
   cross-skill dependency across plugins fails `check-contracts.py` whether declared or not, and so does
   a filesystem path from one plugin's docs into another's skill; a doc points across plugins in the
