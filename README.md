@@ -84,8 +84,10 @@ Removing the old `unity-dev` marketplace also uninstalls the old `unity-dev@unit
   buy a genuine licence from [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) or
   [Superhive](https://superhivemarket.com/products/auto-rig-pro), which funds its development and
   brings its updates (the optional AI files come with it, one device per licence); a self-hosted
-  ComfyUI on a GPU machine; the `codex` CLI for 2D art; SciPy for `mesh-texture-paint` and for the
-  part, layer and scene scripts in `comfyui-asset-generation`.
+  ComfyUI on a GPU machine, or stage by stage a cloud API instead (fal, Tripo, Meshy or OpenAI,
+  chosen in `.game-assets/config.toml`: `comfyui-asset-generation` → `reference/backends.md`); the
+  `codex` CLI for 2D art; SciPy for `mesh-texture-paint` and for the part, layer and scene scripts in
+  `comfyui-asset-generation`.
 - **Optional, for video:** ffmpeg, for anything that writes one (previews, reels, sprites from video).
 - **Optional, for devices:** a Mac with Xcode 15 or newer for iOS; the Android SDK for Android.
 

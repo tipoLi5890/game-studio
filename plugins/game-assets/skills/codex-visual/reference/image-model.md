@@ -72,14 +72,16 @@ agent will also resize its own copy to the size you named; slice the original
 | Path | What decides the cell | 3x3 | 4x4 | 5x5 | 6x6 | 7x7 | 8x8 |
 |---|---|---|---|---|---|---|---|
 | **Built-in `$imagegen`** | a fixed ~1,572,864 px, 1254² square | 418 | **313** | 250 | 209 | 179 | 157 |
-| **CLI fallback** `gpt-image-2` at 2880x2880 | the `size` you ask for | 960 | 720 | 576 | 480 | 411 | 360 |
+| **OpenAI Images API** (`stages.concept = "openai"`) at 2880x2880 | the `size` you ask for | 960 | 720 | 576 | 480 | 411 | 360 |
 
 On the built-in path **bigger grid = smaller cells**; the way to a larger cell is fewer cells per
-sheet, several sheets chained to the first, or the CLI path. The CLI row is arithmetic from the
-limits in the bundled `image_gen.py` (long edge ≤ 3840, both edges multiples of 16, ratio ≤ 3:1,
-655,360–8,294,400 px): 2880x2880 is the largest legal square, and a true 3840 edge needs a wider
-ratio (3840x2160 hits the cap exactly). Confirm it with one generation before planning a set. It
-costs an `OPENAI_API_KEY` and a user decision, and earns them when a job needs a cell the fixed
+sheet, several sheets chained to the first, or the API path. The API row is arithmetic from the
+Images API's limits for the GPT Image 2 family (both edges multiples of 16, ratio ≤ 3:1, at most
+3840x2160): 2880x2880 is the largest legal square, and a true 3840 edge needs a wider ratio
+(3840x2160 hits the cap exactly). Confirm it with one generation before planning a set. It runs
+through `scripts/openai_generate.py` (the model is `[cloud.openai] image_model`:
+`comfyui-asset-generation` → `reference/backends.md`), costs an `OPENAI_API_KEY` and a user
+decision, and earns them when a job needs a cell the fixed
 budget cannot give — 16+ frames of a detailed character in one sheet, a static set shipping above
 313 px — or native transparency.
 Record the adoption in `ART_DIRECTION.md`.
@@ -92,15 +94,16 @@ it out — as an **opaque** image: a sheet that comes back RGBA was keyed by the
 it. A binary key (alpha 0 or 255 by tolerance) is the wrong tool for anti-aliased art even when
 the output is a GIF: the rim pixel is half key, stays opaque, and keeps its tint (25–40% of the rim
 on 25 sheets). `key_unmix.py` un-mixes the 2 px boundary band and leaves the interior alone; the
-recipe and its four traps: `reference/codex-runtime.md` §5. `gpt-image-1.5 --background transparent` through the CLI fallback
-is the documented native route; it needs a key — check the alpha channel of its first output before
-building on it.
+recipe and its four traps: `reference/codex-runtime.md` §5. `openai_generate.py --background transparent`
+(a `.png` or `.webp` out) is the documented native route; it needs a key — check the alpha channel of
+its first output before building on it.
 
 ## 5. Quality is not a knob on this path
 
 No `quality` argument, and quality words in the prose do nothing. Spend the budget where it
-exists: fewer, larger cells, and re-roll rather than re-word. `quality` exists only on the CLI
-fallback (`low | medium | high | auto`, default `medium`).
+exists: fewer, larger cells, and re-roll rather than re-word. `quality` exists only on the API route
+(`openai_generate.py --quality`: `low | medium | high | xhigh | max | auto`, default `auto`; `xhigh`
+and `max` on the 2.5 models).
 
 ## 6. Reference images: fixed order, roles named in prose
 
@@ -185,7 +188,7 @@ with `audit_pixel.py` (`reference/pixel-grid.md`).
 | **external pixel-specialised generator** | PixelLab, Retro Diffusion, Scenario — own API key, not codex | the spec's recipe; this skill follows it |
 | **curated CC0 / licensed packs** | Kenney, itch.io, OpenGameArt | a valid non-generative choice |
 | **hand-authoring** | Aseprite / LibreSprite | a valid non-generative choice |
-| **CLI fallback** `gpt-image-2` / `gpt-image-1.5` | a real `size` and `quality` argument, and the only documented native-transparency route | needs `OPENAI_API_KEY` + a user decision; §3, §5 |
+| **OpenAI Images API** (`stages.concept = "openai"`, `[cloud.openai] image_model`) | a real `size` and `quality` argument, and the only documented native-transparency route | `openai_generate.py` (`codex_generate.py`'s prompt, `-i`, `--out`, `--expect-size` and `--job-log`, and its output keys); needs `OPENAI_API_KEY` + a user decision; §3, §5 |
 
 **The candidate boards** (PHASE 1 step 3) are **game screens, not posters.** A poster — hero,
 objects and a swatch strip side by side — shows a style; a mockup of the screen the player will

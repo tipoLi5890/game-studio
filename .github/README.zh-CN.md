@@ -79,7 +79,7 @@ claude plugin install unity-dev@game-studio     # Unity 的 skill
 - **必需**：Claude Code 或 Codex；一个 Unity 6 项目（用 `unity-dev` 时）；运行脚本需要 Python 3.10 或更高版本，读取图像或音频的脚本还需要
   NumPy 和 Pillow。
 - **可选，仅 `game-assets` 需要**：Blender，版本要在你所用的 Auto-Rig Pro 版本支持范围内（`character-autorig` 里有说明）；Auto-Rig Pro，
-  Artell 开发的付费插件：请在 [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) 或 [Superhive](https://superhivemarket.com/products/auto-rig-pro) 购买正版许可，这也支持它的开发与后续更新；可选的 AI 文件随许可提供，一份许可限一台设备；部署在 GPU 机器上的自建 ComfyUI；用于 2D 美术的 `codex` CLI；SciPy，`mesh-texture-paint` 和 `comfyui-asset-generation` 的部件、拆层与场景脚本都需要。
+  Artell 开发的付费插件：请在 [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) 或 [Superhive](https://superhivemarket.com/products/auto-rig-pro) 购买正版许可，这也支持它的开发与后续更新；可选的 AI 文件随许可提供，一份许可限一台设备；部署在 GPU 机器上的自建 ComfyUI（或按阶段改用云端 API：fal、Tripo、Meshy、OpenAI，在 `.game-assets/config.toml` 中选择，见 `comfyui-asset-generation` → `reference/backends.md`）；用于 2D 美术的 `codex` CLI；SciPy，`mesh-texture-paint` 和 `comfyui-asset-generation` 的部件、拆层与场景脚本都需要。
 - **可选，用于视频**：ffmpeg，凡是要输出视频的功能都需要它（预览、集锦短片、由视频生成的 sprite）。
 - **可选，用于设备**：iOS 需要一台装有 Xcode 15 或更高版本的 Mac；Android 需要 Android SDK。
 

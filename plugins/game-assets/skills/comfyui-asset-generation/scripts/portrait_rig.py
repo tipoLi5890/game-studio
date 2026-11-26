@@ -244,6 +244,7 @@ def cmd_fills(a) -> int:
     box = [int(round(v)) for v in parse_xy(a.head_box, 4)]
     side = max(box[2] - box[0], box[3] - box[1])
     box = [box[0], box[1], box[0] + side, box[1] + side]
+    L.require_stage("layer_fill")
     cac = L.client_mod()
     base = cac.resolve_server(a.server, cac.load_config(cac.DEFAULT_CONFIG))
     names = ["eyes_closed"] + ([] if a.no_mouth else ["mouth_open"]) + \

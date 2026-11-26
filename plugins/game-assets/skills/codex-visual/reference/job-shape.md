@@ -27,10 +27,11 @@ So: frame (or member) count → grid → cell → against the style floor → be
 of the same cell size and aspect, each at most the style's maximum grid, every later sheet chained
 via `-i` to the FIRST sheet (drift compounds down a chain): `reference/animation-sheets.md` §3d.
 
-## The CLI-fallback path — where the rule does hold
+## The API path — where the rule does hold
 
-`gpt-image-2` via the bundled `image_gen.py` takes a real `size`, so the canvas scales with the grid,
-for an `OPENAI_API_KEY` and a user decision; cell sizes: `reference/image-model.md` §3.
+The OpenAI Images API (`scripts/openai_generate.py`, `stages.concept = "openai"`) takes a real `size`,
+so the canvas scales with the grid, for an `OPENAI_API_KEY` and a user decision; cell sizes:
+`reference/image-model.md` §3.
 
 ## Style floors — the smallest cell each style survives
 

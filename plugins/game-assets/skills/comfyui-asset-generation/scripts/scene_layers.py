@@ -13,7 +13,10 @@ euler/simple, shift 1; LatentCut drops the composite frame) after an empty queue
 layers and runs `gate` on them. DIR/run.json pins the job: prompt_id, elapsed_seconds, overrides,
 workflow_sha256 (the client's hash of the graph as submitted), seed, prompt_sha256 (of --prompt as
 sent; the text is not stored), models (the unet/clip/vae file names), layers, max_size, and the
-client's partial ledger `record` (its upload named by file name and sha256). The model returns the layers back to front, each RGBA with the
+client's partial ledger `record` (its upload named by file name and sha256). With stage layers on
+fal-qwen-layered (backend_config.py) `run` sends the scene, scaled to --max-size here, to fal instead
+(FAL_KEY; run.json adds backend, request_id and endpoint; the endpoint's layer order is taken as back to
+front, which fal does not document: the gates catch a reversed order). The model returns the layers back to front, each RGBA with the
 hidden parts filled (the sky behind the skyline, the shops behind the props). It splits a scene by
 depth; it does not split a character into body parts (layer_split.py does that).
 
@@ -120,6 +123,17 @@ def server_base(server):
     return cac.resolve_server(server, cac.load_config(cac.DEFAULT_CONFIG))
 
 
+def require_stage(stage: str = "layers") -> dict:
+    """The layers stage's backend (backend_config.py); ValueError for an invalid .game-assets configuration or
+    a cloud backend whose adapter is not installed (a usage error, before any job)."""
+    sys.path.insert(0, str(HERE))
+    import backend_config as bc
+    try:
+        return bc.require(stage, warn_to=sys.stderr)
+    except bc.BackendError as e:
+        raise ValueError(str(e)) from None
+
+
 def wait_idle(base: str, seconds: float) -> None:
     """One job at a time on a shared server: never queue behind someone else's job."""
     cac = client_mod()
@@ -156,6 +170,35 @@ def run_job(scene: Path, out: Path, a) -> list:
         raise JobFailed("the job finished without layer images")
     (out / "run.json").write_text(json.dumps(run_record(res, a.prompt or "", a.seed, a.layers, a.max_size),
                                              indent=1), encoding="utf-8")
+    return files
+
+
+def run_job_cloud(scene: Path, out: Path, a, ad) -> list:
+    """`run` on fal (stage layers = fal-qwen-layered): the scene scaled to --max-size here (the endpoint has no
+    size field), sent with --layers, --seed and --prompt; the layers come back in the endpoint's order."""
+    from PIL import Image
+    raw = out / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    h = hashlib.sha256(scene.read_bytes()).hexdigest()[:10]
+    with tempfile.TemporaryDirectory() as td:
+        up = Path(td) / f"scene_{h}.png"
+        im = Image.open(scene)
+        if max(im.size) > a.max_size:
+            k = a.max_size / max(im.size)
+            im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
+        im.save(up)
+        args = {"image_url": str(up), "num_layers": a.layers, "seed": a.seed, "output_format": "png",
+                "prompt": a.prompt or None}
+        try:
+            res = ad.run("layers", args, raw, stem=f"{scene.stem}_{h}", timeout=a.timeout)
+        except (RuntimeError, ValueError) as e:
+            raise JobFailed(str(e)) from None
+    files = [Path(p) for p in res["outputs"] if p.endswith(".png")]
+    if not files:
+        raise JobFailed("the job finished without layer images")
+    rec = run_record(res, a.prompt or "", a.seed, a.layers, a.max_size, models=ad.MODELS)
+    rec.update({"backend": ad.backend, "request_id": res["request_id"], "endpoint": res["endpoint"]})
+    (out / "run.json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
     return files
 
 
@@ -617,9 +660,70 @@ def selftest() -> int:
     links = [v for n in gr.values() for v in n["inputs"].values() if isinstance(v, list)]
     checks["graph_links"] = all(v[0] in gr for v in links) and gr["118"]["inputs"]["layers"] == 5 \
         and gr["3"]["inputs"]["seed"] == 9 and gr["140"]["inputs"]["index"] == 1
+    checks.update(selftest_cloud([sky, far, near], over([sky, far, near])))
     ok = all(checks.values())
     print(json.dumps({"checks": checks, "pass": ok}))
     return 0 if ok else 2
+
+
+def selftest_cloud(layers, comp) -> dict:
+    """`run` with stage layers on fal-qwen-layered, on a fake fal queue and no ComfyUI server: the scene goes to
+    fal at --max-size, the returned layers are gated, run.json names the backend; no key is refused before any job."""
+    import contextlib
+    import io
+    np = _np()
+    from PIL import Image
+    sys.path.insert(0, str(HERE))
+    import backend_config as bc
+    cc = bc.cloud_client()
+    if cc is None:
+        return {}
+    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GAME_ASSETS_") or k == "COMFYUI_SERVER_URL"}
+    checks = {}
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        (td / bc.DIR).mkdir()
+        (td / bc.DIR / "config.toml").write_text('[stages]\nlayers = "fal-qwen-layered"\n', encoding="utf-8")
+        os.environ["GAME_ASSETS_ROOT"] = str(td)
+        scene = td / "street.png"
+        Image.fromarray(np.clip(comp, 0, 255).astype(np.uint8)).resize((400, 240), Image.NEAREST).save(scene)
+
+        def layered(body, put):
+            out = []
+            for i, L in enumerate(layers):
+                buf = io.BytesIO()
+                Image.fromarray(np.clip(L, 0, 255).astype(np.uint8), "RGBA").save(buf, "PNG")
+                out.append({"url": put(f"l{i}.png", buf.getvalue()), "file_name": f"l{i}.png"})
+            return {"images": out, "seed": body["seed"]}
+        err = io.StringIO()
+        try:
+            with cc.FakeFal() as fake, contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                fake.custom = {"fal-ai/qwen-image-layered": layered}
+                code = main(["run", str(scene), "--out", str(td / "out"), "--layers", "3", "--seed", "5",
+                             "--max-size", "200", "--prompt", "a quiet street of shops"])
+                post = [r for r in fake.requests if r["method"] == "POST"]
+            key = os.environ.pop("FAL_KEY", None)
+            with contextlib.redirect_stderr(err):
+                try:
+                    code_k = main(["run", str(scene), "--out", str(td / "out2")])
+                except SystemExit as e:
+                    code_k = e.code
+            if key is not None:
+                os.environ["FAL_KEY"] = key
+        finally:
+            for k in [k for k in os.environ if k.startswith("GAME_ASSETS_")]:
+                os.environ.pop(k)
+            os.environ.update(saved)
+        run = json.loads((td / "out" / "run.json").read_text()) if (td / "out" / "run.json").is_file() else {}
+        sent = Image.open(io.BytesIO(cc.FakeFal.decode(post[0]["body"]["image_url"]))) if post else None
+        checks["cloud_run"] = code in (0, 2) and len(post) == 1 and post[0]["path"] == "/fal-ai/qwen-image-layered" \
+            and post[0]["body"]["num_layers"] == 3 and post[0]["body"]["seed"] == 5 and sent.size == (200, 120) \
+            and (td / "out" / "scene.gate.json").is_file() and "No ComfyUI server" not in err.getvalue()
+        checks["cloud_run_record"] = run.get("backend") == "fal-qwen-layered" and run.get("seed") == 5 \
+            and run.get("models") == {"endpoint": "fal-ai/qwen-image-layered"} and "shops" not in json.dumps(run) \
+            and "data:" not in json.dumps(run) and "127.0.0.1" not in json.dumps(run)
+        checks["cloud_no_key_refused"] = code_k == 1 and "FAL_KEY" in err.getvalue() and not (td / "out2").exists()
+    return checks
 
 
 class UsageParser(argparse.ArgumentParser):
@@ -654,7 +758,8 @@ def main(argv=None) -> int:
             p.add_argument("--max-size", type=int, default=1024)
             p.add_argument("--prompt", default="")
             p.add_argument("--seed", type=int, default=1)
-            p.add_argument("--server", default=os.environ.get("COMFYUI_SERVER_URL"))
+            p.add_argument("--server", default=None, help="ComfyUI URL (else COMFYUI_SERVER_URL, "
+                                                          ".game-assets/local.toml, the client config)")
             p.add_argument("--wait-idle", type=float, default=900)
             p.add_argument("--timeout", type=float, default=1800)
             p.add_argument("--keep-loaded", action="store_true")
@@ -675,7 +780,16 @@ def main(argv=None) -> int:
     if not 2 <= a.layers <= 10:
         ap.error("--layers must be 2..10")
     try:
-        pngs = run_job(a.scene, a.out, a)
+        res = require_stage()
+        ad = None
+        if res["where"] == "cloud":
+            import backend_config as bc
+            ad = bc.adapter(res)
+            ad.ready()
+    except (ValueError, RuntimeError) as e:
+        ap.error(str(e))
+    try:
+        pngs = run_job_cloud(a.scene, a.out, a, ad) if ad is not None else run_job(a.scene, a.out, a)
     except (JobFailed, OSError, json.JSONDecodeError) as e:
         print(f"scene_layers.py: {e}", file=sys.stderr)
         return 3

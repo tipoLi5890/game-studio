@@ -1,0 +1,44 @@
+# .game-assets/config.toml — which backend each generation stage uses (committed).
+# Written by `backend_config.py init`; read by every game-assets script that generates.
+# Precedence, first wins: the script's flag, the environment (GAME_ASSETS_MODE,
+# GAME_ASSETS_STAGE_<STAGE>, COMFYUI_SERVER_URL), .game-assets/local.toml, this file, the
+# mode preset, the built-in defaults. Check the result with `backend_config.py show` and
+# `backend_config.py resolve <stage> --json`.
+# The ComfyUI address and label go in .game-assets/local.toml (gitignored), never here.
+# API keys come from environment variables only; this file names the variable, never the key.
+
+[pipeline]
+mode = "local"            # local | cloud | hybrid; any line in [stages] overrides the mode
+                          # local: every stage on your ComfyUI (the defaults below)
+                          # cloud: every stage that has a cloud backend uses it; the rest stay local (local-only)
+                          # hybrid: mesh_character, mesh_prop, video, music and sfx in the cloud, image edits local
+
+[stages]                  # stage key = what is being made; the comment lists its backends, local first
+# concept          = "codex"        # codex | openai
+# texture_repaint  = "p-h3"         # p-h3 | qwen | fal-qwen | fal-h3-image
+# part_redraw      = "qwen"         # qwen | p-h3 | fal-qwen
+# layers           = "qwen-layered" # qwen-layered | fal-qwen-layered
+# layer_fill       = "qwen-fill"    # qwen-fill (local only)
+# cutout           = "birefnet"     # birefnet | fal-birefnet
+# depth            = "marigold"     # marigold (local only)
+# mesh_character   = "pixal3d-mv"   # pixal3d-mv | tripo-mv | meshy-mv | fal-tripo-mv
+# mesh_prop        = "pixal3d"      # pixal3d | trellis2 | fal-trellis2 | tripo | meshy
+# video            = "h3"           # h3 | fal-h3
+# music            = "music3"       # music3 | fal-music3
+# sfx              = "stable-audio" # stable-audio | fal-stable-audio
+
+[cloud.fal]
+key_env = "FAL_KEY"
+
+[cloud.openai]
+key_env = "OPENAI_API_KEY"
+image_model = "gpt-image-2.5-sunburst"
+
+[cloud.tripo]
+key_env = "TRIPO_API_KEY"
+host = "https://openapi.tripo3d.ai"
+model = "v3.1-20260211"
+
+[cloud.meshy]
+key_env = "MESHY_API_KEY"
+ai_model = "latest"

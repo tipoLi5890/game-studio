@@ -2,6 +2,55 @@
 
 Versions are each plugin's own, in `plugins/<name>/.claude-plugin/plugin.json`; the plugins release together.
 
+## 0.58.0
+
+One project file now decides which backend each generation stage uses: the local ComfyUI, a cloud
+API, or a mix. Each stage has a local default and, where one exists, a cloud counterpart on fal,
+Tripo, Meshy or the OpenAI Images API, so a machine with no GPU can run the pipeline. With no
+`.game-assets/` folder every script behaves as before: the same defaults, flags and records. No gate
+limit changes. `unity-dev` changes only its version.
+
+- **`.game-assets/config.toml` and `local.toml`** (`comfyui-asset-generation` `backend_config.py`,
+  `resources/config.template.toml`, `reference/backends.md`). `[pipeline] mode` (`local`, `cloud`,
+  `hybrid`), `[stages]` (`concept`, `texture_repaint`, `part_redraw`, `layers`, `layer_fill`, `cutout`,
+  `depth`, `mesh_character`, `mesh_prop`, `video`, `music`, `sfx`) and `[cloud.<provider>]` (the key's
+  variable name, the model, Tripo's host) are committed; `[comfyui] server_url` and `server_label`
+  live only in the gitignored `local.toml`. First wins: the script's flag, the environment
+  (`GAME_ASSETS_MODE`, `GAME_ASSETS_STAGE_<STAGE>`, `COMFYUI_SERVER_URL`), `local.toml`,
+  `config.toml`, the mode, the defaults; the legacy `~/.codex/comfyui-asset-generation/config.json`
+  is still read after `local.toml`. `init`, `show`, `resolve <stage> --json` (schema `backends/1`)
+  and `doctor`; an unknown key, a wrong type or a backend a stage lacks exits 3 naming the keys that
+  table knows. API keys come from environment variables only.
+- **The scripts ask it first.** `paint_loop.py` (`texture_repaint`), `part_views.py` and
+  `hand_views.py` (`part_redraw`, `cutout`, `mesh_character`), `scene_layers.py` (`layers`),
+  `layer_split.py` and `portrait_rig.py` (`layer_fill`), `depth_map.py` (`depth`) and `film.py`
+  (`video`) resolve their backend and server through one function, and stamp the licence of the
+  backend they ran. A `Sales territory:` conflict in `ART_DIRECTION.md` warns, naming the backends
+  licensed there; the registry's approval check still refuses.
+- **Cloud adapters** (`cloud_client.py`, standard library only; `run STAGE`, `fields BACKEND`). fal:
+  `fal-qwen`, `fal-h3-image`, `fal-qwen-layered`, `fal-birefnet`, `fal-h3`, `fal-music3`,
+  `fal-stable-audio`, `fal-trellis2`, `fal-tripo-mv` (the queue, polled at the URLs its answer
+  names). Tripo v3: `tripo` (image-to-model) and `tripo-mv` (multiview-to-model), local files
+  uploaded for a file token, `quad` sent only when set. Meshy: `meshy` and `meshy-mv`, `target_formats`
+  `["glb"]` unless set, a still-pending task deleted at the timeout. OpenAI: `openai`, generations and
+  edits, `b64_json` decoded. A 3D service is asked for the mesh only. Every documented field is
+  checked before a call; no key, URL, data URI or prompt reaches a report, a record or a log.
+- **Concept on the API** (`codex-visual` `openai_generate.py`). `codex_generate.py` is untouched and
+  stays the default; with `stages.concept = "openai"` (or `--backend openai`) this takes its prompt,
+  `-i`, `--out`, `--expect-size` and `--job-log` flags and prints its keys, the model from
+  `[cloud.openai] image_model`; an `--expect-size` the API cannot take is refused before the call. `image-model.md` and
+  `job-shape.md` call it the API path, in place of the bundled `image_gen.py` CLI fallback.
+- **Licences** (`art-asset-registry` `reference/licences.md`). New sources `fal-qwen-image-edit-2511`,
+  `fal-h3-image`, `fal-qwen-image-layered`, `fal-birefnet`, `fal-trellis-2`, `fal-tripo`,
+  `fal-music3`, `fal-stable-audio-3`, `tripo-api` and `meshy-api`, each stating its terms as not
+  checked: a record carries the source and no territory, and is refused until a person writes the
+  territory the provider's terms name. `openai-gpt-image` also covers the Images API route.
+- **Start gate** (`game-character-pipeline` `reference/start-gate.md`). The upgrade track's cloud
+  mesh is `stages.mesh_character` and `cloud_client.py run mesh_character`; the edit-model choice can
+  be set once per project; `fal-qwen` and `fal-h3-image` join the backend table.
+- **`VERSIONS.md`**: rows for the OpenAI Images API, the fal queue, Tripo's and Meshy's APIs; the
+  Tripo host default is `https://openapi.tripo3d.ai`, the one the v3 docs name.
+
 ## 0.57.0
 
 The repository is now a marketplace, `game-studio`, with two plugins you install by need: the asset,

@@ -56,12 +56,14 @@ track ends in a timed gameplay preview and reel: `unity-game-brief` →
 The demo is approved and the character's clips exist on the humanoid contract. A person picks the
 character and decides to pay for a better mesh.
 
-1. **S3, in the cloud, mesh only.** The approved S1 views (or S2's cut-outs) go to a paid
-   image-to-3D service (Tripo, Meshy or similar) on its commercial plan. Only the mesh comes back;
-   the service's rig, skin and animation, when it offers them, are not used. Record the new GLB in
-   the ledger with that service's `licence` (`art-asset-registry` → `reference/licences.md`).
-   Confirm the service's commercial terms and sales territory before the first upload and record
-   them in the licence; terms that stay unclear stop the upload.
+1. **S3, in the cloud, mesh only.** Set `stages.mesh_character` in `.game-assets/config.toml`
+   (`tripo-mv`, `meshy-mv` or `fal-tripo-mv`: `comfyui-asset-generation` → `reference/backends.md`)
+   and send the approved S1 views (or S2's cut-outs) with `cloud_client.py run mesh_character`, on
+   the service's commercial plan. Only the mesh is asked for; the service's rig, skin and animation
+   are never requested. The report's `record` carries the backend's `licence.source` and no
+   territory: confirm the service's commercial terms and sales territory before the first upload,
+   write them into the licence (`art-asset-registry` → `reference/licences.md`) and record the GLB;
+   terms that stay unclear stop the upload.
 2. **S4 and the mesh gate.** The new mesh is normalised like any other, then
    `character-autorig` → `scripts/mesh_check.py` must exit 0 before any rig. A fail goes back to
    the service (re-generate) or to S1, exactly as for a local mesh.
@@ -135,16 +137,20 @@ run again, and the ledger's `stale` lists what the new rig replaces.
 
 Three steps repaint with an image-edit model: the part and hand view redraws before a part is
 generated (S3, `comfyui-asset-generation` `part_views.py`, which runs `hand_views.py` for the hands), the texture repaint
-(S3b) and the game mesh's repaint (S5b). Each takes `--backend p-h3|qwen`; the repaints default to
-`p-h3`, the redraws to `qwen` (P-H3 opt-in: it redraws a head off its silhouette):
+(S3b) and the game mesh's repaint (S5b). Each takes `--backend`, or the project sets it once with
+`stages.texture_repaint` and `stages.part_redraw` in `.game-assets/config.toml`
+(`comfyui-asset-generation` → `reference/backends.md`); the repaints default to `p-h3`, the redraws to
+`qwen` (P-H3 opt-in: it redraws a head off its silhouette):
 
 | Backend | Model | Licence source (`art-asset-registry` → `reference/licences.md`) | For |
 |---|---|---|---|
 | `p-h3`, the repaint default | P-H3-Image, built on MiniMax H3, local weights | `p-h3-image-local`: excludes some territories, outputs included | a game sold in none of them |
 | `qwen` | Qwen-Image-Edit-2511, local weights, Apache-2.0 | `qwen-image-edit-2511`: worldwide | a game sold worldwide or in an excluded territory |
+| `fal-qwen` | the same Qwen model on fal | `fal-qwen-image-edit-2511`: fal's terms unconfirmed, no territory recorded | no GPU; confirm the terms before approval |
+| `fal-h3-image` | MiniMax H3-Image on fal (repaint only, opt-in), not the P-H3 equivalent | `fal-h3-image`: unconfirmed, including whether the H3 exclusion reaches it | — |
 
 Write `Sales territory:` in `ART_DIRECTION.md` before the first redraw, and pick the backend from
 it. Every run writes its `licence_source` into its report; S13 records it, and `check` follows the
 links: a part mesh generated from a P-H3 view, the assembly and the rig made from it all carry the
 exclusion. Moved later into an excluded territory, the redraws and repaints go again with
-`--backend qwen` (`reference/upstream-changes.md`).
+`--backend qwen` or `stages.<stage> = "qwen"` (`reference/upstream-changes.md`).

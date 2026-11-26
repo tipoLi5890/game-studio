@@ -131,7 +131,7 @@ def prompt_for(part, view, backend="qwen", refs=1):
     hint = part.get("prompt_hint")
     side = SIDE[part["region"]]
     fmt = {"side": side, "label": LABEL[view], "hint": f" wearing {hint}" if hint else ""}
-    if backend == "qwen":
+    if pv().family(backend) == "qwen":         # fal-qwen as qwen
         return PROMPT.format(**fmt)
     return PH3_PROMPT.format(**fmt, ref=PH3_REF.format(side=side) if refs else "")
 
@@ -334,7 +334,7 @@ def views(a, plan, hands, qp, models, base, clean=None):
     from PIL import Image
     P = pv()
     root = a.plan.parent
-    backend = getattr(a, "backend", P.DEFAULT_BACKEND)
+    backend = P.backend_of(a)
     rec = P.backend_record(a, models)
     if clean is None:
         clean = {v: (P.find_view(a.views, v, "black"), P.find_view(a.views, v, "mask")) for v in VIEWS}
@@ -758,14 +758,15 @@ def paint_part(a, plan, part, base):
            "--out", str(root / "paint" / name), "--kind", "object" if hand else "character",
            "--subject", f"{SIDE[part['region']]} hand and forearm" if hand else "character's head",
            "--max-off-palette", str(MAX_OFF_PALETTE), "--coverage-for", "part",
-           "--backend", getattr(a, "backend", None) or pv().DEFAULT_BACKEND]
+           "--backend", pv().backend_of(a)]
     if hand:     # the hand job's own bake streaks the forearm grey and tints the palm olive; shown as context the
         cmd += ["--prior", ""]       # model continues them and redraws steep views: the nearest painted colour
         plane = wrist_plane(root, part)
         if plane:    # report.json coverage_plane: the hand alone, without the stub the sleeve hides
             cmd += ["--coverage-plane", *map(str, plane)]
-    if a.server or base:
-        cmd += ["--server", a.server or base]
+    fwd = pv().forwarded_server(a.server, base)
+    if fwd:
+        cmd += ["--server", fwd]
     P.wait_idle(base, a.wait_idle)
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode == 3 and "every try failed a gate" in r.stderr:
@@ -990,6 +991,19 @@ def selftest_mirror_route(root):
 
 
 def selftest() -> int:
+    """_selftest with no project configuration in reach (GAME_ASSETS_ROOT on an empty folder)."""
+    import tempfile
+    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GAME_ASSETS_")}
+    with tempfile.TemporaryDirectory() as empty:
+        os.environ["GAME_ASSETS_ROOT"] = empty
+        try:
+            return _selftest()
+        finally:
+            os.environ.pop("GAME_ASSETS_ROOT", None)
+            os.environ.update(saved)
+
+
+def _selftest() -> int:
     np = _np()
     from scipy import ndimage as ndi
     P = pv()
@@ -1061,6 +1075,9 @@ def selftest() -> int:
             and P.redraw_refs("qwen", "view", Path("guide_left.png"), Path("c_left_black.png")) == [Path("guide_left.png")] \
             and P.PH3_REF_DEFAULT == "guide" \
             and P.redraw_refs("p-h3", P.PH3_REF_DEFAULT, Path("guide_left.png"), Path("c_left_black.png")) == []
+        if P.backend_config().cloud_client() is not None:    # fal-qwen redraws a hand as qwen does
+            checks["hand_fal_qwen_as_qwen"] = prompt_for(part, "left", "fal-qwen") == p \
+                and P.redraw_refs("fal-qwen", "view", Path("guide_left.png"), Path("c_left_black.png")) == [Path("guide_left.png")]
         sets = seed_sets(2)
         checks["seed_sets"] = seed_sets(0) == [] and len(sets) == 4 and all(s.split("=")[0].endswith(".seed") for s in sets) \
             and len({s.split("=")[1] for s in sets}) >= 2
@@ -1103,6 +1120,18 @@ def selftest() -> int:
             pq = json.loads(json.dumps(pp))
             if PAINT_LOOP.is_file():
                 paint_part(types.SimpleNamespace(plan=args.plan, server=None, wait_idle=0, backend="p-h3"), {}, pq, "http://x")
+                proj = Path(td) / "proj"           # an address from .game-assets/local.toml is not handed on
+                (proj / ".game-assets").mkdir(parents=True)
+                (proj / ".game-assets" / "local.toml").write_text('[comfyui]\nserver_url = "http://x"\n')
+                empty, os.environ["GAME_ASSETS_ROOT"] = os.environ["GAME_ASSETS_ROOT"], str(proj)
+                url = os.environ.pop("COMFYUI_SERVER_URL", None)
+                try:
+                    paint_part(types.SimpleNamespace(plan=args.plan, server=None, wait_idle=0, backend="qwen"), {},
+                               json.loads(json.dumps(pp)), "http://x")
+                finally:
+                    os.environ["GAME_ASSETS_ROOT"] = empty
+                    if url is not None:
+                        os.environ["COMFYUI_SERVER_URL"] = url
         finally:
             subprocess.run, P.wait_idle = real_run, real_wait
         checks["paint_part_gate_and_unpainted"] = not PAINT_LOOP.is_file() or (
@@ -1110,7 +1139,8 @@ def selftest() -> int:
             and seen[0][seen[0].index("--coverage-plane") + 1:][:6] == [str(x) for x in wp]
             and "painted" not in pp["generated"] and pp["generated"]["paint"]["status"] == "unpainted"
             and seen[0][seen[0].index("--backend") + 1] == P.DEFAULT_BACKEND
-            and P.DEFAULT_BACKEND == "qwen" and seen[1][seen[1].index("--backend") + 1] == "p-h3")
+            and P.DEFAULT_BACKEND == "qwen" and seen[1][seen[1].index("--backend") + 1] == "p-h3"
+            and seen[0][seen[0].index("--server") + 1] == "http://x" and "--server" not in seen[2])
         rep = P.report(gates, part="hand_r", **P.backend_record(types.SimpleNamespace(backend="p-h3")))
         P.contract_out("hand_views__views.gate.json", rep)
         checks.update(selftest_accessories())

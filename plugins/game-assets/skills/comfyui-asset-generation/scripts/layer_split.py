@@ -2750,6 +2750,17 @@ def client_mod():
     return cac
 
 
+def require_stage(stage: str = "layer_fill") -> dict:
+    """The fill stage's backend (backend_config.py); Refused for an invalid .game-assets configuration or a
+    cloud backend whose adapter is not installed, before any job."""
+    sys.path.insert(0, str(HERE))
+    import backend_config as bc
+    try:
+        return bc.require(stage, warn_to=sys.stderr)
+    except bc.BackendError as e:
+        raise Refused(str(e)) from None
+
+
 def wait_idle(base: str, seconds: float) -> None:
     cac = client_mod()
     end = time.monotonic() + seconds
@@ -3046,6 +3057,7 @@ def cmd_fills(a) -> int:
     src_gate = None if a.skip_source_check else fsm.source_check(S, A, a.view)
     if src_gate is not None and not src_gate["pass"] and not props:
         refuse(src_gate)
+    require_stage()
     cac = client_mod()
     base = cac.resolve_server(a.server, cac.load_config(cac.DEFAULT_CONFIG))
     hint = (a.hint.strip() + " ") if a.hint else ""
@@ -3902,7 +3914,8 @@ def main(argv=None) -> int:
                         "whose head the model redraws in its own style: fill.aligned fails on every seed)")
     f.add_argument("--props", help="held props, name=description;...: each becomes the layer prop_<name>, "
                                    "bound to the hand that holds it, the body drawn whole behind it")
-    f.add_argument("--server", default=os.environ.get("COMFYUI_SERVER_URL"))
+    f.add_argument("--server", default=None, help="ComfyUI URL (else COMFYUI_SERVER_URL, .game-assets/local.toml, "
+                                                  "the client config)")
     f.add_argument("--wait-idle", type=float, default=900)
     f.add_argument("--timeout", type=float, default=900)
     f.add_argument("--keep-loaded", action="store_true", help="skip the /free after the last fill")

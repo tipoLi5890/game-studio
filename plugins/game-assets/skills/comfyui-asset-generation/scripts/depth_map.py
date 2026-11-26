@@ -628,6 +628,18 @@ def client_mod():
     return cac
 
 
+def stage_licence() -> dict:
+    """The depth stage's backend (backend_config.py) and the licence its map carries; Refused for an invalid
+    .game-assets configuration, before any job."""
+    sys.path.insert(0, str(HERE))
+    import backend_config as bc
+    try:
+        res = bc.require("depth", warn_to=sys.stderr)
+    except bc.BackendError as e:
+        raise Refused(str(e)) from None
+    return bc.licence_of("depth", res["backend"])
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -718,6 +730,7 @@ def cmd_run(a) -> int:
     A = rgba[..., 3] > 127
     box, view, box_from = box_and_view(a, A)
     head_region(A, box)                       # refuse an empty box before any job
+    licence = stage_licence()
     cac = client_mod()
     try:
         base = cac.resolve_server(a.server, cac.load_config(cac.DEFAULT_CONFIG))
@@ -725,7 +738,8 @@ def cmd_run(a) -> int:
         tag = hashlib.sha256(a.image.read_bytes()).hexdigest()[:8]
         img, source, warn, record = run_job(cac, base, a, picture, "depth", tag, a.out / "raw")
         raw = to_canvas(img[..., :3].mean(-1, keepdims=True), W, H)[..., 0]
-        extra = {"source": source, "bg": a.bg, "head_box_from": box_from, "models": dict(MODELS["depth"])}
+        extra = {"source": source, "bg": a.bg, "head_box_from": box_from, "models": dict(MODELS["depth"]),
+                 "licence_source": licence["source"], "licence": licence}
         if a.normals:
             nimg, nsrc, nwarn, nrec = run_job(cac, base, a, picture, "normals", tag, a.out / "raw")
             write_normals(a.out, rgba, to_canvas(nimg[..., :3], W, H))
@@ -935,7 +949,8 @@ def main(argv=None) -> int:
     r.add_argument("--normals", action="store_true", help="also OUT/normal.png (a second job)")
     r.add_argument("--bg", choices=sorted(BG), default="grey", help="the flat colour behind the character")
     r.add_argument("--max-pixels", type=int, default=MAX_PIXELS, help="the largest picture sent to the model")
-    r.add_argument("--server", default=os.environ.get("COMFYUI_SERVER_URL"))
+    r.add_argument("--server", default=None, help="ComfyUI URL (else COMFYUI_SERVER_URL, .game-assets/local.toml, "
+                                                  "the client config)")
     r.add_argument("--wait-idle", type=float, default=900)
     r.add_argument("--timeout", type=float, default=900)
     r.add_argument("--keep-loaded", action="store_true", help="skip the /free after the last job")

@@ -46,7 +46,10 @@ colour image replaced), <out>/coverage.png, <out>/turntable.png, <out>/report.js
 --resume); --write-texture PATH also copies basecolor.png to PATH (a game mesh's texture file).
 report.json and gates.json name the backend, its model files and its licence source: P-H3 runs
 under the MiniMax H3 Community License, which excludes the US, the EU, the UK and South Korea
-(outputs included); --backend qwen (Apache-2.0) is the worldwide route.
+(outputs included); --backend qwen (Apache-2.0) is the worldwide route. --backend fal-qwen (the same
+Qwen model on fal) and fal-h3-image (opt-in, not the P-H3 equivalent) paint through comfyui-asset-generation's
+cloud adapter with the prompts of qwen and p-h3; the key comes from FAL_KEY (backend_config.py), and their
+terms are unconfirmed (the record names their licence source with a null territory).
 
 gates.json is a gate/1 report (schemas/gate-1.json) that `art-asset-registry` ingests: gates
 paint.coverage (coverage_seeable >= --min-coverage, with its margin; the default floor follows
@@ -87,7 +90,8 @@ import qwen_paint as Q
 
 CONCEPT_YAW = {"front": 0, "left": 90, "back": 180, "right": 270}
 # client errors no retry can fix: the run stops at the first one (exit 3)
-FATAL = ("Cannot reach the configured ComfyUI server", "No ComfyUI server URL")
+FATAL = ("Cannot reach the configured ComfyUI server", "No ComfyUI server URL", "Invalid .game-assets configuration",
+         "Cloud backend unusable")
 
 P_FIRST = ("Picture 1 is a grey clay 3D render of a {subject} on a pure green background, seen from the {label}. "
            "Picture 2 is {refdesc}. Paint the clay {subject} in Picture 1 as this {subject}: the same {details} as "
@@ -132,15 +136,82 @@ BACKENDS = {
 }
 
 
+DEFAULT_BACKEND = "p-h3"      # stage texture_repaint with no flag and no project configuration
+STAGE = "texture_repaint"
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "comfyui-asset-generation" / "scripts"
+
+
+def backend_config():
+    """comfyui-asset-generation's backend_config.py (the project's .game-assets layers); None when that skill
+    is not installed beside this one: --backend and the p-h3 default as before."""
+    if not (CONFIG_DIR / "backend_config.py").is_file():
+        return None
+    if str(CONFIG_DIR) not in sys.path:
+        sys.path.append(str(CONFIG_DIR))
+    import backend_config as bc
+    return bc
+
+
+def backend_choices():
+    bc = backend_config()
+    return list(bc.backend_names(STAGE)) if bc else list(BACKENDS)
+
+
+def resolve_backend(flag):
+    """(backend, source) for stage texture_repaint: --backend, else the project's configuration, else p-h3.
+    ValueError for an invalid configuration or a cloud backend whose adapter is not installed."""
+    bc = backend_config()
+    if bc is None:
+        return (flag or DEFAULT_BACKEND), ("flag" if flag else "default")
+    try:
+        res = bc.require(STAGE, flag, warn_to=sys.stderr)
+    except bc.BackendError as e:
+        raise ValueError(str(e)) from None
+    return res["backend"], res["source"]
+
+
+def licence_for(backend):
+    """The record's licence {source, territory}: the stage table's entry for the resolved backend, else BACKENDS."""
+    bc = backend_config()
+    if bc is not None and backend in bc.backend_names(STAGE):
+        return bc.licence_of(STAGE, backend)
+    return {"source": BACKENDS[backend]["licence_source"], "territory": BACKENDS[backend]["territory"]}
+
+
 def backend_module(backend):
-    """The paint module of a backend (looked up per call, so a test can swap its paint)."""
-    return P if backend == "p-h3" else Q
+    """The paint module of a backend (looked up per call, so a test can swap its paint): ph3_paint or
+    qwen_paint for the local backends, else the cloud adapter backend_config hands out (the same paint,
+    MODELS and load_models), which refuses until one is installed."""
+    if backend == "p-h3":
+        return P
+    if backend == "qwen":
+        return Q
+    bc = backend_config()
+    if bc is None:
+        raise ValueError(f"--backend {backend}: not a local backend ({', '.join(BACKENDS)})")
+    try:
+        return bc.adapter(bc.resolve(STAGE, backend))
+    except bc.BackendError as e:
+        raise ValueError(str(e)) from None
+
+
+def family(backend):
+    """The local backend whose prompts, references and context a backend takes: p-h3 or qwen itself, a cloud
+    edit backend its adapter's FAMILY (fal-qwen: qwen; fal-h3-image: p-h3)."""
+    if backend in BACKENDS:
+        return backend
+    fam = getattr(backend_module(backend), "FAMILY", None)
+    if fam not in BACKENDS:
+        raise ValueError(f"--backend {backend}: not an image-edit backend")
+    return fam
 
 
 def foreign_models(backend, models):
     """The model files in models that are the other backend's defaults: a --models file written for the
     other edit model (a qwen file from before backends, run under the p-h3 default) loads into a graph
     that cannot use them, and every job then fails on the server."""
+    if backend not in BACKENDS:
+        return []
     other = Q if backend == "p-h3" else P
     return sorted(set(models.values()) & set(other.MODELS.values()))
 
@@ -156,13 +227,16 @@ def ph3_prompt(mode, n_refs, subject, label):
 
 
 def paint_view(backend, guide, refs, prompt, out_png, server=None, seed=42, models=None, upsample=False):
-    """One paint call: qwen takes exactly one reference (picture 2), p-h3 one or more (pictures 2, 3)."""
+    """One paint call: qwen takes exactly one reference (picture 2), p-h3 one or more (pictures 2, 3); a cloud
+    backend as its family does, through its adapter."""
     models = models or backend_module(backend).MODELS
+    if family(backend) == "qwen" and len(refs) != 1:
+        raise ValueError(f"{backend} paints with exactly one reference, got {len(refs)}")
     if backend == "qwen":
-        if len(refs) != 1:
-            raise ValueError(f"qwen paints with exactly one reference, got {len(refs)}")
         return Q.paint(guide, refs[0], prompt, out_png, server, seed=seed, models=models)
-    return P.paint(guide, refs, prompt, out_png, server, seed=seed, models=models, upsample=upsample)
+    if backend == "p-h3":
+        return P.paint(guide, refs, prompt, out_png, server, seed=seed, models=models, upsample=upsample)
+    return backend_module(backend).paint(guide, refs, prompt, out_png, server, seed=seed, models=models)
 
 
 # Between the shared:gate_margin markers: a copy of tools/shared-blocks/gate_margin.py;
@@ -596,10 +670,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--kind", choices=list(DETAILS), default="character")
     ap.add_argument("--subject", default=None, help="noun used in prompts (default: the kind)")
-    ap.add_argument("--backend", choices=list(BACKENDS), default="p-h3",
+    ap.add_argument("--backend", choices=backend_choices(), default=None,
                     help="the edit model: p-h3 (P-H3-Image, the default; the guide and up to two references; "
                          "MiniMax H3 Community License, not for the US, EU, UK or KR, outputs included) or qwen "
-                         "(Qwen-Image-Edit-2511, exactly one reference; Apache-2.0, worldwide)")
+                         "(Qwen-Image-Edit-2511, exactly one reference; Apache-2.0, worldwide). Not given: stage "
+                         "texture_repaint of the project's .game-assets config (backend_config.py), else p-h3")
     ap.add_argument("--upsample", action="store_true",
                     help="p-h3 only: run the prompt upsampler before each call (slower; it can redraw a steep "
                          "view as a front pose)")
@@ -681,7 +756,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--size", type=int, default=1024)
     ap.add_argument("--fill", type=float, default=0.92)
     ap.add_argument("--server", default=os.environ.get("COMFYUI_SERVER_URL"),
-                    help="ComfyUI URL (default: the COMFYUI_SERVER_URL environment variable)")
+                    help="ComfyUI URL (default: the COMFYUI_SERVER_URL environment variable, else the client's: "
+                         ".game-assets/local.toml, then its config file)")
     ap.add_argument("--models", help="JSON file or inline JSON mapping the backend's model roles to the server's "
                                      "file names: p-h3 unet/lora/clip/vae/upsampler (ph3_paint.py), qwen "
                                      "unet/clip/vae/lora (qwen_paint.py)")
@@ -696,10 +772,12 @@ def build_parser() -> argparse.ArgumentParser:
 def kind_defaults(a):
     """Defaults that depend on --kind: a character has more surface worth a camera (20 views);
     a steep zoomed crop of an object comes back as an eye-level drawing (no zoom past 30 degrees)."""
+    if a.backend is None:
+        a.backend = resolve_backend(None)[0]
     if a.max_views is None:
         a.max_views = 20 if a.kind == "character" else 16
     if a.context is None:
-        a.context = CONTEXT_DEFAULT[a.backend]
+        a.context = CONTEXT_DEFAULT[family(a.backend)]
     if a.zoom_max_pitch is None and a.kind == "object":
         a.zoom_max_pitch = 30.0
     if a.coverage_for is None:
@@ -747,7 +825,7 @@ def gates_doc(rep, a, out, log, models):
               "inputs": inputs,
               "params": {"kind": a.kind, "coverage_for": a.coverage_for, "backend": a.backend, "models": models,
                          "seeds": [v["seed"] for v in log if v.get("status") == "used" and "seed" in v]},
-              "licence": {"source": BACKENDS[a.backend]["licence_source"], "territory": BACKENDS[a.backend]["territory"]}}
+              "licence": licence_for(a.backend)}
     ok = all(g["pass"] is True for g in gates)
     return {"schema": "gate/1", "tool": "paint_loop", "pass": ok, "path": str(painted), "gates": gates,
             "record": dict(record, verdict="green" if ok else "failed")}
@@ -761,6 +839,14 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()
+    try:
+        a.backend, backend_source = resolve_backend(a.backend)
+        mod = backend_module(a.backend)
+        family(a.backend)
+        if hasattr(mod, "ready"):      # a cloud backend: its key is set, before any job
+            mod.ready()
+    except (ValueError, RuntimeError) as e:
+        ap.error(str(e))
     kind_defaults(a)
     if not a.glb.is_file():
         ap.error(f"GLB not found: {a.glb}")
@@ -789,9 +875,10 @@ def main(argv=None) -> int:
     foreign = foreign_models(a.backend, models)
     if foreign:
         other = next(b for b in BACKENDS if b != a.backend)
-        implicit = not any(x == "--backend" or x.startswith("--backend=") for x in argv)
+        implicit = "" if backend_source == "flag" else \
+            " (the default)" if backend_source == "default" else f" (set by {backend_source})"
         ap.error(f"--models names {other}'s model files ({', '.join(foreign)}) but the backend is {a.backend}"
-                 f"{' (the default)' if implicit else ''}: pass --backend {other}, or name the {a.backend} files")
+                 f"{implicit}: pass --backend {other}, or name the {a.backend} files")
 
     try:
         mesh = M.load_glb(str(a.glb))
@@ -946,14 +1033,14 @@ def main(argv=None) -> int:
         # the other reference is the fallback: a whole sheet can make the model paint a collage of
         # several figures, a single view can make it copy that view's facing; with the sheet the model
         # paints the front onto a back render, so a back camera starts with the back view
-        order = reference_order(a.backend, a.ref, back_camera(plan["yaw"], zoomed, plan["pitch"]), options)
+        order = reference_order(family(a.backend), a.ref, back_camera(plan["yaw"], zoomed, plan["pitch"]), options)
         fmt = {"subject": subject, "label": view_label(plan["yaw"], plan["pitch"], zoomed),
                "details": DETAILS[a.kind], "grey": {"clay": "plain grey clay", "flat": "flat grey", "magenta": "magenta", "fill": ""}[a.context]}
         rec["prompt_mode"] = "detail" if detail else "first" if first else "context"
         best = None
         fitted = None
         for t in range(a.detail_tries if detail else a.tries):
-            if detail and a.backend == "qwen":
+            if detail and family(a.backend) == "qwen":
                 cut = detail_cut.get(plan["region"]) if t % 2 == 1 else None
                 ref, refdesc, rname = (cut or detail_full), f"concept art of that {subject}", \
                     (f"front_{plan['region']}" if cut else "front")
@@ -979,7 +1066,7 @@ def main(argv=None) -> int:
                         ref = fitted or ref
                     ref_paths.append(ref)
             mode = "detail" if detail else "first" if first else a.context if a.context == "fill" else "context"
-            if a.backend == "qwen":
+            if family(a.backend) == "qwen":
                 ctx_prompt = P_FILL if a.context == "fill" else P_CONTEXT
                 prompt = (P_DETAIL if detail else P_FIRST if first else ctx_prompt).format(refdesc=refdesc, **fmt)
             else:
@@ -1127,8 +1214,8 @@ def main(argv=None) -> int:
            {"pairs": len(recolour["pairs"]),
             "texels": int(M.recolour_hits(prior[acc.seeable & (acc.wsum <= 0)], recolour).sum())},
            "stop": stop, "minutes": round((time.time() - t_start) / 60, 1), "sheet": sheet_src,
-           "backend": a.backend, "edit_model": BACKENDS[a.backend]["model"], "model_files": models,
-           "licence_source": BACKENDS[a.backend]["licence_source"],
+           "backend": a.backend, "edit_model": BACKENDS.get(a.backend, {}).get("model") or models.get("endpoint", a.backend), "model_files": models,
+           "licence_source": licence_for(a.backend)["source"],
            "texture_written": str(a.write_texture) if a.write_texture else None,
            "settings": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(a).items()}, "views": log}
     if a.coverage_plane:   # a part: the texels on the kept side of the plane (a hand past its wrist)
@@ -1164,6 +1251,151 @@ def contract_sample(case: str, doc: dict) -> None:
 
 
 def selftest() -> int:
+    """The loop offline (_selftest) with no project configuration in reach, then the backend's resolution
+    through backend_config when comfyui-asset-generation is installed beside this skill."""
+    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GAME_ASSETS_")}
+    with tempfile.TemporaryDirectory() as td:
+        os.environ["GAME_ASSETS_ROOT"] = td                  # a root without .game-assets/: zero configuration
+        try:
+            code = _selftest()
+            extra = selftest_config(Path(td))
+        finally:
+            os.environ.pop("GAME_ASSETS_ROOT", None)
+            os.environ.update(saved)
+    print(json.dumps({"config_checks": extra, "pass": all(extra.values())}))
+    return code if code else (0 if all(extra.values()) else 2)
+
+
+def selftest_config(td: Path) -> dict:
+    """--backend from the project's layers, a cloud backend refused before any job, the licence stamps equal
+    to the stage table's, and the p-h3 default without backend_config."""
+    import contextlib
+    import io
+    global CONFIG_DIR
+    real_dir, CONFIG_DIR = CONFIG_DIR, td / "no-comfyui-asset-generation"
+    try:        # comfyui-asset-generation not installed beside this skill: today's defaults and stamps
+        checks = {"without_config_module": backend_config() is None and backend_choices() == ["p-h3", "qwen"]
+                  and resolve_backend(None) == ("p-h3", "default") and resolve_backend("qwen") == ("qwen", "flag")
+                  and licence_for("p-h3") == {"source": "p-h3-image-local",
+                                              "territory": {"excludes": ["US", "EU", "UK", "KR"]}}}
+    finally:
+        CONFIG_DIR = real_dir
+    checks.update({"default_p_h3": resolve_backend(None) == ("p-h3", "default"),
+                   "flag_wins": resolve_backend("qwen") == ("qwen", "flag")})
+    bc = backend_config()
+    if bc is None:
+        return checks
+    checks["licence_parity"] = all(licence_for(b) == {"source": BACKENDS[b]["licence_source"],
+                                                      "territory": BACKENDS[b]["territory"]} for b in BACKENDS) \
+        and bc.local_backends(STAGE) == tuple(BACKENDS) and DEFAULT_BACKEND == bc.STAGES[STAGE]["default"]
+    proj = td / "proj"
+    (proj / bc.DIR).mkdir(parents=True)
+    (proj / bc.DIR / "config.toml").write_text('[stages]\ntexture_repaint = "qwen"\n', encoding="utf-8")
+    os.environ["GAME_ASSETS_ROOT"] = str(proj)
+    try:
+        checks["config_layer"] = resolve_backend(None) == ("qwen", "config.toml") \
+            and resolve_backend("p-h3") == ("p-h3", "flag")
+        (proj / bc.DIR / "config.toml").write_text('[pipeline]\nmode = "cloud"\n', encoding="utf-8")
+        cc = bc.cloud_client()
+        refused = None
+        try:
+            got = resolve_backend(None)
+        except ValueError as e:
+            got, refused = None, str(e)
+        if cc is None:      # no adapter installed: a cloud backend is refused before any job
+            checks["cloud_refused"] = refused is not None and "fal-qwen" in refused and "not available" in refused
+        else:
+            checks["cloud_mode_fal_qwen"] = got == ("fal-qwen", "mode cloud") \
+                and family("fal-qwen") == "qwen" and family("fal-h3-image") == "p-h3" \
+                and kind_defaults(argparse.Namespace(backend="fal-qwen", max_views=None, context=None, kind="character",
+                                                     zoom_max_pitch=None, coverage_for=None, min_coverage=None)).context \
+                == CONTEXT_DEFAULT["qwen"] and licence_for("fal-qwen") == {"source": "fal-qwen-image-edit-2511", "territory": None} \
+                and "Cloud backend unusable" in FATAL
+        key = os.environ.pop("FAL_KEY", None)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                code = main(["x.glb", "--concept", "c", "--out", str(td / "o")])
+            except SystemExit as e:
+                code = e.code
+        if key is not None:
+            os.environ["FAL_KEY"] = key
+        checks["cloud_usage_exit_1"] = code == 1 and (
+            "not available" in err.getvalue() if cc is None else "FAL_KEY" in err.getvalue()) \
+            and not (td / "o").exists()
+        if cc is not None:  # one view painted through the adapter, on a fake fal queue
+            guide, ref, out = td / "g.png", td / "r.png", td / "views" / "v_s42.png"
+            guide.write_bytes(cc.tiny_png(96, 80, (128, 128, 128, 255)))
+            ref.write_bytes(cc.tiny_png(40, 40))
+            with cc.FakeFal() as fake:
+                rep = paint_view("fal-qwen", guide, [ref], "Picture 1 is a grey clay render", out, None, seed=42,
+                                 models=backend_module("fal-qwen").load_models(None))
+                body = [r for r in fake.requests if r["method"] == "POST"][-1]["body"]
+                try:
+                    paint_view("fal-qwen", guide, [ref, ref], "p", td / "x.png")
+                    two = False
+                except ValueError:
+                    two = True
+            checks["cloud_paint_view"] = out.is_file() and Image.open(out).size == (96, 80) and two \
+                and body["seed"] == 42 and body["image_size"] == {"width": 96, "height": 80} \
+                and rep["record"]["params"]["endpoint"] == "fal-ai/qwen-image-edit-2511"
+        (proj / bc.DIR / "config.toml").write_text('[stages]\ntexture_repaint = "sora"\n', encoding="utf-8")
+        try:
+            resolve_backend(None)
+            checks["invalid_refused"] = False
+        except ValueError as e:
+            checks["invalid_refused"] = "texture_repaint" in str(e)
+    finally:
+        os.environ["GAME_ASSETS_ROOT"] = str(td)
+    return checks
+
+
+def selftest_cloud_run(td, glb, concept, sheet, fake_paint, calls) -> dict:
+    """The cube painted with --backend fal-qwen on a fake fal queue whose edit is the fake painter: qwen's prompts
+    and one reference, the record's endpoint, its licence source and null territory, gates.json handed to check-contracts."""
+    import contextlib
+    import io
+    bc = backend_config()
+    cc = bc.cloud_client() if bc else None
+    if cc is None:
+        return {}
+
+    def edit(body, put):
+        with tempfile.TemporaryDirectory() as hd:
+            names = []
+            for i, uri in enumerate(body["image_urls"]):
+                names.append(Path(hd) / f"in{i}.png")
+                names[-1].write_bytes(cc.FakeFal.decode(uri))
+            fake_paint(names[0], names[1:], body["prompt"], Path(hd) / "o.png", _backend="fal-qwen")
+            return {"images": [{"url": put(f"e{len(calls)}.png", (Path(hd) / "o.png").read_bytes())}],
+                    "seed": body["seed"]}
+    n0, out = len(calls), td / "out_fal"
+    with cc.FakeFal() as fake:
+        fake.custom = {"fal-ai/qwen-image-edit-2511": edit}
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = main([str(glb), "--backend", "fal-qwen", "--concept", str(concept), "--sheet", str(sheet),
+                         "--out", str(out), "--kind", "object", "--subject", "parcel bag", "--anchors", "0:0",
+                         "--max-views", "1", "--no-zoom", "--size", "128", "--res", "128"])
+        posts = [r for r in fake.requests if r["method"] == "POST"]
+    fal = calls[n0:]
+    rep = json.loads((out / "report.json").read_text()) if (out / "report.json").is_file() else {}
+    gd = json.loads((out / "gates.json").read_text()) if (out / "gates.json").is_file() else {}
+    if gd:
+        contract_sample("cube_fal_qwen", gd)
+    return {
+        "cloud_fal_qwen_run": code in (0, 2) and len(fal) == len(posts) > 0 and all(len(c["refs"]) == 1 for c in fal)
+        and all("<Picture" not in c["prompt"] and c["prompt"].startswith("Picture 1") for c in fal)
+        and all(p["path"] == "/fal-ai/qwen-image-edit-2511" and p["body"]["image_size"] == {"width": 128, "height": 128}
+                for p in posts),
+        "cloud_fal_qwen_record": rep.get("backend") == "fal-qwen" and rep.get("licence_source") == "fal-qwen-image-edit-2511"
+        and rep.get("edit_model") == "fal-ai/qwen-image-edit-2511" and rep.get("settings", {}).get("context") == "fill"
+        and gd.get("record", {}).get("licence") == {"source": "fal-qwen-image-edit-2511", "territory": None}
+        and gd["record"]["params"]["models"] == {"endpoint": "fal-ai/qwen-image-edit-2511"}
+        and "127.0.0.1" not in json.dumps([rep, gd]) and "data:" not in json.dumps([rep, gd]),
+    }
+
+
+def _selftest() -> int:
     """Run the whole loop on a textured cube with a fake painter that colours the guide."""
     import tempfile
     t0 = time.time()
@@ -1827,6 +2059,7 @@ def selftest() -> int:
                     checks["usage_exit_1"] = False
                 except SystemExit as e:
                     checks["usage_exit_1"] &= e.code == 1
+            checks.update(selftest_cloud_run(td, glb, concept, sheet, fake_paint, calls))
             summary = {k: rep[k] for k in ("coverage_seeable", "views_used")}
     finally:
         Q.paint, P.paint = real_paint, real_ph3

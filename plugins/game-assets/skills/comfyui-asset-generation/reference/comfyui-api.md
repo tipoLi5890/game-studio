@@ -6,7 +6,8 @@ Resolve the URL in this order:
 
 1. CLI `--server`
 2. `COMFYUI_SERVER_URL`
-3. `~/.codex/comfyui-asset-generation/config.json`
+3. the project's `.game-assets/local.toml` `[comfyui] server_url` (gitignored; `reference/backends.md`)
+4. `~/.codex/comfyui-asset-generation/config.json`
 
 Local configuration schema:
 

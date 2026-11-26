@@ -17,7 +17,7 @@ template, runs the client, keeps the downloaded video's frames and discards its 
 without ffmpeg the file keeps its audio track, which detect.py never reads, and a warning says so), and writes
 OUT_DIR/h3.mp4 and OUT_DIR/film.json. The server is named by --server-label, never by its address.
 `object-info` saves the server's /object_info/MiniMaxH3ImageToVideo (the address comes from --server,
-COMFYUI_SERVER_URL or the client's config file, and is never printed); pass it to `run --object-info` so the
+COMFYUI_SERVER_URL, .game-assets/local.toml or the client's config file, and is never printed); pass it to `run --object-info` so the
 width and height are checked against the node's own min, max and step before anything is submitted.
 
 Gates (exit 2): film.size_step (width and height multiples of 32, or of the node's step when --object-info is
@@ -27,7 +27,12 @@ gate is listed and fails). A size gate that fails stops the run before
 submission.
 The report's record (for art-asset-registry ingest) is the client's, with this script as the tool and
 licence {"source": "minimax-h3-local", "territory": {"excludes": ["US", "EU", "UK", "KR"]}}: the H3 community
-licence restricts outputs outside its territory. A clip solved from this video names it as its parent or a
+licence restricts outputs outside its territory. The licence is the video stage's backend in the project's
+.game-assets configuration (comfyui-asset-generation backend_config.py). With video = fal-h3 there, `run` makes the
+clip on fal (minimax/h3/image-to-video, FAL_KEY): the reference as the first frame, --end-image as the last,
+--duration seconds, --resolution, --seed, the prompt as written; the canvas follows the reference (film.aspect
+is read on it; --width, --height, --length and --object-info are not sent), film.frames is reported, not
+gated, and the licence is fal-h3's. A clip solved from this video names it as its parent or a
 depends-on link, so the territory rule reaches the motion too.
 Exit codes: 0 done, 2 a gate failed, 1 refused input or the client failed.
 """
@@ -52,6 +57,119 @@ WORKFLOW = COMFY / "templates" / "minimax_h3_i2v_api.json"
 DEFAULT_CONFIG = Path.home() / ".codex" / "comfyui-asset-generation" / "config.json"
 NODE = "MiniMaxH3ImageToVideo"
 LICENCE = {"source": "minimax-h3-local", "territory": {"excludes": ["US", "EU", "UK", "KR"]}}
+
+
+def comfy_module(name: str):
+    """A module of comfyui-asset-generation's scripts (backend_config, comfy_asset_client); None when that
+    skill is not installed beside this one."""
+    d = COMFY / "scripts"
+    if not (d / f"{name}.py").is_file():
+        return None
+    if str(d) not in sys.path:
+        sys.path.append(str(d))
+    return __import__(name)
+
+
+def video_stage() -> tuple:
+    """(licence, resolved stage) for the clip: the video stage's backend in the project's .game-assets
+    configuration (backend_config.py); (local H3's LICENCE, None) without that module. ValueError for an
+    invalid configuration or a cloud backend whose adapter is not installed, before anything is submitted."""
+    bc = comfy_module("backend_config")
+    if bc is None:
+        return dict(LICENCE), None
+    try:
+        res = bc.require("video", warn_to=sys.stderr)
+    except bc.BackendError as exc:
+        raise ValueError(str(exc)) from None
+    return bc.licence_of("video", res["backend"]), res
+
+
+def video_licence() -> dict:
+    return video_stage()[0]
+
+
+def image_size(path):
+    """(width, height) of the reference: a PNG header, else PIL; None when neither reads it."""
+    try:
+        head = Path(path).read_bytes()[:24]
+        if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+            return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+        from PIL import Image
+        with Image.open(path) as im:
+            return im.size
+    except Exception:
+        return None
+
+
+def run_film_cloud(a, res: dict, licence: dict) -> tuple:
+    """`run` on fal (stage video = fal-h3, minimax/h3/image-to-video): the reference as the first frame (with
+    --end-image the last), the prompt as written (prompt_expansion_mode disabled), --seed, --duration seconds and
+    --resolution. The canvas follows the reference, so --width, --height and --object-info are not sent and
+    film.aspect is read on the reference; fal takes seconds, not --length frames, so film.frames is reported."""
+    bc = comfy_module("backend_config")
+    for p in [a.ref, a.prompt] + ([a.end_image] if a.end_image else []):
+        if not Path(p).is_file():
+            raise ValueError(f"missing: {p}")
+    ad = bc.adapter(res)
+    if not a.dry_run:
+        try:
+            ad.ready()          # the key, before anything is read or sent
+        except RuntimeError as exc:
+            raise ValueError(f"video: {res['backend']}: {exc}") from None
+    size = image_size(a.ref)
+    gates = [{"name": "film.aspect", "value": round(size[0] / size[1], 4) if size else None,
+              "limit": "16/9 within 1 %", "pass": bool(size) and abs(size[0] / size[1] / (16 / 9) - 1) <= 0.01,
+              "measured_on": "reference"}]
+    args = {"prompt": Path(a.prompt).read_text(encoding="utf-8").strip(), "image_url": str(a.ref),
+            "end_image_url": str(a.end_image) if a.end_image else None, "seed": a.seed, "duration": a.duration,
+            "resolution": a.resolution, "prompt_expansion_mode": "disabled"}
+    out = {"schema": "gate/1", "tool": "film.py", "op": "run", "out_dir": str(a.out_dir), "seed": a.seed,
+           "size": list(size) if size else None, "length": None,
+           "backend": res["backend"], "duration": a.duration, "resolution": a.resolution,
+           "server_label": a.server_label, "gates": gates,
+           "warnings": [f"{res['backend']}: the canvas follows the reference; --width, --height, --length and "
+                        "--object-info are not sent"]}
+    if not gates[0]["pass"]:
+        out["pass"] = False
+        return out, 2
+    cc = bc.cloud_client()
+    if a.dry_run:
+        variant, endpoint = cc.endpoint_of(res["backend"], "image")
+        clean = {k: v for k, v in args.items() if v is not None}
+        cc.check_arguments(endpoint, clean)
+        out.update({"pass": True, "dry_run": True, "endpoint": endpoint, "fal_arguments": cc.describe(endpoint, clean)})
+        return out, 0
+    try:
+        rep = ad.run("image", args, Path(a.out_dir) / "raw", stem="h3", timeout=1800)
+    except (RuntimeError, ValueError) as exc:
+        out.update({"pass": False, "error": f"video: {res['backend']}: {exc}"})
+        return out, 1
+    videos = [Path(p) for p in rep["outputs"] if p.lower().endswith((".mp4", ".webm", ".mov", ".mkv"))]
+    if not videos:
+        out.update({"pass": False, "error": f"no video among the outputs {[Path(p).name for p in rep['outputs']]}"})
+        return out, 1
+    clip = Path(a.out_dir) / "h3.mp4"
+    silent = strip_audio(videos[0], clip)
+    if not silent:
+        out["warnings"].append("ffmpeg not found or failed: h3.mp4 keeps the audio track (detect.py reads frames only)")
+    n, how = frame_count(clip)
+    out["length"] = n
+    gates.append({"name": "film.frames", "value": n, "limit": None, "pass": n is not None, "report_only": True,
+                  "counted_by": how, "note": f"{res['backend']} takes --duration seconds, not a frame count, and its "
+                                             "frame rate is not documented: the count is reported, not gated"})
+    record = dict(rep["record"])
+    record["tool"] = {"skill": "humanoid-motion", "script": "twocam/film.py"}
+    record["files"] = [{"path": str(clip.resolve()), "sha256": sha256(clip), "bytes": clip.stat().st_size}]
+    lic = licence
+    if a.licence_id:
+        lic["id"] = a.licence_id
+    record["licence"] = lic
+    record["verdict"] = "green" if all(g["pass"] for g in gates) else "failed"
+    out.update({"video": str(clip), "audio_discarded": silent, "raw_outputs": rep["outputs"],
+                "request_id": rep["request_id"], "endpoint": rep["endpoint"], "elapsed_seconds": rep["elapsed_seconds"],
+                "record": record, "pass": all(g["pass"] is True for g in gates)})
+    (Path(a.out_dir) / "film.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
+    return out, 0 if out["pass"] else 2
 
 
 def sha256(path) -> str | None:
@@ -153,6 +271,9 @@ def client_cmd(a, ref: Path) -> list:
 def run_film(a) -> tuple:
     if "://" in a.server_label:
         raise ValueError("--server-label names the machine, never its address")
+    licence, res = video_stage()
+    if res is not None and res["where"] == "cloud":
+        return run_film_cloud(a, res, licence)
     for p in (a.ref, a.prompt, a.client, a.workflow):
         if not Path(p).is_file():
             raise ValueError(f"missing: {p}")
@@ -197,7 +318,7 @@ def run_film(a) -> tuple:
     record = dict(rep.get("record") or {})
     record["tool"] = {"skill": "humanoid-motion", "script": "twocam/film.py"}
     record["files"] = [{"path": str(clip.resolve()), "sha256": sha256(clip), "bytes": clip.stat().st_size}]
-    lic = dict(LICENCE)
+    lic = licence
     if a.licence_id:
         lic["id"] = a.licence_id
     record["licence"] = lic
@@ -211,12 +332,19 @@ def run_film(a) -> tuple:
 
 
 def fetch_object_info(a) -> tuple:
-    cfg = {}
-    if Path(a.config).exists():
-        cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
-    base = a.server or os.environ.get("COMFYUI_SERVER_URL") or cfg.get("server_url")
+    cac = comfy_module("comfy_asset_client")
+    if cac is None:
+        cfg = json.loads(Path(a.config).read_text(encoding="utf-8")) if Path(a.config).exists() else {}
+        base = a.server or os.environ.get("COMFYUI_SERVER_URL") or cfg.get("server_url")
+    else:     # the client's resolver: --server, COMFYUI_SERVER_URL, .game-assets/local.toml, the config file
+        try:
+            base = cac.resolve_server(a.server, cac.load_config(Path(a.config)))
+        except cac.ComfyError as exc:
+            if not str(exc).startswith("No ComfyUI server URL"):
+                return {"tool": "film.py", "ok": False, "error": cac.scrub(str(exc), a.server)}, 1
+            base = None
     if not base:
-        return {"tool": "film.py", "ok": False, "error": "no server: --server, COMFYUI_SERVER_URL or the client config"}, 1
+        return {"tool": "film.py", "ok": False, "error": "no server: --server, COMFYUI_SERVER_URL, .game-assets/local.toml or the client config"}, 1
     try:
         with urllib.request.urlopen(base.rstrip("/") + f"/object_info/{NODE}", timeout=30) as resp:
             doc = json.loads(resp.read())
@@ -249,6 +377,10 @@ def parser():
     r.add_argument("--licence-id"); r.add_argument("--client", default=str(CLIENT))
     r.add_argument("--workflow", default=str(WORKFLOW)); r.add_argument("--job-log")
     r.add_argument("--dry-run", action="store_true")
+    r.add_argument("--duration", type=int, default=5, help="cloud video backend only: seconds (fal-h3's default 5)")
+    r.add_argument("--resolution", default="768P", choices=("480P", "768P", "2K", "4K"),
+                   help="cloud video backend only: fal-h3's resolution (768P, the base H3 renders at)")
+    r.add_argument("--end-image", help="cloud video backend only: the last frame (fal-h3 end_image_url)")
     o = sub.add_parser("object-info")
     o.add_argument("--out", required=True); o.add_argument("--server"); o.add_argument("--config", default=str(DEFAULT_CONFIG))
     return ap
@@ -310,10 +442,15 @@ def selftest() -> int:
         return (int(data.split()[1]), "stand-in") if data.startswith(b"FAKEFRAMES") else (n, how)
 
     globals()["frame_count"] = counted
-    try:
-        return _selftest(check, checks)
-    finally:
-        globals()["frame_count"] = real
+    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GAME_ASSETS_")}
+    with tempfile.TemporaryDirectory() as empty:
+        os.environ["GAME_ASSETS_ROOT"] = empty           # no project configuration in reach
+        try:
+            return _selftest(check, checks)
+        finally:
+            globals()["frame_count"] = real
+            os.environ.pop("GAME_ASSETS_ROOT", None)
+            os.environ.update(saved)
 
 
 def _selftest(check, checks) -> int:
@@ -388,6 +525,75 @@ def _selftest(check, checks) -> int:
         check("an address as the label is refused, exit 1", code == 1)
         code, r = go(base + [str(td / "h"), "--seed", "1", "--dry-run"] + tail)
         check("dry run lists the client arguments", code == 0 and "--server-label" in r["client_args"])
+        url = os.environ.pop("COMFYUI_SERVER_URL", None)
+        try:
+            code, r = go(["object-info", "--out", str(td / "oi2.json"), "--config", str(td / "none.json")])
+        finally:
+            if url is not None:
+                os.environ["COMFYUI_SERVER_URL"] = url
+        check("object-info without a server is refused, exit 1", code == 1 and r["error"].startswith("no server"))
+        real_comfy = globals()["COMFY"]
+        globals()["COMFY"] = td / "no-comfyui-asset-generation"
+        try:        # comfyui-asset-generation not installed beside this skill: local H3's licence as before
+            check("without backend_config the licence is local H3's", comfy_module("backend_config") is None
+                  and video_licence() == LICENCE and video_licence() is not LICENCE)
+        finally:
+            globals()["COMFY"] = real_comfy
+        bc = comfy_module("backend_config")
+        if bc is not None:      # the video stage from a project's configuration
+            proj, empty = td / "proj", os.environ["GAME_ASSETS_ROOT"]
+            (proj / bc.DIR).mkdir(parents=True)
+            (proj / bc.DIR / "config.toml").write_text('[pipeline]\nmode = "hybrid"\n', encoding="utf-8")
+            os.environ["GAME_ASSETS_ROOT"] = str(proj)
+            try:
+                cc = bc.cloud_client()
+                if cc is None:
+                    code, r = go(base + [str(td / "i"), "--seed", "1"] + tail)
+                    check("a cloud video backend is refused before submission, exit 1",
+                          code == 1 and "fal-h3" in r.get("error", "") and not (td / "i").exists(), err=r.get("error"))
+                else:
+                    key = os.environ.pop("FAL_KEY", None)
+                    try:
+                        code, r = go(base + [str(td / "i"), "--seed", "1"] + tail)
+                    finally:
+                        if key is not None:
+                            os.environ["FAL_KEY"] = key
+                    check("a cloud video backend without its key is refused before submission, exit 1",
+                          code == 1 and "FAL_KEY" in r.get("error", "") and not (td / "i").exists(), err=r.get("error"))
+                    (td / "ref169.png").write_bytes(cc.tiny_png(64, 36))
+                    cbase = ["run", str(td / "ref169.png"), str(td / "prompt.txt")]
+                    code, r = go(cbase + [str(td / "k"), "--seed", "3", "--dry-run"] + tail)
+                    check("a cloud dry run lists the fal arguments, no key needed", code == 0
+                          and r.get("endpoint") == "minimax/h3/image-to-video"
+                          and r["fal_arguments"]["image_url"] == {"input": 0} and r["fal_arguments"]["seed"] == 3
+                          and r["fal_arguments"]["prompt"].startswith("sha256:"), r=r)
+                    with cc.FakeFal() as fake:
+                        code, r = go(["run", str(td / "ref.png"), str(td / "prompt.txt"), str(td / "l"), "--seed", "3"]
+                                     + tail)
+                        check("a cloud run checks the reference's aspect (exit 2, nothing sent)", code == 2
+                              and r["gates"][0]["name"] == "film.aspect" and not r["gates"][0]["pass"]
+                              and not fake.requests)
+                        code, r = go(cbase + [str(td / "m"), "--seed", "3", "--end-image", str(td / "ref169.png")] + tail)
+                        post = [q for q in fake.requests if q["method"] == "POST"]
+                    body = post[0]["body"] if post else {}
+                    frames = next((g for g in r.get("gates", []) if g["name"] == "film.frames"), {})
+                    check("a cloud run makes the clip on fal (image-to-video, first and last frame, the prompt as "
+                          "written)", code == 0 and len(post) == 1 and post[0]["path"] == "/minimax/h3/image-to-video"
+                          and body.get("image_url", "").startswith("data:image/png") and body.get("end_image_url")
+                          and body.get("seed") == 3 and body.get("duration") == 5 and body.get("resolution") == "768P"
+                          and body.get("prompt_expansion_mode") == "disabled" and body.get("prompt") == "Animate ..."
+                          and (td / "m" / "h3.mp4").is_file() and (td / "m" / "film.json").is_file(), r=r)
+                    check("a cloud clip's frames are reported, its record carries fal-h3's licence and no address",
+                          frames.get("value") == 120 and frames.get("report_only") is True
+                          and r["record"]["licence"] == bc.licence_of("video", "fal-h3")
+                          and r["record"]["tool"]["script"] == "twocam/film.py"
+                          and "127.0.0.1" not in json.dumps(r) and "data:" not in json.dumps(r))
+                (proj / bc.DIR / "config.toml").write_text('[stages]\nvideo = "h3"\n', encoding="utf-8")
+                code, r = go(base + [str(td / "j"), "--seed", "1"] + tail)
+                check("a project's local H3 keeps the H3 licence", code == 0
+                      and r.get("record", {}).get("licence") == LICENCE == bc.licence_of("video", "h3"))
+            finally:
+                os.environ["GAME_ASSETS_ROOT"] = empty
     ok = all(c["pass"] for c in checks)
     print(json.dumps({"tool": "film.py", "selftest": "pass" if ok else "fail", "checks": len(checks),
                       "failed": [c for c in checks if not c["pass"]]}))

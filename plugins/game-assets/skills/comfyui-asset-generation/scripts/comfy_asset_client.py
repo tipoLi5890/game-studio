@@ -7,7 +7,7 @@ art-asset-registry — workflow_sha256, workflow_name (the file name only),
 overrides (each --set target with its value: a number, a boolean, null or a
 ["node", slot] link as it is; text, and any other list or object, as
 "sha256:<first 12 hex>" of its text, so no prompt or key is printed there),
-server_label (--server-label, else null), output_files (each output with its
+server_label (--server-label, else .game-assets/local.toml's, else null), output_files (each output with its
 sha256 and bytes), and record (the partial ledger record: tool, params, inputs,
 files, verdict). Each upload entry gains the local file's sha256. An upload the
 server stored under another name than the local one is a warning on stderr: a
@@ -100,14 +100,46 @@ def load_config(path: Path) -> dict[str, Any]:
     return value
 
 
+def project_config():
+    """backend_config.py beside this file: the project's .game-assets layers. None when it is missing."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        import backend_config
+    except ImportError:
+        return None
+    return backend_config
+
+
 def resolve_server(explicit: str | None, config: dict[str, Any]) -> str:
-    value = explicit or os.environ.get("COMFYUI_SERVER_URL") or config.get("server_url")
+    """The one server resolver: --server, COMFYUI_SERVER_URL, .game-assets/local.toml [comfyui] server_url,
+    then the legacy config's server_url (config is that file's dict)."""
+    bc = project_config()
+    if bc is None:
+        value = explicit or os.environ.get("COMFYUI_SERVER_URL") or config.get("server_url")
+    else:
+        try:
+            value = bc.server_url(explicit, config)
+        except bc.ConfigError as exc:
+            raise ComfyError(f"Invalid .game-assets configuration: {exc}") from None
     if not isinstance(value, str) or not value.strip():
         raise ComfyError(
             "No ComfyUI server URL. Use --server, COMFYUI_SERVER_URL, "
-            f"or {DEFAULT_CONFIG}"
+            f".game-assets/local.toml [comfyui] server_url, or {DEFAULT_CONFIG}"
         )
     return value.rstrip("/")
+
+
+def default_server_label() -> str | None:
+    """.game-assets/local.toml [comfyui] server_label, when --server-label is not given."""
+    bc = project_config()
+    if bc is None:
+        return None
+    try:
+        return bc.server_label(None)
+    except bc.ConfigError as exc:
+        raise ComfyError(f"Invalid .game-assets configuration: {exc}") from None
 
 
 def queue_empty(base: str) -> bool:
@@ -464,6 +496,8 @@ def main() -> int:
         help="Append one JSON line per run, success or failure, to PATH",
     )
     args = parser.parse_args()
+    if args.server_label is None:
+        args.server_label = default_server_label()
     if args.server_label is not None and "://" in args.server_label:
         parser.error("--server-label names the machine (studio-gpu), never its address")
 

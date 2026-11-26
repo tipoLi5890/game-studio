@@ -22,6 +22,7 @@ misread the file. Adding an optional key does not need a new version.
 | A pre-review of one review sheet `NAME.review.json` | [`review-1.json`](review-1.json) | `codex-visual` `prereview.py` (`new`, `answer`, `check`) | `prereview.py check`, `registry_ingest.py` |
 | A rest skeleton (`<fbx>.skeleton.json`, `contract_map.py contract/bvh --out`) | [`skeleton-1.json`](skeleton-1.json) | `blender-retarget` `contract_map.py contract`, `bvh`, `brt_arp.py` `pipeline`/`export`; `humanoid-motion` `twocam/skeleton.py` (`demo_skeleton`) | `contract_map.py map`, `suggest`; `twocam/skeleton.py rig-info` |
 | One clip's joint positions (`samples.json`, or `.npz` with a JSON `meta`) | [`motion-samples-1.json`](motion-samples-1.json) | `humanoid-motion` `twocam/solve.py --samples-out` (JSON), `contact_bake.py --samples-out` (NPZ) | `blender-retarget` `motion_metrics.py`, `clip_metrics.py`; `contact_bake.py --rig-info`, `--readings` |
+| One generation stage's backend (`backend_config.py resolve STAGE --json`) | [`backends-1.json`](backends-1.json) | `comfyui-asset-generation` `backend_config.py` (`resolve`) | `paint_loop.py`, `part_views.py`, `layer_split.py`, `scene_layers.py`, `portrait_rig.py`, `depth_map.py`, `twocam/film.py`; an agent picking a template or an adapter |
 
 ## frames/1
 
@@ -258,3 +259,11 @@ old dialect.
 - The NPZ form carries `positions` (frames, joints, 3), `names`, `fps`, optional `contacts` (frames, 2) and
   `reading_joints` with `reading_names`, and a JSON string `meta` holding the optional keys. A reader stamps
   it and rebuilds `joints`. `check-contracts.py` validates it the same way.
+
+## backends/1
+
+- One object per stage: `backend`, where it runs (`local` or `cloud`), the layer that chose it (`source`), and
+  the licence its output carries (`licence_source`, `territory`; `terms` says whether licences.md records it).
+- No address, host or key: `key_env` names the variable. A record copies `backend`, `licence_source` and
+  `territory`, never `endpoint`.
+- `adapter: "unavailable"` is a cloud backend with no adapter installed: a script refuses it before any job.

@@ -47,6 +47,11 @@ inspect_glb.py (--paint hands --backend on to paint_loop.py; views redrawn with 
 --backend qwen paint before any job: the mesh is made from P-H3 outputs, so its texture keeps that licence). A part that carries hair (region head, or the source of a hair split) never takes
 Large: its spikes shrink.
 
+Cloud stages (backend_config.py): part_redraw fal-qwen redraws as qwen does, on fal; cutout fal-birefnet
+removes the background on fal, written under the template's output names. With both in the cloud, `views`
+needs no ComfyUI server. `generate` refuses a cloud mesh_character (the Pixal3D presets and seeds have no cloud
+counterpart). A cloud stage's key is checked before any job.
+
 Exit codes: 0 done or selftest passed; 1 usage error or refused plan; 2 a gate failed (after the
 seeds); 3 a server or job failure.
 """
@@ -173,8 +178,9 @@ PH3_HANG = (", keeping the hair that hangs down from the head (a ponytail, long 
 def redraw_prompt(backend: str, region: str, view: str, hint, back_hint=None, hanging=False,
                   refs: int = 1) -> str | None:
     """The redraw prompt for a backend: qwen the PROMPT text (prompt_for), p-h3 its one sentence; refs is the
-    number of pictures sent after the guide (a P-H3 prompt names <Picture 2> only when there is one)."""
-    if backend == "qwen":
+    number of pictures sent after the guide (a P-H3 prompt names <Picture 2> only when there is one). A cloud
+    backend takes its family's prompt (fal-qwen: qwen's)."""
+    if family(backend) == "qwen":
         return prompt_for(region, view, hint, back_hint, hanging)
     key = f"{region}/back" if view == "back" and f"{region}/back" in PH3_PROMPT else region
     tpl = PH3_PROMPT.get(key)
@@ -547,8 +553,123 @@ def server_base(server):
     return cac.resolve_server(server, cac.load_config(cac.DEFAULT_CONFIG))
 
 
+def forwarded_server(server, base):
+    """The address a child script is handed as --server: --server as given, else base unless it came from
+    .game-assets/local.toml (the child's client reads that file itself, and paint_loop.py keeps its --server
+    in report.json: an address from the project file stays out of the records)."""
+    if server:
+        return server
+    bc, cac = backend_config(), client_mod()
+    try:
+        source = bc.server_source(None, cac.load_config(cac.DEFAULT_CONFIG))[1]
+    except (bc.BackendError, cac.ComfyError):
+        source = None
+    return None if source == "local.toml" else base
+
+
+def backend_config():
+    sys.path.insert(0, str(HERE))
+    import backend_config as bc
+    return bc
+
+
+def resolve_stage(stage: str, flag=None) -> dict:
+    """The stage's backend (backend_config.py: --backend, the project's .game-assets layers, the default);
+    Refused for an invalid configuration or a cloud backend whose adapter is not installed, before any job."""
+    bc = backend_config()
+    try:
+        return bc.require(stage, flag, warn_to=sys.stderr)
+    except bc.BackendError as e:
+        raise Refused(str(e)) from None
+
+
+def resolve_backend(a) -> None:
+    """a.backend for stage part_redraw: --backend, else the project's configuration, else qwen."""
+    a.backend = resolve_stage("part_redraw", getattr(a, "backend", None))["backend"]
+
+
+def backend_of(a) -> str:
+    """a.backend once resolved; resolved here for a namespace that never went through main()."""
+    if getattr(a, "backend", None) is None:
+        return resolve_stage("part_redraw")["backend"]
+    return a.backend
+
+
+def family(backend: str) -> str:
+    """The local backend whose prompts and pictures a redraw backend takes: qwen or p-h3 itself, a cloud one its
+    adapter's FAMILY (fal-qwen: qwen)."""
+    if backend in BACKENDS:
+        return backend
+    fam = getattr(painter(backend), "FAMILY", None)
+    if fam not in BACKENDS:
+        raise Refused(f"--backend {backend}: not an image-edit backend")
+    return fam
+
+
+def mesh_stage() -> None:
+    """generate runs the Pixal3D multi-view template per part (its presets set the face count, resolution and
+    texture size, hands retry seeds): a cloud mesh_character backend is refused here, before any job."""
+    res = resolve_stage("mesh_character")
+    if res["where"] == "cloud":
+        raise Refused(f"mesh_character resolves to {res['backend']} (cloud): part generation runs the local Pixal3D "
+                      "multi-view template, whose presets (face count, resolution, texture size) and seeds the cloud "
+                      "mesh services do not take. Generate the whole character with comfyui-asset-generation "
+                      "cloud_client.py run mesh_character, or set stages.mesh_character to pixal3d-mv")
+
+
+def cloud_ready(res: dict):
+    """The adapter of a resolved cloud stage with its key checked (Refused before any job); None for a local one."""
+    if res["where"] != "cloud":
+        return None
+    bc = backend_config()
+    try:
+        ad = bc.adapter(res)
+        ad.ready()
+    except (bc.BackendError, RuntimeError) as e:
+        raise Refused(str(e)) from None
+    return ad
+
+
+def cloud_cutout(ad, uploads: dict, bgdir: Path, stem: str, timeout: float) -> None:
+    """Background removal on fal (fal-birefnet), one call per view, written as the four-view template's outputs
+    are: <stem>_<view>_rgba / _mask / _black PNGs in bgdir (the mask at the redraw's own size, black the
+    foreground over black). JobFailed on a failed call."""
+    from PIL import Image
+    bgdir.mkdir(parents=True, exist_ok=True)
+    for v, src in uploads.items():
+        tmp = bgdir / f".fal_{v}"
+        try:
+            rep = ad.run("cutout", {"image_url": str(src), "output_mask": True, "output_format": "png"},
+                         tmp, stem=f"{stem}_{v}", timeout=timeout)
+        except (RuntimeError, ValueError) as e:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise JobFailed(f"background removal ({ad.backend}) {v}: {e}") from None
+        outs = {Path(p).name: Path(p) for p in rep["outputs"]}
+        fg = next((p for n, p in outs.items() if "_image." in n and "_mask_image" not in n), None)
+        mk = next((p for n, p in outs.items() if "_mask_image" in n), None)
+        if fg is None:
+            raise JobFailed(f"background removal ({ad.backend}) {v}: no foreground image")
+        size = Image.open(src).size
+        rgba = Image.open(fg).convert("RGBA").resize(size, Image.LANCZOS)
+        mask = (Image.open(mk).convert("L").resize(size, Image.NEAREST) if mk is not None else rgba.getchannel("A"))
+        rgba.save(bgdir / f"{stem}_{v}_rgba_00001_.png")
+        mask.save(bgdir / f"{stem}_{v}_mask_00001_.png")
+        black = Image.new("RGB", size, (0, 0, 0))
+        black.paste(rgba.convert("RGB"), (0, 0), mask)
+        black.save(bgdir / f"{stem}_{v}_black_00001_.png")
+        shutil.rmtree(tmp, ignore_errors=True)
+        made = [bgdir / f"{stem}_{v}_{k}_00001_.png" for k in ("rgba", "mask", "black")]
+        rep["outputs"] = [str(p) for p in made]
+        rep["output_files"] = rep["record"]["files"] = [
+            {"path": str(p.resolve()), "sha256": sha256(p), "bytes": p.stat().st_size} for p in made]
+        (bgdir / f"{stem}_{v}_cutout.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
+
+
 def wait_idle(base: str, seconds: float) -> None:
-    """Wait for an empty queue (shared servers): one job at a time, never queued behind another."""
+    """Wait for an empty queue (shared servers): one job at a time, never queued behind another. No server (every
+    stage of the command in the cloud): nothing to wait for."""
+    if base is None:
+        return
     cac = client_mod()
     end = time.monotonic() + seconds
     while not cac.queue_empty(base):
@@ -558,6 +679,8 @@ def wait_idle(base: str, seconds: float) -> None:
 
 
 def free(base: str) -> None:
+    if base is None:
+        return
     cac = client_mod()
     if cac.queue_empty(base):
         cac.request(base, "/free", {"unload_models": True, "free_memory": True})
@@ -593,7 +716,13 @@ def painter(backend: str, paint_dir: Path | None = None):
     """The mesh-texture-paint module that redraws for this backend (ph3_paint or qwen_paint); Refused when
     the backend is unknown or its module is not installed beside this skill."""
     if backend not in BACKENDS:
-        raise Refused(f"--backend {backend!r}: one of {tuple(BACKENDS)}")
+        bc = backend_config()
+        if backend not in bc.backend_names("part_redraw"):
+            raise Refused(f"--backend {backend!r}: one of {tuple(BACKENDS)}")
+        try:     # a cloud backend: the adapter cloud_client.py registers (paint, MODELS, load_models)
+            return bc.adapter(bc.resolve("part_redraw", backend))
+        except bc.BackendError as e:
+            raise Refused(str(e)) from None
     mod, _ = BACKENDS[backend]
     d = PAINT_DIR if paint_dir is None else Path(paint_dir)
     if not (d / f"{mod}.py").is_file():
@@ -613,8 +742,8 @@ def qwen():
 def redraw_refs(backend: str, ph3_ref: str, guide: Path, view_png: Path) -> list:
     """The pictures after picture 1 (the guide): qwen the guide again (exactly two pictures); p-h3 the clean
     view the box was cut from (--ph3-ref view) or none (--ph3-ref guide: redraw() sends the guide again,
-    unnamed in the prompt, as ph3_paint takes at least one reference)."""
-    if backend == "qwen":
+    unnamed in the prompt, as ph3_paint takes at least one reference). A cloud backend as its family."""
+    if family(backend) == "qwen":
         return [guide]
     return [view_png] if ph3_ref == "view" else []
 
@@ -626,6 +755,8 @@ def redraw(qp, backend: str, guide: Path, refs: list, prompt: str, out: Path, ba
     try:
         if backend == "qwen":
             qp.paint(guide, refs[0] if refs else guide, prompt, out, base, seed, keep_loaded=True, models=models)
+        elif family(backend) == "qwen":      # fal-qwen: the same two pictures, through the cloud adapter
+            qp.paint(guide, [refs[0] if refs else guide], prompt, out, base, seed, keep_loaded=True, models=models)
         else:
             qp.paint(guide, list(refs) or [guide], prompt, out, base, seed, keep_loaded=True, models=models)
     except RuntimeError as e:
@@ -635,8 +766,8 @@ def redraw(qp, backend: str, guide: Path, refs: list, prompt: str, out: Path, ba
 def backend_record(a, models=None) -> dict:
     """What the gate report and the plan's views.redraw keep about the redraw: backend, licence source, the
     P-H3 reference, the model files."""
-    b = getattr(a, "backend", DEFAULT_BACKEND)
-    rec = {"backend": b, "licence_source": BACKENDS[b][1]}
+    b = backend_of(a)
+    rec = {"backend": b, "licence_source": backend_config().licence_of("part_redraw", b)["source"]}
     if b == "p-h3":
         rec["reference"] = getattr(a, "ph3_ref", PH3_REF_DEFAULT)
     if models:
@@ -648,6 +779,8 @@ def foreign_models(backend: str, models: dict, paint_dir: Path | None = None) ->
     """The model files in models that are the other backend's defaults (a --models file written for the
     other edit model loads into a graph that cannot use them; every job then fails on the server); [] when
     the other module is not installed."""
+    if backend not in BACKENDS:
+        return []
     other = next(b for b in BACKENDS if b != backend)
     try:
         om = painter(other, paint_dir)
@@ -758,7 +891,13 @@ def cmd_views(a) -> int:
         print("warning: --backend p-h3 on a head: P-H3 often redraws a head off its guide's silhouette "
               "(part.redraw_iou); --backend qwen is the head route", file=sys.stderr)
     rec = backend_record(a, models)
-    base = server_base(a.server)
+    cut = resolve_stage("cutout")
+    cut_ad = cloud_ready(cut)
+    redraw_cloud = a.backend not in BACKENDS
+    if redraw_cloud:
+        cloud_ready(resolve_stage("part_redraw", a.backend))
+    # the ComfyUI server only when a stage of this command runs on it
+    base = None if redraw_cloud and cut_ad is not None else server_base(a.server)
     root = a.plan.parent
     work = {}
     all_gates = []
@@ -888,8 +1027,11 @@ def cmd_views(a) -> int:
         bgdir = vd / "bg"
         if bgdir.exists():
             shutil.rmtree(bgdir)
-        wait_idle(base, a.wait_idle)
-        run_client(BG_TEMPLATE, bgdir, up, sets, a.server or base, keep_loaded=False)
+        if cut_ad is not None:
+            cloud_cutout(cut_ad, dict(zip(VIEWS, up)), bgdir, f"parts_{plan['character']}_{name}", 1800)
+        else:
+            wait_idle(base, a.wait_idle)
+            run_client(BG_TEMPLATE, bgdir, up, sets, a.server or base, keep_loaded=False)
         tiles = []
         for v in VIEWS:
             outs = sorted(bgdir.rglob("*.png"))
@@ -934,6 +1076,7 @@ def cmd_generate(a) -> int:
         if not gen:
             raise Refused(f"--part {a.part}: no generated part of that name")
     paint_warn = check_paint_backend(gen, a.backend) if a.paint else []   # before any job
+    mesh_stage()
     base = server_base(a.server)
     root = a.plan.parent
     failed = []
@@ -1081,6 +1224,8 @@ def selftest_backends(tmp: Path) -> dict:
     ap = build_parser()
     va = ap.parse_args(["views", "p.json", "--views", "."])
     ga = ap.parse_args(["generate", "p.json"])
+    resolve_backend(va)
+    resolve_backend(ga)
     checks["backend_default_qwen"] = va.backend == ga.backend == DEFAULT_BACKEND == "qwen" and va.ph3_ref == "guide" \
         and ap.parse_args(["views", "p.json", "--views", ".", "--backend", "p-h3"]).backend == "p-h3" \
         and backend_record(types.SimpleNamespace(backend="p-h3"))["reference"] == "guide"
@@ -1210,6 +1355,142 @@ def selftest_backends(tmp: Path) -> dict:
 
 
 def selftest() -> int:
+    """The checks below with no project configuration in reach (GAME_ASSETS_ROOT on an empty folder), then
+    the stages resolved from a project's layers: part_redraw, and cloud backends refused before any job."""
+    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GAME_ASSETS_")}
+    with tempfile.TemporaryDirectory() as td:
+        os.environ["GAME_ASSETS_ROOT"] = td
+        try:
+            code = _selftest()
+            extra = selftest_config(Path(td))
+        finally:
+            os.environ.pop("GAME_ASSETS_ROOT", None)
+            os.environ.update(saved)
+    print(json.dumps({"config_checks": extra, "pass": all(extra.values())}))
+    return code if code else (0 if all(extra.values()) else 2)
+
+
+def selftest_cloud_views(tmp: Path, cc) -> dict:
+    """`views` with part_redraw fal-qwen and cutout fal-birefnet on a fake fal queue, no ComfyUI server: the edit
+    hands the guide back, the cutout keeps what is not black."""
+    import contextlib
+    import io
+    np = _np()
+    from PIL import Image
+    tmp.mkdir(parents=True)
+    plan, clean = _synthetic(tmp)
+    pf = tmp / "courier.parts.json"
+    save_plan(pf, plan)
+
+    def cut(body, put):
+        im = Image.open(io.BytesIO(cc.FakeFal.decode(body["image_url"]))).convert("RGB")
+        m = Image.fromarray(((np.asarray(im).max(2) > 0) * 255).astype(np.uint8))
+        rgba = im.copy()
+        rgba.putalpha(m)
+        enc = {}
+        for k, x in (("fg", rgba), ("mask", m)):
+            buf = io.BytesIO()
+            x.save(buf, "PNG")
+            enc[k] = buf.getvalue()
+        return {"image": {"url": put("fg.png", enc["fg"])}, "mask_image": {"url": put("mask.png", enc["mask"])}}
+
+    def edit(body, put):
+        return {"images": [{"url": put("edit.png", cc.FakeFal.decode(body["image_urls"][0]))}], "seed": body["seed"]}
+
+    url = os.environ.pop("COMFYUI_SERVER_URL", None)
+    err, out = io.StringIO(), io.StringIO()
+    try:
+        with cc.FakeFal() as fake, contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            fake.custom = {"fal-ai/birefnet/v2": cut, "fal-ai/qwen-image-edit-2511": edit}
+            try:
+                code = main(["views", str(pf), "--views", str(clean), "--seeds", "42", "--wait-idle", "0",
+                             "--sharpness-factor", "1"])        # the fake hands the guide back unsharpened
+            except SystemExit as e:
+                code = e.code
+            posts = [r for r in fake.requests if r["method"] == "POST"]
+        key = os.environ.pop("FAL_KEY", None)
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            code_k = main(["views", str(pf), "--views", str(clean), "--seeds", "42"])
+        if key is not None:
+            os.environ["FAL_KEY"] = key
+    finally:
+        if url is not None:
+            os.environ["COMFYUI_SERVER_URL"] = url
+    vd = tmp / "views" / "head"
+    rep = json.loads((vd / "part_views.gate.json").read_text()) if (vd / "part_views.gate.json").is_file() else {}
+    redraws = [r for r in posts if r["path"] == "/fal-ai/qwen-image-edit-2511"]
+    cuts = [r for r in posts if r["path"] == "/fal-ai/birefnet/v2"]
+    return {
+        "cloud_no_key_refused": code_k == 1 and "FAL_KEY" in err.getvalue(),
+        "cloud_views_no_server": code == 0 and "No ComfyUI server" not in err.getvalue(),
+        "cloud_views_redraw_as_qwen": len(redraws) == len(VIEWS) and all(
+            len(r["body"]["image_urls"]) == 2 and r["body"]["image_urls"][0] == r["body"]["image_urls"][1]
+            and r["body"]["seed"] == 42 for r in redraws),
+        "cloud_views_cutout": len(cuts) == len(VIEWS) and all((vd / f"{v}.png").is_file() for v in VIEWS)
+        and all(g["pass"] for g in rep.get("gates", []) if g["name"].startswith("part.bg_area"))
+        and not list((vd / "bg").glob(".fal_*")),
+        "cloud_views_record": rep.get("backend") == "fal-qwen" and rep.get("licence_source") == "fal-qwen-image-edit-2511",
+    }
+
+
+def selftest_config(td: Path) -> dict:
+    import contextlib
+    import io
+    bc = backend_config()
+    proj = td / "proj"
+    (proj / bc.DIR).mkdir(parents=True)
+    cfg = proj / bc.DIR / "config.toml"
+    os.environ["GAME_ASSETS_ROOT"] = str(proj)
+    checks = {}
+
+    def run(argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                code = main(argv)
+            except SystemExit as e:
+                code = e.code
+        return code, err.getvalue()
+
+    try:
+        cfg.write_text('[stages]\npart_redraw = "p-h3"\n', encoding="utf-8")
+        a = build_parser().parse_args(["views", "p.json", "--views", "."])
+        resolve_backend(a)
+        b = build_parser().parse_args(["views", "p.json", "--views", ".", "--backend", "qwen"])
+        resolve_backend(b)
+        checks["config_part_redraw"] = (a.backend, b.backend) == ("p-h3", "qwen") \
+            and backend_record(a)["licence_source"] == "p-h3-image-local"
+        plan = td / "c.parts.json"
+        plan.write_text("{}", encoding="utf-8")
+        cfg.write_text('[pipeline]\nmode = "cloud"\n', encoding="utf-8")
+        cc = bc.cloud_client()
+        if cc is None:
+            code, err = run(["views", str(plan), "--views", str(td)])
+            checks["cloud_redraw_refused"] = code == 1 and "fal-qwen" in err and "not available" in err
+        else:
+            checks.update(selftest_cloud_views(td / "cloud", cc))
+        cfg.write_text('[pipeline]\nmode = "hybrid"\n', encoding="utf-8")
+        checks["hybrid_keeps_redraw_local"] = bc.resolve("part_redraw")["backend"] == "qwen"
+        try:
+            mesh_stage()
+            checks["hybrid_mesh_refused"] = False
+        except Refused as e:     # tripo-mv: its adapter missing, or a cloud mesh refused for part generation
+            checks["hybrid_mesh_refused"] = "tripo-mv" in str(e)
+        cfg.write_text('[stages]\nmesh_character = "fal-tripo-mv"\n', encoding="utf-8")
+        try:
+            mesh_stage()
+            checks["cloud_mesh_refused_for_parts"] = False
+        except Refused as e:
+            checks["cloud_mesh_refused_for_parts"] = "Pixal3D" in str(e) or (cc is None and "not available" in str(e))
+        cfg.write_text('[stages]\npart_redraw = "flux"\n', encoding="utf-8")
+        code, err = run(["views", str(plan), "--views", str(td)])
+        checks["invalid_config_refused"] = code == 1 and "part_redraw" in err
+    finally:
+        os.environ["GAME_ASSETS_ROOT"] = str(td)
+    return checks
+
+
+def _selftest() -> int:
     np = _np()
     from PIL import Image
     from scipy import ndimage as ndi
@@ -1373,13 +1654,16 @@ def build_parser() -> argparse.ArgumentParser:
     gn.add_argument("--paint", action="store_true",
                     help="then mesh-texture-paint's paint_loop.py on each generated part into paint/<part>/")
     for p in (v, gn):
-        p.add_argument("--server", default=None, help="ComfyUI URL (else COMFYUI_SERVER_URL, else the client config)")
+        p.add_argument("--server", default=None, help="ComfyUI URL (else COMFYUI_SERVER_URL, .game-assets/local.toml, "
+                                                      "the client config)")
         p.add_argument("--part", help="only this part (or comma-separated parts: hand_r,hand_l)")
         p.add_argument("--wait-idle", type=float, default=900, help="seconds to wait for an empty queue before each job")
-        p.add_argument("--backend", choices=tuple(BACKENDS), default=DEFAULT_BACKEND,
+        p.add_argument("--backend", choices=backend_config().backend_names("part_redraw"), default=None,
                        help="the image-edit model: qwen (Qwen-Image-Edit-2511, Apache-2.0, the default) or p-h3 "
                             "(P-H3-Image, opt-in, MiniMax H3 Community License: excluded territories and duties in "
-                            "art-asset-registry licences.md); generate --paint hands it to paint_loop.py")
+                            "art-asset-registry licences.md), or fal-qwen (the same Qwen model on fal, FAL_KEY; terms "
+                            "unconfirmed); generate --paint hands it to paint_loop.py. Not given: "
+                            "stage part_redraw of the project's .game-assets config (backend_config.py), else qwen")
     return ap
 
 
@@ -1403,6 +1687,7 @@ def main(argv=None) -> int:
         if not a.views.is_dir():
             ap.error(f"--views: not a folder: {a.views}")
     try:
+        resolve_backend(a)
         return cmd_views(a) if a.cmd == "views" else cmd_generate(a)
     except Refused as e:
         print(f"refused: {e}", file=sys.stderr)

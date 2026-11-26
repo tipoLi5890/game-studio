@@ -113,7 +113,8 @@ python3 "$S/paint_loop.py" out/runner_r01/runner.glb \
 ```
 
 That paints with P-H3; add `--backend qwen` for a game sold in the US, the EU, the UK or South
-Korea. A prop: `--kind object --subject "courier backpack"`, no `--detail`. A chibi: `--detail
+Korea, or set stage `texture_repaint` in the project's `.game-assets/config.toml`
+(`comfyui-asset-generation` → `reference/backends.md`). A prop: `--kind object --subject "courier backpack"`, no `--detail`. A chibi: `--detail
 head` (Qwen redraws a feet close-up as a whole small figure; P-H3 often hands it back unchanged). A character paints its anchors, then next-best
 cameras until the target, the view budget or a run of refusals once past its coverage floor, then
 the detail passes; a prop's underside often stays on the prior. Thin props (a flat sign, a thin frame) paint without zoom and with

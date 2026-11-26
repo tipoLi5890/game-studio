@@ -16,6 +16,7 @@ infer permission to upload private inputs unless the user authorizes those actio
 | Task | Read or use |
 |---|---|
 | API, config, uploads, submission, download; a server over LAN or a private network (only `/history` proves completion) | `reference/comfyui-api.md`, `scripts/comfy_asset_client.py` |
+| "Run this in the cloud", "no GPU here", local / cloud / hybrid: which backend each stage uses (fal, Tripo, Meshy, OpenAI), `.game-assets/config.toml`, keys from environment variables | `reference/backends.md`, `scripts/backend_config.py` (`resolve <stage> --json` before a stage run by hand), `scripts/cloud_client.py` (`run <stage>` on a cloud backend) |
 | "The ComfyUI queue is busy", "free the model before switching": queue order (one GPU job at a time), model reuse, switching, cleanup | `reference/operations.md` |
 | Example inventory: saved workflows, model-family mapping | `reference/server-inventory.md` |
 | "Generate BGM / a jingle": MiniMax Music 3 vocal-free beds and jingles | `reference/minimax-music3.md`, `templates/minimax_music3_api.json` |
@@ -40,8 +41,8 @@ infer permission to upload private inputs unless the user authorizes those actio
 ## Working contract
 
 - Resolve the server URL in this order: explicit `--server`,
-  `COMFYUI_SERVER_URL`, then the local config documented in
-  `reference/comfyui-api.md`. Never put private server addresses in reusable
+  `COMFYUI_SERVER_URL`, `.game-assets/local.toml`, then the local config
+  documented in `reference/comfyui-api.md`. Never put private server addresses in reusable
   templates or references.
 - Before the first submission, check `/system_stats`, `/queue`, required node
   classes, and live model choices. Saved workflow dropdowns are not proof that a
