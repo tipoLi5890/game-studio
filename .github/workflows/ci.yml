@@ -27,6 +27,7 @@ jobs:
 
       # Every shipped script's selftest that this runner can run (stdlib, numpy, Pillow,
       # SciPy, ffmpeg). Rows needing Blender, torch or OpenCV print SKIP; run those locally.
+      # Rows needing Godot print SKIP here and run in the godot job below.
       - name: Script selftests
         run: python3 tools/run-selftests.py
 
@@ -83,6 +84,33 @@ jobs:
               'comfyui-asset-generation/scripts/part_views.py': [],
               'comfyui-asset-generation/scripts/psd_write.py': ['numpy', 'PIL'],
               'comfyui-asset-generation/scripts/scene_layers.py': [],
+              'godot-2d-controller/scripts/motor_probe_2d.py': [],
+              'godot-2d-rendering/scripts/canvas_check.py': [],
+              'godot-2d-rig/scripts/rig2d_to_scene.py': [],
+              'godot-3d-controller/scripts/motor_probe_3d.py': [],
+              'godot-3d-models/scripts/model_audit.py': [],
+              'godot-animation/scripts/tree_probe.py': [],
+              'godot-audio/scripts/bus_meter.py': [],
+              'godot-camera/scripts/camera_check.py': [],
+              'godot-cli/scripts/godot_run.py': [],
+              'godot-export/scripts/export_check.py': [],
+              'godot-gdscript/scripts/gdscript_strict.py': [],
+              'godot-input/scripts/input_check.py': [],
+              'godot-new-project/scripts/new_project.py': [],
+              'godot-physics/scripts/physics_probe.py': [],
+              'godot-play-harness/scripts/journey_run.py': [],
+              'godot-play-harness/scripts/timeline_report.py': [],
+              'godot-profiling/scripts/compare_runs.py': [],
+              'godot-profiling/scripts/perf_run.py': [],
+              'godot-rendering-3d/scripts/renderer_check.py': [],
+              'godot-rigged-character/scripts/bone_map.py': [],
+              'godot-scene-files/scripts/scene_lint.py': [],
+              'godot-scene-files/scripts/scene_tree.py': [],
+              'godot-scene-flow/scripts/scene_flow_check.py': [],
+              'godot-testing/scripts/run_tests.py': [],
+              'godot-ui/scripts/ui_probe.py': [],
+              'godot-verify/scripts/godot_verify.py': [],
+              'godot-version-guard/scripts/version_scan.py': [],
               'humanoid-motion/scripts/contact_bake.py': ['numpy'],
               'humanoid-motion/scripts/twocam/detect.py': ['numpy'],
               'humanoid-motion/scripts/twocam/exam.py': ['numpy'],
@@ -182,3 +210,43 @@ jobs:
       # edit to any tool, and check-registry refuses a budget table copied into it.
       - name: A third engine plugin passes the gates
         run: python3 tools/test-third-plugin.py
+
+  # The Godot side: the official Linux build of the engine the godot-dev skills are written
+  # against (VERSIONS.md, Godot), checked against its pinned SHA-256 before it runs. Nothing else is
+  # downloaded: no export templates, no add-ons. Every shipped .gd, .tscn, .tres and .gdshader is
+  # loaded in one headless project, then every godot-* selftest runs against the same binary.
+  godot:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      GODOT_RELEASE: 4.7.2-stable
+      GODOT_ZIP: Godot_v4.7.2-stable_linux.x86_64.zip
+      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Godot (official release, checksum verified)
+        run: |
+          dir="$RUNNER_TEMP/godot"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/$GODOT_ZIP" \
+            "https://github.com/godotengine/godot/releases/download/$GODOT_RELEASE/$GODOT_ZIP"
+          echo "$GODOT_SHA256  $dir/$GODOT_ZIP" | sha256sum -c -
+          unzip -q "$dir/$GODOT_ZIP" -d "$dir/bin"
+          bin=$(find "$dir/bin" -type f -name 'Godot_v*_linux.x86_64' | head -n 1)
+          if [ -z "$bin" ]; then echo "no Godot binary in $GODOT_ZIP"; ls -lR "$dir/bin"; exit 1; fi
+          chmod +x "$bin"
+          "$bin" --version
+          echo "GODOT_BIN=$bin" >> "$GITHUB_ENV"
+
+      # godot-check prints PASS, FAIL or UNVERIFIED from marker lines and sentinels, never from
+      # Godot's exit code (it exits 0 after script errors); exit 0/2/3.
+      - name: Load every shipped Godot file
+        run: bash tools/godot-check.sh
+
+      # Rows that also need Blender print SKIP here; run them locally with --blender.
+      - name: Godot selftests
+        run: python3 tools/run-selftests.py --only godot-

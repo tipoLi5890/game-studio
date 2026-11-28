@@ -1,0 +1,25 @@
+# Copy to the project root as .gitattributes.
+
+# Godot writes text files with LF line endings; keep them LF on every checkout,
+# so a scene saved on Windows does not show every line as changed.
+* text=auto eol=lf
+
+# Binary assets: never diffed or merged as text.
+*.png binary
+*.jpg binary
+*.webp binary
+*.svg text
+*.glb binary
+*.blend binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.ttf binary
+*.otf binary
+
+# With Git LFS installed for the whole team, store large binaries there instead
+# (replace the matching "binary" lines above):
+# *.png filter=lfs diff=lfs merge=lfs -text
+# *.glb filter=lfs diff=lfs merge=lfs -text
+# *.wav filter=lfs diff=lfs merge=lfs -text
+# *.ogg filter=lfs diff=lfs merge=lfs -text

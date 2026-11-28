@@ -1,6 +1,6 @@
 {
   "name": "game-studio",
-  "description": "A game studio as plugins: engine-neutral asset generation, rigging and motion (game-assets) and Unity 6 development (unity-dev), each a set of load-by-situation skills.",
+  "description": "A game studio as plugins: engine-neutral asset generation, rigging and motion (game-assets), Unity 6 development (unity-dev) and Godot 4 development (godot-dev), each a set of load-by-situation skills.",
   "plugins": [
     {
       "name": "game-assets",
@@ -17,6 +17,15 @@
       "source": {
         "source": "local",
         "path": "./plugins/unity-dev"
+      },
+      "homepage": "https://github.com/tipoLi5890/game-studio"
+    },
+    {
+      "name": "godot-dev",
+      "description": "Godot 4 game development: twenty-eight load-by-situation skills from an empty project to an exported build, each checked headless where Godot allows it. Start here: godot-gameplay for gameplay, godot-ui for UI, godot-verify to prove a change works.",
+      "source": {
+        "source": "local",
+        "path": "./plugins/godot-dev"
       },
       "homepage": "https://github.com/tipoLi5890/game-studio"
     }

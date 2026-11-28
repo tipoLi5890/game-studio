@@ -31,7 +31,7 @@ infer permission to upload private inputs unless the user authorizes those actio
 | A character to be rigged: multi-view only, four A-pose views at one scale, the preset the class's row names | `reference/image-to-3d.md` (A character); `templates/four_view_background_removal_api.json` (the four views' backgrounds out first), `templates/pixal3d_multiview_to_model_api.json` |
 | A character in parts (`three`: body, head, hair; `fine` adds the hands): the parts plan, part views redrawn from the clean views and gated, one job per part on top of the whole-body anchor | `reference/image-to-3d-parts.md`, `scripts/part_views.py`, `scripts/hand_views.py` |
 | P-H3 image edit (the default repaint model, an opt-in part redraw; `--backend qwen` for Qwen-Image-Edit-2511): its files, its family (shares a file with H3 video, still its own), its licence territory | `reference/server-inventory.md` (P-H3-Image), `reference/operations.md`; the graph is `mesh-texture-paint`'s `ph3_paint.py` |
-| A layered 2D character (front or side view) for Unity 2D Animation or Live2D: fills, the geometric cut, rig2d.json, PSB/PSD | `reference/layered-2d.md`; `scripts/layer_split.py`, `scripts/psd_write.py`, `scripts/cubism_psd.py` |
+| A layered 2D character (front or side view) for an engine's 2D bone rig or Live2D: fills, the geometric cut, rig2d.json, PSB/PSD | `reference/layered-2d.md`; `scripts/layer_split.py`, `scripts/psd_write.py`, `scripts/cubism_psd.py` |
 | A 2D scene split into parallax depth layers (Qwen-Image-Layered), props apart | `reference/layered-2d.md` §3; `scripts/scene_layers.py` |
 | A character picture kept in its drawn pose that breathes, blinks and talks (a versus screen, a dialogue bust) | `reference/portrait-2d.md`; `scripts/portrait_rig.py` |
 | Before tuning: the project graph against the official template, node by node | `scripts/graph_diff.py`; `reference/image-to-3d-tuning.md` (Diff against the official template) |
@@ -92,13 +92,13 @@ infer permission to upload private inputs unless the user authorizes those actio
 - **A video turned into a 3D humanoid clip** — a two-camera H3 video solved onto the rig:
   `humanoid-motion`. This skill generates the video.
 - **A clip turned into a transparent sprite loop** — the canvas, keying every frame, the loop
-  period or one-shot cut and the frames handed to Unity: `sprite-from-video`. This skill generates
-  the clip.
+  period or one-shot cut and the frames handed to an engine: `sprite-from-video`. This skill
+  generates the clip.
 - **Images and sprites** — reference art, icons, sprite sheets, chroma-key transparency and the
   art-bible discipline, and the source image or turnaround sheet an image-to-3D job starts from:
   `codex-visual`.
-- **Video playback inside a Unity build** (VideoPlayer, transcoding for mobile): not covered
-  anywhere in this family yet; treat H3 output as a delivered media file.
+- **Video playback inside a game build** (an engine's video player, transcoding for mobile): not
+  covered anywhere in this family yet; treat H3 output as a delivered media file.
 - **Installing or reconfiguring ComfyUI, models or ports**: left to the user, on request only.
 
 Related: `game-character-pipeline` (the stage order S0–S13), `codex-visual` (source images, the
@@ -107,7 +107,7 @@ review sheet composer), `mesh-texture-paint` (the texture repainted), `blender-r
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
 `reference/engine-handoff.md`.
 Handed over: audio, video, GLBs with their inspect JSON, layered PSB/PSD with `rig2d.json`.
 

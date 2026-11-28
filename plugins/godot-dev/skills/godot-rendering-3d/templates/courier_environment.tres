@@ -1,0 +1,28 @@
+; courier_environment.tres: a starting Environment for the rooftop route in daylight. A procedural
+; sky lights the scene (ambient and reflections from the sky), AgX tonemapping, a little glow, thin
+; depth fog and SSAO. SSAO and the glow levels behave differently or not at all on the Mobile and
+; Compatibility renderers (renderers.md); assign it to a WorldEnvironment or a Camera3D.
+[gd_resource type="Environment" load_steps=3 format=3]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_rooftop"]
+sky_top_color = Color(0.32, 0.5, 0.78, 1)
+sky_horizon_color = Color(0.72, 0.78, 0.86, 1)
+ground_bottom_color = Color(0.2, 0.18, 0.17, 1)
+ground_horizon_color = Color(0.72, 0.78, 0.86, 1)
+
+[sub_resource type="Sky" id="Sky_rooftop"]
+sky_material = SubResource("ProceduralSkyMaterial_rooftop")
+
+[resource]
+background_mode = 2
+sky = SubResource("Sky_rooftop")
+ambient_light_source = 3
+reflected_light_source = 2
+tonemap_mode = 4
+glow_enabled = true
+glow_intensity = 0.4
+glow_bloom = 0.05
+fog_enabled = true
+fog_light_color = Color(0.7, 0.76, 0.84, 1)
+fog_density = 0.002
+ssao_enabled = true

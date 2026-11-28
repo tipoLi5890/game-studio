@@ -11,24 +11,24 @@ misread the file. Adding an optional key does not need a new version.
 
 | Contract | Schema | Producers | Consumers |
 |---|---|---|---|
-| A frame set's `frames.json` | [`frames-1.json`](frames-1.json) | `codex-visual` `sheet_to_frames.py`, `breathe.py`; `sprite-from-video` `video_loop.py` | `audit_frames.py`, `audit_pixel.py`, `frames_to_anim.py`, `registry_ingest.py`; an engine plugin (today `unity-dev`: `unity-2d-sprites` `FramesJsonImporter`, `SheetToAnimationClip`, `SpriteFramesAudit`) |
+| A frame set's `frames.json` | [`frames-1.json`](frames-1.json) | `codex-visual` `sheet_to_frames.py`, `breathe.py`; `sprite-from-video` `video_loop.py` | `audit_frames.py`, `audit_pixel.py`, `frames_to_anim.py`, `registry_ingest.py`; an engine plugin (`unity-dev`: `unity-2d-sprites` `FramesJsonImporter`, `SheetToAnimationClip`, `SpriteFramesAudit`; `godot-dev`: `godot-2d-sprites` `frames_to_spriteframes.py`) |
 | A gate script's report | [`gate-1.json`](gate-1.json) | `rig_gate`, `deform_gate`, `mesh_check`, `motion_metrics`, `clip_metrics`, `contact_bake`, `twocam/solve`, the Blender ops (`blender_common` / `bcommon` `report()`), `contract_map map`, `inspect_glb`, `audit_3d_source`, `camera_gate`, `autorig.py all --repeat` (`autorig.stability.json`), `concept_match`, `audit_identity` (report-only) | `autorig.py`, `rig_exam.py bench`, `twocam.py`, `registry_ingest.py`, `contact_sheet.py --require`, `bakeoff_report.py` |
 | A character's parts plan `<c>.parts.json` | [`parts-1.json`](parts-1.json) | `blender-character-rig` `part_math.py plan`; `comfyui-asset-generation` `part_views.py` (its own keys) | `part_views.py`, `assemble_parts.py` |
-| One line of a journey's `timeline.jsonl` | [`timeline-1.json`](timeline-1.json) | `unity-play-harness` `JourneyRecorder.cs` (samples from `GameProbe.ToJson`) | `journey_report.py`, `jump_report.py`, `camera_jitter.py` |
-| A rigged character's `<name>.secondary.json` | [`secondary-2.json`](secondary-2.json); `secondary/1` read for one release ([`secondary-1.json`](secondary-1.json)) | `character-autorig` `secondary_chains.py` | an engine plugin (today `unity-dev`: `unity-rigged-character` `SecondarySpec`, `SecondaryMotionSetup`) |
-| A layered 2D character's `rig2d.json` | [`rig2d-1.json`](rig2d-1.json) | `comfyui-asset-generation` `layer_split.py split` | an engine plugin (today `unity-dev`: `unity-2d-animation` `AutoRig2D`) |
+| One line of a journey's `timeline.jsonl` | [`timeline-1.json`](timeline-1.json) | `unity-play-harness` `JourneyRecorder.cs` (samples from `GameProbe.ToJson`); `godot-play-harness` `journey_recorder.gd` (samples from `game_probe.gd`) | `journey_report.py`, `jump_report.py`, `camera_jitter.py`; `godot-play-harness` `timeline_report.py` |
+| A rigged character's `<name>.secondary.json` | [`secondary-2.json`](secondary-2.json); `secondary/1` read for one release ([`secondary-1.json`](secondary-1.json)) | `character-autorig` `secondary_chains.py` | an engine plugin (`unity-dev`: `unity-rigged-character` `SecondarySpec`, `SecondaryMotionSetup`; `godot-dev`: `godot-rigged-character` `secondary_springs.gd`) |
+| A layered 2D character's `rig2d.json` | [`rig2d-1.json`](rig2d-1.json) | `comfyui-asset-generation` `layer_split.py split` | an engine plugin (`unity-dev`: `unity-2d-animation` `AutoRig2D`; `godot-dev`: `godot-2d-rig` `rig2d_to_scene.py`) |
 | The rig exam's files (`NAME.truth.json`, `fault.json`, `exam.json`) | [`exam-1.json`](exam-1.json) | `character-autorig` `rig_exam.py` (`reference`, `faults`, `score`), `rig_exam_blender.py` (`cast`) | `rig_exam.py score`, `bench` |
 | One version's rig readings, `<label>.bench.json` | [`bench-1.json`](bench-1.json) | `character-autorig` `rig_exam.py bench` | `rig_exam.py compare` |
 | A pre-review of one review sheet `NAME.review.json` | [`review-1.json`](review-1.json) | `codex-visual` `prereview.py` (`new`, `answer`, `check`) | `prereview.py check`, `registry_ingest.py` |
 | A rest skeleton (`<fbx>.skeleton.json`, `contract_map.py contract/bvh --out`) | [`skeleton-1.json`](skeleton-1.json) | `blender-retarget` `contract_map.py contract`, `bvh`, `brt_arp.py` `pipeline`/`export`; `humanoid-motion` `twocam/skeleton.py` (`demo_skeleton`) | `contract_map.py map`, `suggest`; `twocam/skeleton.py rig-info` |
 | A role map, contract bone → source bone (`contract_map.py map --map-out`, `suggest --out`, or a person's file) | [`role-map-1.json`](role-map-1.json) | `blender-retarget` `contract_map.py` (`map --map-out`, `suggest`); a person | `contract_map.py map --map`; `character-autorig` `secondary_chains.py`, `deform_gate.py`; `blender-character-rig` `rest_gate.py`, `bcr_rest_bake.py`, `bcr_weight_donor.py`; `humanoid-motion` `twocam/skeleton.py` |
 | Unity's Humanoid map (`contract_map.py map --unity-out`) | [`unity-human-map-1.json`](unity-human-map-1.json) | `blender-retarget` `contract_map.py map --unity-out` | `unity-dev`: `unity-rigged-character` `CharacterHumanoidAvatar` (the `humanMap` of `CharacterImportSettings`) |
-| A rig's bones under one engine's names (`contract_map.py map --godot-out`, `--unreal-out`) | [`bone-names-1.json`](bone-names-1.json) | `blender-retarget` `contract_map.py map`, once that engine's name column is filled (none is yet: both flags refuse) | an engine plugin's importer |
+| A rig's bones under one engine's names (`contract_map.py map --godot-out`, `--unreal-out`) | [`bone-names-1.json`](bone-names-1.json) | `blender-retarget` `contract_map.py map --godot-out` (`--unreal-out` refuses: its column is not filled) | `godot-dev`: `godot-rigged-character` `bone_map.py` |
 | One clip's joint positions (`samples.json`, or `.npz` with a JSON `meta`) | [`motion-samples-1.json`](motion-samples-1.json) | `humanoid-motion` `twocam/solve.py --samples-out` (JSON), `contact_bake.py --samples-out` (NPZ) | `blender-retarget` `motion_metrics.py`, `clip_metrics.py`; `contact_bake.py --rig-info`, `--readings` |
 | One generation stage's backend (`backend_config.py resolve STAGE --json`) | [`backends-1.json`](backends-1.json) | `comfyui-asset-generation` `backend_config.py` (`resolve`) | `paint_loop.py`, `part_views.py`, `layer_split.py`, `scene_layers.py`, `portrait_rig.py`, `depth_map.py`, `twocam/film.py`; an agent picking a template or an adapter |
 
-A consumer written as "an engine plugin" is whichever engine plugin imports the file; `unity-dev` is
-today's reader. The asset side writes these files in its own frame and vocabulary, and the engine
+A consumer written as "an engine plugin" is whichever engine plugin imports the file: `unity-dev`
+and `godot-dev` today. The asset side writes these files in its own frame and vocabulary, and the engine
 plugin converts on read.
 
 ## frames/1
@@ -104,10 +104,17 @@ plugin converts on read.
 ## timeline/1
 
 - Each line validates on its own. The first line is meta and is the only line that carries
-  `"schema": "timeline/1"`. Each sample is one `GameProbe` snapshot with `n`. The last line is
-  end, and a run that did not finish has no end line.
+  `"schema": "timeline/1"`. Each sample is one probe snapshot with `n` (`GameProbe` in Unity,
+  `game_probe.gd` in Godot). The last line is end, and a run that did not finish has no end line.
+- **`engine`** (optional, on the meta line) names the engine that recorded the run, as
+  `{"name": "godot", "version": "<major>.<minor>.<patch>.<status>"}`. `name` is the engine word
+  of the producing plugin's `KIND` (`engine godot`, `engine unity`); `version` is that engine's
+  own version string. The Godot recorder writes it; the Unity recorder writes `unity` (its Editor
+  version) and may write `engine` as well. Both keys are optional, so a file without either stays
+  valid, and a reader prints whichever it finds.
 - A sample line is closed at its top level. Game-specific values go in `custom`, `counts` and
-  `ready`.
+  `ready`. `pos` and `vel` are three numbers or null: a 2D game writes `[x, y, 0]` in its own
+  frame (Godot 2D is y down, so `pos.y` falls as the courier rises).
 - Keys resolve in one order: `pos.x|y|z` and `vel.x|y|z` (or `.0` to `.2`), then an exact dotted
   path, then `custom.<k>`, `counts.<k>`, `ready.<k>`, then a top-level field. Every reader carries
   the same pasted `resolve()`, which is kept identical by `tools/shared-blocks`.
@@ -283,9 +290,10 @@ old dialect.
   `{schema, tool, engine, preset, names: [{role, engine, bone}]}`, with `role` the contract bone,
   `engine` that engine's bone name and `bone` the source bone, in contract order; a role the engine
   does not name is left out.
-- **Only the Unity column is filled.** `--godot-out` and `--unreal-out` are reserved: they refuse
-  (exit 1, one line, `engine_names_missing`) and write nothing until their engine's name column is
-  filled.
+- **The Unity and Godot columns are filled.** `--godot-out` writes `bone-names/1` with `engine`
+  `godot`, the `engine` names being `SkeletonProfileHumanoid` bones (`Hips`, `LeftUpperArm`,
+  `LeftThumbMetacarpal`, ...), one per contract bone. `--unreal-out` is reserved: it refuses (exit
+  1, one line, `engine_names_missing`) and writes nothing until its column is filled.
 
 ## motion-samples/1
 

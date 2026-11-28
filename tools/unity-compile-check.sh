@@ -7,12 +7,12 @@
 #   tools/unity-compile-check.sh --keep             # keep the project and print its path
 #   tools/unity-compile-check.sh --reuse DIR        # re-copy the skills into a kept project and
 #                                                   # compile again (warm Library: minutes, not tens)
-#   tools/unity-compile-check.sh --editor 6000.4.4f1 --timeout 3600
+#   tools/unity-compile-check.sh --editor 6000.4.4f1 --timeout 3600 --create-timeout 600
 #
 # What it does
 #   1. Refuses to start while any Unity Editor is running (one Editor at a time on this machine).
-#   2. Creates a project from the Universal 2D template (`unity projects create`, falling back
-#      to a bare folder), then merges a known-good package set into Packages/manifest.json:
+#   2. Creates a project from the Universal 2D template (`unity projects create`, stopped after
+#      --create-timeout seconds, falling back to a bare folder), then merges a known-good package set into Packages/manifest.json:
 #      every package the skills' C# names (Input System, Cinemachine 3, URP, 2D Sprite /
 #      Animation / PSD Importer / Tilemap / Tilemap Extras, Localization, Addressables, Splines,
 #      ProBuilder, Test Framework, Performance Testing, Collections, Mathematics, Profiling Core,
@@ -53,6 +53,7 @@ set -u
 
 EDITOR_VERSION="6000.4.4f1"
 TIMEOUT=3600            # seconds per Editor run; the first import of URP + Addressables is slow
+CREATE_TIMEOUT=600      # seconds for `unity projects create`, which has hung for tens of minutes
 KEEP=0
 REUSE=""
 # Files that compile in a pass of their own, with a package the main project must not have
@@ -69,12 +70,14 @@ while [ $# -gt 0 ]; do
     --reuse) shift; REUSE="${1:-}"; [ -n "$REUSE" ] || { echo "--reuse needs a directory" >&2; exit 1; } ;;
     --editor) shift; EDITOR_VERSION="${1:-}" ;;
     --timeout) shift; TIMEOUT="${1:-}" ;;
+    --create-timeout) shift; CREATE_TIMEOUT="${1:-}" ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unity-compile-check: unknown argument $1" >&2; usage >&2; exit 1 ;;
   esac
   shift
 done
 case "$TIMEOUT" in ''|*[!0-9]*) echo "--timeout takes seconds" >&2; exit 1 ;; esac
+case "$CREATE_TIMEOUT" in ''|*[!0-9]*) echo "--create-timeout takes seconds" >&2; exit 1 ;; esac
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # The Editor puts its compiler's IPC sockets under $TMPDIR, and a Unix socket path is capped at
@@ -106,6 +109,32 @@ UNITY_BIN="$APP/Contents/MacOS/Unity"
 BUILTIN="$APP/Contents/Resources/PackageManager/BuiltInPackages"
 
 # --- the project ----------------------------------------------------------------------------
+# `unity projects create` in the background, stopped after CREATE_TIMEOUT seconds with whatever
+# it started for this project (its children, and any process naming our temp folder: an Editor
+# it opened on the project). 0 when it gave a project; otherwise the caller uses a bare folder.
+create_project() {
+  command -v unity >/dev/null 2>&1 || return 1
+  TMPDIR="$EDITOR_TMP" unity projects create UnityDevCompileCheck \
+    --path "$CREATED_ROOT" --editor-version "$EDITOR_VERSION" \
+    --template com.unity.template.universal-2d --with-pipeline --no-cloud \
+    --non-interactive >"$CREATED_ROOT/create.log" 2>&1 &
+  local pid=$! waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$CREATE_TIMEOUT" ]; then
+      say "unity projects create still running after ${CREATE_TIMEOUT}s; stopping it (pid $pid)"
+      pkill -TERM -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null; sleep 5
+      pkill -KILL -P "$pid" 2>/dev/null; kill -9 "$pid" 2>/dev/null
+      pkill -KILL -f "$CREATED_ROOT" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      REGISTERED="$PROJECT"   # it may have registered the project with the Hub before it hung
+      return 124
+    fi
+    sleep 2; waited=$((waited + 2))
+  done
+  wait "$pid" || return 1
+  [ -f "$PROJECT/Packages/manifest.json" ]
+}
+
 UNITY_PID=""
 CREATED_ROOT=""
 REGISTERED=""
@@ -137,11 +166,8 @@ if [ -n "$REUSE" ]; then
 else
   CREATED_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/unity-compile-check.XXXXXX")" || die3 "mktemp failed"
   PROJECT="$CREATED_ROOT/UnityDevCompileCheck"
-  say "creating $PROJECT (Unity $EDITOR_VERSION, Universal 2D template)"
-  if command -v unity >/dev/null 2>&1 && TMPDIR="$EDITOR_TMP" unity projects create UnityDevCompileCheck \
-       --path "$CREATED_ROOT" --editor-version "$EDITOR_VERSION" \
-       --template com.unity.template.universal-2d --with-pipeline --no-cloud \
-       --non-interactive >"$CREATED_ROOT/create.log" 2>&1 && [ -f "$PROJECT/Packages/manifest.json" ]; then
+  say "creating $PROJECT (Unity $EDITOR_VERSION, Universal 2D template, at most ${CREATE_TIMEOUT}s)"
+  if create_project; then
     REGISTERED="$PROJECT"
   else
     say "unity projects create did not give a project (see below); using a bare project folder"

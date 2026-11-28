@@ -32,6 +32,16 @@ in the column is not checked, and `—` marks a fact that names no package or ke
 | Android `minSdk` floor | API 25 on 6000.3 and 6000.4; API 26 on 6000.5 and 6000.6 | `minSdkVersion=25` `minSdkVersion=26` | [6000.4](https://docs.unity3d.com/6000.4/Documentation/Manual/android-requirements-and-compatibility.html), [6000.5](https://docs.unity.com/en-us/engine/6000.5/manual/platform-specific/android/introducing/requirements-and-compatibility), [6000.6](https://docs.unity.com/en-us/engine/6000.6/manual/platform-specific/android/introducing/requirements-and-compatibility) | 2026-10-30 |
 | Android target API levels the Editor offers | 35 and 36 (6000.3 to 6000.6) | `targetSdkVersion=35` `targetSdkVersion=36` | same pages | 2026-10-30 |
 
+## Godot
+
+The engine `godot-dev` is written and checked against. Its skills name no engine version in
+prose ("the engine in use") and point here; `tools/godot-check.sh`, the godot rows of
+`tools/run-selftests.py` and the CI `godot` job run this build.
+
+| Fact | Value | Token | Source | Checked |
+|---|---|---|---|---|
+| Godot Engine | 4.7.2-stable, the standard build (GDScript; not the .NET build). Its `--version` prints `4.7.2.stable.official.ed1daf0bf`. CI downloads the release's `Godot_v4.7.2-stable_linux.x86_64.zip` and checks its SHA-256 (`cadd3204…29e4`, in full in `.github/workflows/ci.yml`) before it runs; no export templates or add-ons are downloaded. Licence: MIT | — | [godotengine/godot release 4.7.2-stable](https://github.com/godotengine/godot/releases/tag/4.7.2-stable) (published 2026-08-18); the local binary's `--version` | 2026-11-29 |
+
 ## Packages
 
 Registry facts come from the package's own entry in the Unity registry (`https://packages.unity.com/<id>`):

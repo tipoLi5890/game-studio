@@ -1,0 +1,15 @@
+# Copy to the project root as .gitignore.
+
+# Godot's own cache: imported copies of assets, the class cache, editor state.
+# An import rebuilds all of it; committing it only makes conflicts.
+.godot/
+
+# Builds (godot-export writes them under build/).
+/build/
+
+# Operating-system clutter.
+.DS_Store
+Thumbs.db
+
+# Commit, do not ignore: project.godot, export_presets.cfg (without passwords),
+# every *.uid beside a script or shader, and every *.import beside an asset.

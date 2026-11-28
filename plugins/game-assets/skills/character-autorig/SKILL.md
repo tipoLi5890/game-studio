@@ -17,7 +17,7 @@ so every clip made for any contract character plays on it.
 | The request or symptom | Read |
 |---|---|
 | "Auto-rig this character", "rig this character": the default route, one command | [The stages](#the-stages), `scripts/autorig.py` |
-| "Auto-Rig Pro without the UI": the `pipeline` op step by step (append, reference bones, Match, bind, Unity humanoid FBX), export settings, the read-back skeleton, refusals | `reference/arp-pipeline.md` |
+| "Auto-Rig Pro without the UI": the `pipeline` op step by step (append, reference bones, Match, bind, the add-on's humanoid FBX for Unity or GLB for Godot), export settings, the read-back skeleton, refusals | `reference/arp-pipeline.md` |
 | Is the mesh riggable — "arms fused to the body", legs one tube, a double shell; what mesh_check and deform_gate measure | `reference/gates.md` |
 | "How good is the rig", a change scored: known joints, faults, bench/compare | `reference/rig-exam.md` |
 | "Use Auto-Rig Pro's AI", gloved or closed fingers, face bones, hair pushing a marker out of its window: the `smart` stage, options, gates, fallbacks | `reference/arp-ai.md` |
@@ -68,7 +68,7 @@ so every clip made for any contract character plays on it.
 | 1 | Riggable mesh | `scripts/mesh_check.py` (host, numpy) | legs part below the crotch (a skirt's hem: `--body skirt`), both arms hang clear in the arm band, double shell ≤ 0.25 (an inner shell is reported as `inner_shell`, not gated; `blender-character-rig` `shell_strip.py` cuts it) | regenerate: back to the views or the 3D generation (`game-character-pipeline` S1/S3) |
 | 2 | AI markers (optional) | `scripts/arp_smart.py` (a Blender window) | `smart.*`: body markers, fingers, face, Go!'s reference bones | `reference/arp-ai.md`; stage 3 goes on from slices |
 | 3 | Markers | `scripts/arp_markers.py` (Blender or host), `--smart` with stage 2's file | heights in their windows (a near miss passes when the AI's marker is in: `confirmed_by`), left/right within 0.02 H, upper arm 30–60° below horizontal; a **person** accepts the two pictures | `--adjust` the marker that is off; outside the windows → the hand-built route |
-| 4 | Auto-Rig Pro | `blender-retarget` → `brt_arp` op `pipeline` | the preset appended, three spine bones, every reference bone placed, Match, bind with no unweighted vertex, ≤ 4 influences, the Unity FBX written and read back | read the failing gate; the rig is rolled back before the bind |
+| 4 | Auto-Rig Pro | `blender-retarget` → `brt_arp` op `pipeline` | the preset appended, three spine bones, every reference bone placed, Match, bind with no unweighted vertex, ≤ 4 influences, the FBX written and read back | read the failing gate; the rig is rolled back before the bind |
 | 5 | Contract | `blender-retarget` → `contract_map.py map … --map arp --require contract --min-fingers 30` | 53 bones, chains, sides, axes, Root non-deform at the origin, A-pose | two spine bones: Count 4 (`reference/failures.md`); mitten hands: drop `--min-fingers` |
 | 6 | Skin | the pipeline's weight gates; `blender-retarget` → `brt_weights` `probe` | deform weight sum 1 everywhere | `blender-retarget` → `reference/weight-repair.md` |
 | 7 | Deformation | `scripts/deform_gate.py` (Blender) | six poses (five without `fist` when the markers say `fingers.mode` `fixed`; `jaw_open` added for a face), on the outward-facing skin: volume loss ≤ 0.35 at hinge and spine joints, every bent elbow and knee measured, new self-intersection p95 ≤ 8 % | `reference/failures.md`; look at `--render` |
@@ -145,5 +145,5 @@ A cloud mesh comes back to stage 1 and the same local stages, on the same contra
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
 `reference/engine-handoff.md`. Handed over: the rig's FBX and `NAME.secondary.json` (`secondary/2`).

@@ -2,6 +2,143 @@
 
 Versions are each plugin's own, in `plugins/<name>/.claude-plugin/plugin.json`; the plugins release together.
 
+## 0.60.0
+
+A third plugin, `godot-dev`, brings Godot 4 development to the marketplace: 28 load-by-situation
+skills from an empty project to an exported build, each checked headless where Godot allows it.
+The asset side hands off to it as it does to `unity-dev`: `contract_map.py --godot-out` writes
+`bone-names/1` in the names of Godot's humanoid profile, `brt_arp.py` exports the rig as a GLB for
+Godot, and every `game-assets` hand-off table gains a `godot-dev` column. `unity-dev`'s skills are
+unchanged, and no Unity method, gate limit or default changes.
+
+- **`godot-dev`** (`plugins/godot-dev`, `KIND` `engine godot`). Its skills, by the README's groups:
+  every change — `godot-cli` (`godot_run.py`), `godot-verify` (`godot_verify.py`: import, load
+  every script, shader and resource, run scenes N frames, `PASS`/`FAIL`/`UNVERIFIED`),
+  `godot-version-guard` (`version_scan.py`, `--engine` against the binary); concept and code —
+  `godot-new-project` (`new_project.py`), `godot-gdscript` (`gdscript_strict.py`, a profile of 21
+  warnings raised to errors), `godot-csharp` (guidance and a template, no checker: the standard
+  build loads no `.cs`), `godot-scene-files` (`scene_lint.py`, `scene_tree.py`), `godot-gameplay`
+  (start here, `templates/GAMEPLAY_RECIPE.md`, `fingerprint.py`); the 3C — `godot-input`,
+  `godot-camera`, `godot-2d-controller`, `godot-3d-controller`, `godot-animation`,
+  `godot-physics`, `godot-play-harness` (`journey_run.py`, `timeline_report.py`); the world —
+  `godot-tilemap`, `godot-2d-rendering`, `godot-rendering-3d`, `godot-scene-flow`; `godot-ui`;
+  assets — `godot-3d-models` (`model_audit.py`), `godot-rigged-character` (`bone_map.py`),
+  `godot-2d-sprites` (`frames_to_spriteframes.py`), `godot-2d-rig` (`rig2d_to_scene.py`),
+  `godot-audio` (`bus_meter.py`); shipping — `godot-testing` (`run_tests.py`, a GDScript runner
+  with no add-on; GUT and gdUnit4 as options), `godot-profiling` (`perf_run.py`,
+  `compare_runs.py`), `godot-export` (`export_check.py`). Thirty Python scripts, standard library
+  only; the ones that start Godot run it headless with `-l en` under a wall-clock timeout and
+  `--quit-after`, in a temporary project outside the one they check, and judge the run by its
+  `SCRIPT ERROR:`, `SHADER ERROR:`, `ERROR:` and `WARNING:` lines and a sentinel, since Godot exits
+  0 after script errors: exit 0 pass, 2 a failing verdict, 3 nothing verified, 1 usage. The skills
+  ship 45 `.gd`, 3 `.gdshader`, 4 `.tres` and 3 `.tscn` files under `resources/` and
+  `templates/`, reaching each other by relative paths, with two autoloads (`GameState`,
+  `Situations`), no `class_name`, and no `.uid` or `.import` file; every `.gd` loads with
+  `untyped_declaration` at 2, the level `godot-new-project` sets. Not every one loads under
+  `godot-gdscript`'s whole profile (mostly the `unsafe_*` warnings), and `godot-gdscript` says so.
+- **The skeleton contract's Godot column** (`blender-retarget` `contract_map.py`). `ENGINE_NAMES`
+  gains `godot`, Godot's `SkeletonProfileHumanoid`: the 56 roles, the extra `Jaw`, `Eye.L` and
+  `Eye.R` and `Root` included, onto its 56 bones one to one (`LeftUpperArm`,
+  `LeftThumbMetacarpal`: the profile's thumb has a metacarpal and no intermediate). `--godot-out`
+  writes `bone-names/1` with `engine` `godot`, which read as profile bone → skeleton bone is a
+  `BoneMap`; `--unreal-out` still refuses with `engine_names_missing`. The selftest holds the column
+  against its own copy of the profile, bones and parents. `humanoid-contract.md`'s `## Engine
+  names` gains the Godot column and the seam: the profile requires both shoulders, so a rig that
+  passes `--require core` without them fails `godot-rigged-character`'s `bone_map.py tres`; gate it
+  with `--require contract`.
+- **The GLB for Godot** (`blender-retarget` `brt_arp.py`). `_ENGINE_EXPORT` gains a `godot` row:
+  the add-on's glTF exporter, engine Godot, humanoid, the master trajectory, *Rename for Godot* off
+  (the add-on's rename moves a face's bones outside the profile, and the file would no longer read
+  as the `arp` preset), metres (`units_x100` False). `export` and `pipeline` take `engine`; for
+  Godot they write `glb`, read it back with Blender's glTF importer into
+  `<stem>.glb.skeleton.json`, so an FBX and a GLB of one stem never overwrite each other's skeleton
+  file, and the `next` hint adds `--godot-out <stem>.bone-names.json`. The row turns the add-on's
+  *Only Active* off and starts each clip at frame 0, so every action that keys the rig's bones is one
+  glTF animation under its own name; after the export `strip_extras` rewrites the GLB's JSON chunk
+  without the scene's file and folder paths (the add-on's `arp_ge_fp`, the export's absolute path)
+  and each clip's `brt_source_file`, and the result lists `export.clips` and
+  `export.extras_removed`. The add-on's two glTF hook `ERROR:` lines are harmless and
+  `engine-handoff.md` says why. The `unity` row and its default settings are as before. `character-autorig` → `reference/arp-pipeline.md` gains *The GLB
+  for Godot*; `tests/test_arp_export_engines.py` covers both rows against stub exporters.
+- **Hand-off tables.** Each `game-assets` `reference/engine-handoff.md` gains a `godot-dev` skill
+  column beside the `unity-dev` one, the skill named as an arrow to its reference file where one
+  file does the work (`godot-2d-sprites` → `reference/spriteframes.md`, `godot-rigged-character` →
+  `reference/retarget.md`, `godot-3d-models` → `reference/budget-audit.md`, ...); the asset
+  `SKILL.md` hand-off sections name both plugins. `comfyui-asset-generation` →
+  `reference/budgets.md` names `godot-3d-models` → `reference/budget-audit.md` as the Godot-side
+  audit of a row.
+- **Schemas.** `timeline/1` keeps its major and gains an optional meta key `engine`, `{name,
+  version}`, which `godot-play-harness`'s recorder writes; its description names both recorders.
+  `bone-names/1`'s description says the Unity and Godot columns are filled. `schemas/README.md`'s
+  producer → consumer table adds the `godot-dev` readers of `frames/1`, `rig2d/1`, `secondary/2`,
+  `bone-names/1` and `timeline/1`.
+- **Tools.** New `tools/godot-check.sh`, the Godot counterpart of `unity-compile-check.sh`: every
+  file under a `godot-dev` skill's `resources/` and `templates/` is copied into one temporary
+  project that treats an untyped declaration as an error, imported, and loaded with a `Logger`
+  catching each error per file (a scene instantiated, a shader compiled by asking for its
+  uniforms); `godot-check:` directives register autoloads, run scenes N frames and run `-s`
+  scripts; any marker line, crash banner or run killed by a signal fails it (exit 2), no binary or
+  no sentinel is exit 3. `run-selftests.py` gains the `godot` dependency, `--godot` (or
+  `GODOT_BIN`; a macOS `Godot.app` is taken to its executable), a canary run before the rows, and
+  33 `godot-` rows. `test-third-plugin.py` counts the plugins from the marketplace.
+  `unity-compile-check.sh` stops `unity projects create` after `--create-timeout` seconds (600 by
+  default) and goes on with the bare-folder fallback. The `timeline_resolve` shared block gains
+  `timeline_report.py` as a target.
+- **CI.** A `godot` job downloads the Linux release zip of the version in `VERSIONS.md`, checks its
+  SHA-256, and runs `godot-check.sh` and `run-selftests.py --only godot-`; the usage probe gains 27
+  `godot-dev` scripts, and the selftest step of the main job prints `SKIP` for the Godot rows.
+- **`VERSIONS.md`** gains a Godot section: 4.7.2-stable, the standard build, with the release zip's
+  SHA-256 the CI job checks.
+- **`CONTRIBUTING.md`**: three plugins; a *Godot files* rule (what `godot-check.sh` loads and
+  refuses, relative paths, no `.uid` or `.import`, unique global names, the `godot` rows); the
+  command list gains `run-selftests.py --godot` and `godot-check.sh`; the CI paragraph names the
+  `godot` job.
+- **The READMEs** (four languages) name `godot-dev` and its 28 skills in seven groups, its install
+  line and requirements; Unreal and web stay planned.
+- **Routing evals**: ten Godot cases in `evals/routing/` (`godot-start-gameplay`,
+  `godot-camera-jitter`, `godot-verify-exit-zero`, `godot-physics-trigger`, `godot-sprite-frames`,
+  `godot-rig-import`, `godot-tilemap`, `godot-ui`, `godot-unit-tests`, `godot-port-3to4`).
+
+- **Checks.** `lint-skills.py` (listing: `game-assets` 1346, `unity-dev` 6637, `godot-dev` 4633;
+  `game-assets` with `unity-dev` 7983 and with `godot-dev` 5979 of 8000), `check-consistency.py` (5
+  checks), `check-registry.py` (4 stages), `check-csharp.py` (203 files; the one `.cs` of
+  `godot-dev` skipped), `check-links.py` (89 skills in each of the four READMEs, no dangling
+  pointer), `check-contracts.py --blender` with Godot (46 selftests ran and 5 skipped, 113 handed-off
+  samples and 5 doc examples valid; flags, deps and versions clean), `test-third-plugin.py` (10
+  expectations met, the mock as a fourth plugin) and `godot-check.sh` (55 files from 23 skills, 2
+  autoloads, 3 scenes and 2 scripts run) pass; a copy of the repository with one shipped `.gd`
+  given a type error fails `godot-check.sh` (exit 2, the file and its parse error named); the CI
+  usage probe gets exit 1 from all 85 scripts; `claude plugin validate` passes for the marketplace
+  and the three plugins; a second `sync-codex-manifests.py` changes nothing. Selftests with Blender
+  and Godot 4.7.2 on macOS: 139 rows, 134 passed, 5 skipped (cv2, torch not installed), the Godot
+  canary and the 33 `godot-` rows among them; the 33 `godot-` rows pass under Python 3.10 too.
+  `test_arp_pipeline.py` with Auto-Rig Pro 3.78.63 in Blender 5.2.1: 17/17, the Unity export
+  through the add-on's own exporter. One chain end to end in a scratch project: an Auto-Rig Pro rig
+  exported for Godot, `contract_map.py --require contract --godot-out` (53 names),
+  `bone_map.py tres` (17 of 17 required profile bones) and `import-entry`, and a second import
+  printing a passing `RETARGET_CHECK` on `root/GeneralSkeleton`, and a four-action library through
+  the same route arriving in the `AnimationPlayer` under its four names and lengths with no machine
+  path left in the GLB; a sheet through `codex-visual`'s
+  `sheet_to_frames.py` into `frames_to_spriteframes.py`; `layer_split.py`'s synthetic character
+  into `rig2d_to_scene.py`, mesh and cut-out; `model_audit.py` on the rig's GLB against a character
+  row (and failing at a 40-bone limit); `godot_verify.py` PASS over the project `new_project.py`
+  made, with those five scenes. Every class and member the 112 `godot-dev` `.md` files name in
+  backticks is in the engine's API dump. Routing, with `claude plugin eval` on a copy of each
+  plugin alone: the nine `game-assets` cases 9/9 and the ten Godot cases 10/10. `contract_map.py`'s
+  `--unity-out`, `--map-out` and `--out` are byte-identical to 0.59.0's on three skeletons.
+- **Not verified:** CI on GitHub: the `godot` job, its download and the Linux build have never
+  run (the SHA-256 and release date in `VERSIONS.md` match the release's own asset record);
+  Godot on Linux or Windows (user-data paths, `ui_probe.py`'s CJK font case, `bus_meter.py`'s
+  wall-clock audio); a real export (no export templates installed), web and mobile builds,
+  signing; C# on the .NET build; pixels, the GPU and windowed rendering (headless draws nothing);
+  audio heard; GUT and gdUnit4; the editor; an FBX import into Godot; in clips through the
+  GLB: NLA strips, multi-slot actions, root motion, face bones, secondary chains, shape keys, clips
+  from a real retarget, and poses played back in Godot (names, lengths and track paths were read);
+  an FBX of a multi-action library on the Unity row; the shipped
+  scripts under `godot-gdscript`'s whole profile (23 of 45 fail it, mostly on `unsafe_*` warnings);
+  `unity-compile-check.sh` end to end (only its create step, against a stand-in `unity` that hangs,
+  fails and succeeds); Unity itself (no C# changed); a person reading the skills.
+
 ## 0.59.0
 
 `game-assets` is now engine-neutral in what it says as well as in the files it writes, and the

@@ -131,5 +131,5 @@ Related: `comfyui-asset-generation` → `reference/minimax-h3.md` (modes, frame 
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
 `reference/engine-handoff.md`. Handed over: the frame folder with its `frames.json`.

@@ -4,13 +4,14 @@
 
 <p><b>Game-development skills that make Claude Code and Codex work like a careful developer — and prove each step.</b></p>
 
-<p><i>Split into plugins you install by need: game-assets (10 skills) and unity-dev (51).</i></p>
+<p><i>Split into plugins you install by need: game-assets (10 skills), unity-dev (51) and godot-dev (28).</i></p>
 
 <p>
 <a href="plugins/unity-dev/.claude-plugin/plugin.json"><img alt="version" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Fgame-studio%2Fmain%2Fplugins%2Funity-dev%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
 <a href="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml/badge.svg"></a>
 <a href="LICENSE"><img alt="licence: MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 <img alt="Unity 6" src="https://img.shields.io/badge/Unity-6-black?logo=unity">
+<img alt="Godot 4" src="https://img.shields.io/badge/Godot-4-478cbf?logo=godotengine">
 <img alt="works with Claude Code · Codex" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-d97757">
 </p>
 
@@ -33,6 +34,8 @@
 | "Make a walk loop from this still of the runner." | `sprite-from-video` has a video model walk the still in place, keys every frame against the key the model actually painted, finds the loop by measurement, and writes equal-canvas frames plus `frames.json` |
 | "Cut this drawing of the guard into layers and rig it in Unity." | `comfyui-asset-generation` cuts it into one layer per moving part and fills what the arms hide; `unity-2d-animation` gives the PSB bones, meshes and weights with no Skinning Editor step, the pole and shield riding his hands |
 | "Put it on my iPhone — without opening Xcode." | `unity-ios-build` runs a headless build, a compile gate, signing with what your Mac holds, a `devicectl` install, and reads the app's console |
+| "My Godot run exits 0 — did the change actually work?" | `godot-verify` imports the project headless, loads every script, scene and shader, runs the scenes for N frames, and reads PASS or FAIL from Godot's error lines and its own sentinel, never from the exit code |
+| "Bring the rigged courier into Godot on the humanoid skeleton." | `godot-rigged-character` turns the asset side's bone names into a BoneMap, writes it into the model's import settings and re-imports headless: the skeleton comes out with Godot's humanoid bone names, checked on every import |
 
 ## Plugins
 
@@ -42,8 +45,9 @@ Install what you need; each plugin works on its own.
 |---|---|---|---|
 | **game-assets** (10 skills) | Engine-neutral art and character work: concept art and sprites, 3D from an image, textures, a rigged and animated humanoid, motion from video, an asset ledger. It hands plain files (FBX, `frames.json`, rig data) to an engine plugin. | `game-character-pipeline` | `game-assets@game-studio` |
 | **unity-dev** (51 skills) | Unity 6, from an empty project to a verified build on a real phone: gameplay, UI, 2D and 3D worlds, production, polish, shipping, backend. | `unity-gameplay`, `unity-game-ui`, `unity-live-services` | `unity-dev@game-studio` |
+| **godot-dev** (28 skills) | Godot 4, from an empty project to an exported build: gameplay, UI, 2D and 3D worlds, the assets `game-assets` makes, tests, profiling and export, each checked headless where Godot allows it. | `godot-gameplay`, `godot-ui`, `godot-verify` | `godot-dev@game-studio` |
 
-Plugins for Godot, Unreal and web games (three.js, Phaser) are planned.
+Plugins for Unreal and web games (three.js, Phaser) are planned.
 
 ## Install
 
@@ -51,9 +55,10 @@ Plugins for Godot, Unreal and web games (three.js, Phaser) are planned.
 claude plugin marketplace add tipoLi5890/game-studio
 claude plugin install game-assets@game-studio
 claude plugin install unity-dev@game-studio
+claude plugin install godot-dev@game-studio
 ```
 
-Install either one or both.
+Install any of them, on its own or beside the others.
 
 **Codex** reads the same tree: point it at `.agents/plugins/marketplace.json`, or at
 `plugins/<name>/.codex-plugin/plugin.json` for one plugin on its own. Both are generated from the
@@ -77,7 +82,8 @@ Removing the old `unity-dev` marketplace also uninstalls the old `unity-dev@unit
 
 ### Requirements
 
-- **Required:** Claude Code or Codex; a Unity 6 project for `unity-dev`; Python 3.10 or newer for the scripts, with
+- **Required:** Claude Code or Codex; a Unity 6 project for `unity-dev`; for `godot-dev`, a Godot 4 project and the Godot
+  binary its scripts run headless (the standard build, found through `GODOT_BIN` or `--godot`); Python 3.10 or newer for the scripts, with
   NumPy and Pillow for the ones that read images or audio.
 - **Optional, for `game-assets` only:** Blender, in a version your Auto-Rig Pro
   release supports (`character-autorig` explains); Auto-Rig Pro, a paid add-on by Artell: please
@@ -91,12 +97,12 @@ Removing the old `unity-dev` marketplace also uninstalls the old `unity-dev@unit
 - **Optional, for video:** ffmpeg, for anything that writes one (previews, reels, sprites from video).
 - **Optional, for devices:** a Mac with Xcode 15 or newer for iOS; the Android SDK for Android.
 
-`unity-dev` needs none of the asset-pipeline or video tools; a phone build needs only what
+`unity-dev` and `godot-dev` need none of the asset-pipeline or video tools; a phone build needs only what
 that platform already asks for.
 
 ## See it work
 
-*Some of these span both plugins: each arrow names a skill, and the Skills section below says which plugin carries it.*
+*Some of these span two plugins: each arrow names a skill, and the Skills section below says which plugin carries it.*
 
 ### See the game before code
 
@@ -307,25 +313,27 @@ flowchart LR
 ```
 
 - **Lands on the right method from your words.** Each skill opens with a table of symptoms in
-  plain language, and four start-here skills route any gameplay, UI, character or backend request.
-- **Runs code, not advice.** 130+ Python scripts, 200+ C# files and 50+ templates you copy into
+  plain language, and five start-here skills route any gameplay request (in Unity or Godot) and any UI, character or
+  backend request.
+- **Runs code, not advice.** 180+ Python scripts, 200+ C# files, 40+ GDScript files and 70+ templates you copy into
   your project instead of retyping notes.
 - **Proves it.** Methods end in a check you can read: a probe snapshot, a journey test, a re-imported FBX,
-  a device log.
+  a device log, a headless Godot run judged by its error lines.
 - **Light on context, and each plugin stands alone.** A `SKILL.md` only routes; depth loads when the
   situation needs it. Skills hand off to each other through their Scope sections, and each `game-assets`
   skill hands its engine-neutral files to an engine plugin through its `reference/engine-handoff.md`,
-  one table of what goes where. Neither
-  plugin needs the other, and no code crosses from one to the other: the gates forbid it. A few
+  one table of what goes where. No
+  plugin needs another, and no code crosses from one to another: the gates forbid it. A few
   rigging and motion scripts call scripts in a sibling skill of the same plugin;
   [`tools/cross-skill-deps.txt`](tools/cross-skill-deps.txt) lists them, so install that plugin whole.
 
 ## Skills
 
 > [!TIP]
-> Not sure where to start? Use `unity-gameplay` for any gameplay request, `unity-game-ui` for any
-> UI request, `game-character-pipeline` for a rigged character made from an image, and
-> `unity-live-services` for any backend, online or monetisation request.
+> Not sure where to start? Use `unity-gameplay` for any gameplay request in Unity and
+> `godot-gameplay` for any in Godot, `unity-game-ui` for any Unity UI request,
+> `game-character-pipeline` for a rigged character made from an image, and `unity-live-services`
+> for any backend, online or monetisation request.
 
 ### game-assets
 
@@ -489,6 +497,94 @@ Unity 6 development, from the first brief to a build on a phone.
 | [`unity-ads-levelplay`](plugins/unity-dev/skills/unity-ads-levelplay/SKILL.md) | No ads, or a build broken by ad dependencies: LevelPlay, consent before init |
 | [`unity-multiplayer-services`](plugins/unity-dev/skills/unity-multiplayer-services/SKILL.md) | How players get into a game together, from join codes to host migration |
 | [`unity-vivox`](plugins/unity-dev/skills/unity-vivox/SKILL.md) | A voice join that succeeds while nobody hears: Vivox chat, sign-in to push-to-talk |
+
+</details>
+
+### godot-dev
+
+Godot 4 development, from an empty project to an exported build, each step checked headless where Godot allows it.
+
+<details>
+<summary><b>Every stage — terminal, verification & versions</b> — Godot from a terminal, the headless gate, old code in a new engine</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`godot-cli`](plugins/godot-dev/skills/godot-cli/SKILL.md) | Godot from a terminal: headless runs, `-s` scripts and a verdict that never trusts the exit code |
+| [`godot-verify`](plugins/godot-dev/skills/godot-verify/SKILL.md) | Proving a change works headless: every script, scene and shader loaded, scenes run for N frames, PASS or FAIL read from the output |
+| [`godot-version-guard`](plugins/godot-dev/skills/godot-version-guard/SKILL.md) | Godot 3 code in a Godot 4 project: `yield`, `onready` and `KinematicBody2D` found, converted and checked against the API |
+
+</details>
+
+<details>
+<summary><b>Concept</b> — day-one project setup, the language, scene files, gameplay routing</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`godot-new-project`](plugins/godot-dev/skills/godot-new-project/SKILL.md) | Day-one settings, the input map, and which `.uid` and `.import` files to commit, checked by a headless import |
+| [`godot-gdscript`](plugins/godot-dev/skills/godot-gdscript/SKILL.md) | GDScript that fails loudly: static types, warnings as errors, signals and `await` that do not hang |
+| [`godot-csharp`](plugins/godot-dev/skills/godot-csharp/SKILL.md) | C# with Godot's .NET build: solution layout, signals, exported properties, calls to and from GDScript, written as guidance (the checks run the standard build) |
+| [`godot-scene-files`](plugins/godot-dev/skills/godot-scene-files/SKILL.md) | `.tscn` and `.tres` edited as text without breaking ids, uids or instanced scenes; scenes built from a script |
+| [`godot-gameplay`](plugins/godot-dev/skills/godot-gameplay/SKILL.md) | **Start here** for any Godot gameplay request: it fingerprints the project and routes the work |
+
+</details>
+
+<details>
+<summary><b>3C prototype</b> — input, camera, 2D and 3D controllers, animation, physics, play harness</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`godot-input`](plugins/godot-dev/skills/godot-input/SKILL.md) | A jump that is missed or fires twice: actions read once per physics tick, rebinding saved |
+| [`godot-camera`](plugins/godot-dev/skills/godot-camera/SKILL.md) | A Camera2D or Camera3D that jitters, shows outside the level or clips through walls |
+| [`godot-2d-controller`](plugins/godot-dev/skills/godot-2d-controller/SKILL.md) | A CharacterBody2D platformer or top-down motor: coyote time, jump buffer, slopes, one-way platforms |
+| [`godot-3d-controller`](plugins/godot-dev/skills/godot-3d-controller/SKILL.md) | A CharacterBody3D on slopes and steps: third person, first person, a lane runner, click-to-move |
+| [`godot-animation`](plugins/godot-dev/skills/godot-animation/SKILL.md) | An AnimationTree stuck in a state, or feet that slide: state machines, blend spaces, root motion |
+| [`godot-physics`](plugins/godot-dev/skills/godot-physics/SKILL.md) | `body_entered` never fires, a fast body tunnels or a raycast misses, in 2D or 3D |
+| [`godot-play-harness`](plugins/godot-dev/skills/godot-play-harness/SKILL.md) | Make the game drivable: boot into a situation, drive input from a script, one timeline per run |
+
+</details>
+
+<details>
+<summary><b>Vertical slice — worlds and flow</b> — tile levels, the 2D and 3D look, scenes and saves</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`godot-tilemap`](plugins/godot-dev/skills/godot-tilemap/SKILL.md) | A TileMapLayer level from a sheet or from data: atlases, terrains, physics and navigation layers |
+| [`godot-2d-rendering`](plugins/godot-dev/skills/godot-2d-rendering/SKILL.md) | A sprite drawn behind the wrong one, a 2D light or a canvas shader, pixel art that must stay crisp |
+| [`godot-rendering-3d`](plugins/godot-dev/skills/godot-rendering-3d/SKILL.md) | A dark or flat 3D scene: renderer, Environment, lights, shadows, GI and materials |
+| [`godot-scene-flow`](plugins/godot-dev/skills/godot-scene-flow/SKILL.md) | Scene changes, loading screens, pause and versioned saves to `user://` behind one autoload |
+
+</details>
+
+<details>
+<summary><b>Vertical slice — UI</b> — layout, themes, focus and languages</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`godot-ui`](plugins/godot-dev/skills/godot-ui/SKILL.md) | A HUD or menu that breaks at another window size, in another language or on a gamepad |
+
+</details>
+
+<details>
+<summary><b>Production — assets</b> — 3D models, rigged characters, sprites, 2D rigs, audio</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`godot-3d-models`](plugins/godot-dev/skills/godot-3d-models/SKILL.md) | A glTF into the game: import settings, collision and LODs, audited against a budget row |
+| [`godot-rigged-character`](plugins/godot-dev/skills/godot-rigged-character/SKILL.md) | A rigged GLB from `game-assets` retargeted on import to Godot's humanoid profile, with clips, props and spring bones |
+| [`godot-2d-sprites`](plugins/godot-dev/skills/godot-2d-sprites/SKILL.md) | `frames.json` or a sheet turned into SpriteFrames and an AnimatedSprite2D, crisp for pixel art |
+| [`godot-2d-rig`](plugins/godot-dev/skills/godot-2d-rig/SKILL.md) | A layered `rig2d.json` character as a Skeleton2D scene with weighted parts and 2D IK |
+| [`godot-audio`](plugins/godot-dev/skills/godot-audio/SKILL.md) | Sound that is silent, late or clipping: buses, 2D and 3D players, music loops, import settings |
+
+</details>
+
+<details>
+<summary><b>Polish & shipping</b> — tests, profiling, export</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`godot-testing`](plugins/godot-dev/skills/godot-testing/SKILL.md) | GDScript unit tests headless with no add-on, each error pinned to its test, exit codes for CI |
+| [`godot-profiling`](plugins/godot-dev/skills/godot-profiling/SKILL.md) | What a slow frame is doing, as monitor windows compared before and after a change |
+| [`godot-export`](plugins/godot-dev/skills/godot-export/SKILL.md) | Export presets checked and a `.pck` packed and run headless; desktop, web and mobile builds with templates |
 
 </details>
 

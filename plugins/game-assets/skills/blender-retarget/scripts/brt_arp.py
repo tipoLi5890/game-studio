@@ -25,6 +25,7 @@ it needs is missing.
     brt_arp.run({"op": "pipeline", "mesh": "Runner", "markers": "//rig/runner.markers.json",
                  "fbx": "//export/runner.fbx"})
     brt_arp.run({"op": "export", "armature": "RunnerRig", "fbx": "//export/runner.fbx"})
+    brt_arp.run({"op": "export", "armature": "RunnerRig", "engine": "godot", "glb": "//export/runner.glb"})
     brt_arp.run({"op": "retarget", "armature": "RunnerRig", "dry_run": True,
                  "map": {"c_root_master.x": "Hips", "c_arm_fk.l": "LeftArm", "c_forearm_fk.l": "LeftForeArm"},
                  "exclude": ["LeftHand", "RightHand"], "family": "courier-pack",
@@ -129,13 +130,15 @@ pipeline  one call from a prepared mesh to a skeleton JSON, no window (`blender 
           needs a window, and character-autorig's arp_smart.py runs it beforehand; its finger and
           face references reach this op through the markers. `mesh`, `markers`
           (an arp_markers.py result from the character-autorig skill, or its path), `fbx` (the
-          file the export writes); optional `armature` (default "<mesh>Rig"; an existing
+          file the export writes; `glb` with engine godot); optional `engine` ("unity", the
+          default, or "godot": as for `export`), `armature` (default "<mesh>Rig"; an existing
           object of that name refuses with rig_exists), `preset` ("human"), `spine_count`
           (the add-on's Count, which includes its root: 4 = three spine bones; default the
           markers' arp_spine_count), the bind keys and `option_names` as for `bind`,
           `max_influences` (4) and `limit_influences` (True), `units_x100` (True, the add-on's
-          default for Unity), `skeleton_out` (default <fbx>.skeleton.json). Refuses, changing
-          nothing, a mesh with an Armature modifier (already_bound), one whose scale or
+          default for Unity; False for godot: the glTF in metres), `skeleton_out` (default
+          <stem>.skeleton.json beside the FBX, <stem>.glb.skeleton.json beside the GLB). Refuses, changing nothing, an engine with no row
+          (engine_unknown, first), a mesh with an Armature modifier (already_bound), one whose scale or
           rotation is not applied (transform_not_applied), markers without arp_refs or a
           required reference bone, a `ref_rolls` entry that is not a number for a bone arp_refs
           places, or a `facial` that is not a boolean (markers_invalid), an exporter scene setting the add-on
@@ -154,14 +157,15 @@ pipeline  one call from a prepared mesh to a skeleton JSON, no window (`blender 
           world axes, as Go! leaves them) gets that roll, its mirrored .r twin the mirrored one;
           every other bone keeps the preset's roll direction, turned with the hand
           for hand and finger bones; Match to Rig; bind as `bind` does; limit every vertex to
-          `max_influences` deform weights and normalise (Unity keeps 4 by default); export
-          with the add-on's FBX exporter for Unity, humanoid, the master trajectory c_traj as
+          `max_influences` deform weights and normalise (Unity keeps 4 by default, one glTF joint
+          set holds 4); export with the engine's exporter as `export` does (default the add-on's
+          FBX exporter for Unity), humanoid, the master trajectory c_traj as
           the root bone, and with a face its Full Facial on (otherwise the exporter moves the
           secondary face bones' weights onto head.x and the jaw after the limit, one weight too
           many) (scene settings set for the call and put back); import the file again,
           write its skeleton (skeleton/1, armature space in metres, Z up; `deform` is true for a
           bone some vertex is weighted to, since the FBX importer marks every bone deform; each
-          tail where the importer puts it without secondary-chain cc_ bones, which would lengthen
+          tail where the FBX importer puts it without secondary-chain cc_ bones, which would lengthen
           the bone they hang from) and take the import back. Gates arp.rig_appended, arp.spine_bones (== Count - 1),
           arp.face_added (with `facial` or ears: the limb added reference bones),
           arp.refs_placed (every name exists on the rig, the face's included, each end within
@@ -172,17 +176,36 @@ pipeline  one call from a prepared mesh to a skeleton JSON, no window (`blender 
           (<= max_influences). A failed gate before the bind stops the call and removes the rig
           it appended (rolled_back); after the bind the mesh keeps its groups. `next` is the
           contract check: contract_map.py map <skeleton> --map arp --require contract
-          --min-fingers 30. The record carries
+          --min-fingers 30 (and --godot-out <stem>.bone-names.json for godot). The record carries
           licence {source: "auto-rig-pro", territory: "worldwide"}.
 export    the pipeline's export and read-back again, for a rig it bound whose weights were
-          repaired since (brt_weights): `armature` (the bound rig), `fbx`, optional `mesh` (one
-          name or a list; default every mesh whose Armature modifier targets the rig),
-          `max_influences` (4), `limit_influences` (True: limit and normalise again, as a
-          transfer can add a fifth weight), `units_x100` (True), `skeleton_out`, `engine`
-          ("unity", the default: the exporter and scene settings of that engine's _ENGINE_EXPORT
-          row; given, the result's `export` names it). The same
-          scene settings (Unity, humanoid, c_traj root, Full Facial for a rig with a face), the same skeleton/1 file and the same
-          record licence as `pipeline`. Refuses engine_unknown (an engine with no row),
+          repaired since (brt_weights): `armature` (the bound rig), `fbx` (`glb` for godot),
+          optional `mesh` (one name or a list; default every mesh whose Armature modifier targets
+          the rig), `max_influences` (4), `limit_influences` (True: limit and normalise again, as a
+          transfer can add a fifth weight), `units_x100`, `skeleton_out`, `engine` (the exporter
+          and scene settings of that engine's _ENGINE_EXPORT row; given, the result's `export`
+          names it; pipeline takes the same):
+            "unity" (the default): the add-on's FBX exporter, engine Unity, humanoid, c_traj
+              root, Units x100 (`units_x100` True); writes `fbx`.
+            "godot": the add-on's glTF exporter (arp.arp_export_gltf_panel), engine Godot,
+              humanoid, c_traj root, Rename for Godot off (the add-on's rename moves a face's
+              bones to names outside Godot's humanoid profile, and the file would no longer read
+              as contract_map's arp preset), its glTF Units x100 off (`units_x100` False: metres);
+              Bake Animations on, type Actions, Only Active off (the add-on's default bakes the
+              active action alone), the first slot, each action's own frame range, every clip from
+              frame 0, one file of format GLB, no actions list or name filter: each action of the
+              file keyed on bones, of this rig or another armature, becomes one clip of the GLB
+              under the action's name. Writes `glb` (a binary .glb), then rewrites its extras
+              without the scene's path settings (string settings of subtype FILE_PATH or DIR_PATH:
+              the add-on writes the export's absolute path there as arp_ge_fp) and each clip's
+              brt_source_file; `export.extras_removed` lists the keys removed, `export.clips`
+              {name: seconds} the GLB's clips. Read back with
+              Blender's glTF importer, its scene extras not copied onto the open scene, into
+              <stem>.glb.skeleton.json (its tails are that importer's guess: glTF stores none;
+              contract_map's gates read heads). `next` adds contract_map's --godot-out, which
+              names Godot's profile bones.
+          Full Facial for a rig with a face, the same skeleton/1 file and the same record licence
+          as `pipeline`. Refuses engine_unknown (an engine with no row),
           operator_missing (no exporter of that row), export_path_missing, not_bound (no mesh holds a
           deform weight of the rig), export_setting_missing and no_view3d_area, changing
           nothing. Gates arp.vertices_without_group, arp.export_written, arp.export_armatures,
@@ -204,6 +227,7 @@ import inspect
 import json
 import math
 import os
+import struct
 import sys
 
 import bpy
@@ -216,7 +240,7 @@ OPERATORS = ("id.go_detect", "arp.match_to_rig", "arp.bind_to_rig", "arp.retarge
              "arp.freeze_armature", "arp.build_bones_list", "arp.redefine_rest_pose",
              "arp.copy_bone_rest", "arp.save_pose_rest", "arp.import_config_preset",
              "arp.import_config", "arp.append_arp", "arp.show_limb_params",
-             "arp.arp_export_fbx_panel", "arp.add_limb")
+             "arp.arp_export_fbx_panel", "arp.arp_export_gltf_panel", "arp.add_limb")
 _REMAP = ("arp.freeze_armature", "arp.build_bones_list", "arp.redefine_rest_pose",
           "arp.copy_bone_rest", "arp.save_pose_rest", "arp.retarget")
 # keyword arguments retarget hands each operator; checked against its RNA before any change
@@ -1369,9 +1393,38 @@ _REQUIRED_REFS = ("root_ref.x", "neck_ref.x", "head_ref.x", "shoulder_ref.l", "a
                   "forearm_ref.l", "hand_ref.l", "thigh_ref.l", "leg_ref.l", "foot_ref.l", "toes_ref.l")
 # scene settings of the add-on's exporter: Unity, humanoid, the master trajectory as the root bone
 _EXPORT_SCENE = {"arp_engine_type": 'UNITY', "arp_export_rig_type": 'HUMANOID', "arp_ge_master_traj": True}
-# op export's `engine` -> the add-on's exporter (an OPERATORS name, so _probe resolves it) and the scene
-# settings it reads. An engine without a row refuses engine_unknown.
-_ENGINE_EXPORT = {"unity": {"operator": "arp.arp_export_fbx_panel", "scene": _EXPORT_SCENE}}
+# the same for Godot, with the add-on's Rename for Godot off: it renames the body bones to Godot's
+# humanoid profile but a face's to names outside it (c_jawbone, Leftc_eye), and the file no longer reads
+# as contract_map's arp preset. Off, the GLB keeps the FBX's names; contract_map --godot-out derives the
+# profile names from them.
+_GODOT_SCENE = {"arp_engine_type": 'GODOT', "arp_export_rig_type": 'HUMANOID', "arp_ge_master_traj": True,
+                "arp_rename_for_godot": False,
+                # the library: every action baked onto the deform bones as its own clip, named as the action
+                # (the add-on's default bakes the active one only), each over its own frames and starting at
+                # 0 in the file; one .glb, no actions list or name filter choosing a subset. Bake type is set
+                # before the frame range: putting back an NLA bake type moves the range, which then follows.
+                "arp_bake_anim": True, "arp_bake_type": 'ACTIONS', "arp_bake_only_active": False,
+                "arp_bake_only_active_slot": True, "arp_frame_range_type": 'FULL',
+                "arp_ge_gltf_anim_start_zero": True, "arp_export_use_actlist": False,
+                "arp_export_name_string": "", "arp_export_separate_fbx": False, "arp_ge_gltf_format": 'GLB'}
+# ops export's and pipeline's `engine` -> the add-on's exporter (an OPERATORS name, so _probe resolves
+# it), the scene settings it reads, the scene setting `units_x100` drives with its default (the FBX in
+# centimetres for Unity; the glTF in metres), the param naming the file with its suffix, and the
+# default skeleton file's suffix after the file's stem (the GLB's its own, so an FBX and a GLB of one
+# stem never overwrite each other's). `strip_paths`: the glTF exporter writes the scene's settings into
+# the scene's extras, the add-on's arp_ge_fp (the export's absolute path) among them, and each action's
+# custom properties into its animation's, retarget's brt_source_file among them; the GLB is rewritten
+# without the scene's path settings and _PATH_EXTRAS, and the result lists its clips. An engine without
+# a row refuses engine_unknown.
+_ENGINE_EXPORT = {"unity": {"operator": "arp.arp_export_fbx_panel", "scene": _EXPORT_SCENE,
+                            "units": ("arp_units_x100", True), "file": ("fbx", ".fbx"),
+                            "skeleton": ".skeleton.json"},
+                  "godot": {"operator": "arp.arp_export_gltf_panel", "scene": _GODOT_SCENE,
+                            "units": ("arp_ge_gltf_unitsx100", False), "file": ("glb", ".glb"),
+                            "skeleton": ".glb.skeleton.json", "strip_paths": True,
+                            "names_out": "--godot-out"}}   # contract_map's flag the `next` hint adds
+# extras naming a file on the exporting machine, per glTF array: the source file retarget stamps on a clip
+_PATH_EXTRAS = {"animations": ("brt_source_file",)}
 _LICENCE = {"source": "auto-rig-pro", "territory": "worldwide"}
 # the face on the head limb (arp.show_limb_params), the set Go! makes: no teeth, tongue or eye targets
 _FACIAL = {"limb_type": "head", "facial": True, "facial_teeth": False, "facial_tongue": False,
@@ -1657,11 +1710,23 @@ def chain_free_tails(bones, prefix="cc_", tol=1e-4):
 # <<< shared:chain_tails
 
 
-def _reimport(fbx: str) -> tuple[dict | None, dict, str | None]:
-    """Import the FBX, read its skeleton and skin, take the import back. (skeleton, stats, error)."""
+def _gltf_import_options() -> dict:
+    """The glTF importer copies the file's scene extras onto the open scene as custom properties, which
+    the take-back does not remove: off, where the importer declares the option."""
+    declared = {p.identifier for p in bpy.ops.import_scene.gltf.get_rna_type().properties}
+    return {"import_scene_extras": False} if "import_scene_extras" in declared else {}
+
+
+def _reimport(path: str) -> tuple[dict | None, dict, str | None]:
+    """Import the exported file (an FBX, or a .glb with Blender's glTF importer), read its skeleton and
+    skin, take the import back. (skeleton, stats, error)."""
     sub = C.Tracker()
+    gltf = path.lower().endswith(".glb")
     try:
-        bpy.ops.import_scene.fbx(filepath=fbx)
+        if gltf:
+            bpy.ops.import_scene.gltf(filepath=path, **_gltf_import_options())
+        else:
+            bpy.ops.import_scene.fbx(filepath=path)
         objects = sub.new("objects")
         rigs = [o for o in objects if o.type == 'ARMATURE']
         if len(rigs) != 1:
@@ -1678,11 +1743,73 @@ def _reimport(fbx: str) -> tuple[dict | None, dict, str | None]:
                   "head": [round(x, 6) for x in mw @ b.head_local],
                   "tail": [round(x, 6) for x in mw @ Vector(tails[b.name])],
                   "deform": b.name in used} for b in rig.data.bones]
-        skeleton = {"schema": "skeleton/1", "source": "auto-rig-pro export (FBX re-import)",
+        skeleton = {"schema": "skeleton/1", "source": f"auto-rig-pro export ({'glTF' if gltf else 'FBX'} re-import)",
                     "up": "+Z", "forward": "-Y", "units": "m", "bones": bones}
         return skeleton, {"armatures": 1, "armature_scale": list(rig.scale), "meshes": stats}, None
     finally:
         sub.rollback()
+
+
+def _path_settings(scene) -> set:
+    """The scene's file and folder path settings: string properties of subtype FILE_PATH or DIR_PATH."""
+    return {p.identifier for p in scene.bl_rna.properties
+            if p.type == 'STRING' and p.subtype in ('FILE_PATH', 'DIR_PATH')}
+
+
+def _glb(path: str) -> tuple[dict, bytes]:
+    """(the JSON document, the bytes after the JSON chunk) of a binary glTF 2.0; ValueError otherwise."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if len(data) < 20:
+        raise ValueError(f"{path}: not a binary glTF (too short)")
+    magic, version, length = struct.unpack_from("<4sII", data, 0)
+    size, kind = struct.unpack_from("<I4s", data, 12)
+    if magic != b"glTF" or version != 2 or length != len(data) or kind != b"JSON" or 20 + size > len(data):
+        raise ValueError(f"{path}: not a binary glTF 2.0 with its JSON chunk first")
+    return json.loads(data[20:20 + size].decode("utf-8")), data[20 + size:]
+
+
+def strip_extras(path: str, keys: dict) -> list[str]:
+    """Remove keys[kind] from the extras of every item of the binary glTF's `kind` array ("scenes",
+    "animations", ...) at `path`; returns the keys removed.
+
+    Only the JSON chunk changes: it is written again, padded with spaces to 4 bytes, and the header's
+    length follows; the chunks after it are kept byte for byte, and the file is replaced in one rename.
+    Nothing to remove leaves the file as it was. A file that is not a binary glTF 2.0 with its JSON
+    chunk first raises ValueError."""
+    doc, rest = _glb(path)
+    removed = set()
+    for kind, names in keys.items():
+        for item in doc.get(kind) or []:
+            extras = item.get("extras")
+            hit = set(names) & set(extras) if isinstance(extras, dict) else set()
+            for key in hit:
+                del extras[key]
+            if hit and not extras:
+                del item["extras"]
+            removed |= hit
+    if not removed:
+        return []
+    text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    text += b" " * (-len(text) % 4)
+    head = struct.pack("<4sII", b"glTF", 2, 20 + len(text) + len(rest)) + struct.pack("<I4s", len(text), b"JSON")
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as handle:
+        handle.write(head + text + rest)
+    os.replace(tmp, path)
+    return sorted(removed)
+
+
+def glb_clips(path: str) -> dict:
+    """{animation name: seconds} of a binary glTF: each animation's last key time (the `max` glTF
+    requires on an animation's input accessor)."""
+    doc, _ = _glb(path)
+    accessors = doc.get("accessors") or []
+    out = {}
+    for i, anim in enumerate(doc.get("animations") or []):
+        ends = [(accessors[s["input"]].get("max") or [0.0])[0] for s in anim.get("samplers") or []]
+        out[anim.get("name") or f"animation_{i}"] = round(float(max(ends, default=0.0)), 4)
+    return out
 
 
 def _scene_settings(scene, wanted: dict) -> tuple[dict, list]:
@@ -1693,34 +1820,38 @@ def _scene_settings(scene, wanted: dict) -> tuple[dict, list]:
 
 
 def _export_and_read(params: dict, ids: dict, override: dict, scene, export: dict, rig, meshes: list,
-                     fbx: str, limit: int, gates: list, out: dict,
-                     exporter: str = _ENGINE_EXPORT["unity"]["operator"]) -> None:
-    """Export the rig and its meshes with the add-on's FBX exporter `exporter` (the scene settings in
-    `export` set for the call and put back), import the file again, write its skeleton and take
+                     path: str, limit: int, gates: list, out: dict, row: dict = _ENGINE_EXPORT["unity"]) -> None:
+    """Export the rig and its meshes with the add-on's exporter of the engine `row` (the scene settings
+    in `export` set for the call and put back; with the row's `strip_paths`, the paths then removed
+    from the file's extras and its clips listed), import the file again, write its skeleton and take
     the import back. Appends the export gates to `gates` and the results to `out`."""
     previous, _ = _scene_settings(scene, export)
     renamed = []
     try:
         for name, value in export.items():
             setattr(scene, name, value)
-        if os.path.exists(fbx):
-            os.remove(fbx)
+        if os.path.exists(path):
+            os.remove(path)
         renamed = _name_packed_images(meshes)
         _select_only([rig, *meshes], rig)
-        _call(ids[exporter], override, filepath=fbx)
+        _call(ids[row["operator"]], override, filepath=path)
     finally:
-        for image, path in renamed:
-            image.filepath_raw = path
+        for image, old in renamed:
+            image.filepath_raw = old
         for name, value in previous.items():
             with contextlib.suppress(AttributeError, TypeError, ValueError):
                 setattr(scene, name, value)
         _object_mode()
-    size = os.path.getsize(fbx) if os.path.exists(fbx) else 0
+    glb = {}
+    if row.get("strip_paths") and os.path.exists(path):
+        glb["extras_removed"] = strip_extras(path, {"scenes": _path_settings(scene), **_PATH_EXTRAS})
+        glb["clips"] = glb_clips(path)
+    size = os.path.getsize(path) if os.path.exists(path) else 0
     gates.append(C.gate("arp.export_written", size, "> 0", size > 0))
-    out["export"] = {"fbx": fbx, "bytes": size, "scene_settings": export}
+    out["export"] = {row["file"][0]: path, "bytes": size, "scene_settings": export, **glb}
     if not size:
         return
-    skeleton, stats, err = _reimport(fbx)
+    skeleton, stats, err = _reimport(path)
     out["reimport"] = stats
     gates.append(C.gate("arp.export_armatures", stats.get("armatures"), 1, err is None))
     if err is not None:
@@ -1730,17 +1861,19 @@ def _export_and_read(params: dict, ids: dict, override: dict, scene, export: dic
     gates.append(C.gate("arp.export_unweighted", loose, 0, loose == 0))
     gates.append(C.gate("arp.export_max_influences", most, limit, most <= limit))
     out["skeleton_bones"] = len(skeleton["bones"])
-    path = os.path.abspath(bpy.path.abspath(params.get("skeleton_out") or fbx[:-4] + ".skeleton.json"))
+    stem = os.path.splitext(path)[0]
+    path = os.path.abspath(bpy.path.abspath(params.get("skeleton_out") or stem + row["skeleton"]))
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(skeleton, handle, indent=1)
     out["skeleton"] = path
     out["next"] = (f"python3 <blender-retarget>/scripts/contract_map.py map {path} "
-                   "--map arp --require contract --min-fingers 30")
+                   "--map arp --require contract --min-fingers 30"
+                   + (f" {row['names_out']} {stem}.bone-names.json" if row.get("names_out") else ""))
 
 
 def _limit_influences(meshes: list, limit: int) -> None:
-    """Unity keeps 4 weights per vertex by default and renormalises; do it here, where the deform
-    gate sees it, over deform bones only."""
+    """Unity keeps 4 weights per vertex by default, and one glTF joint set holds 4; limit and
+    renormalise here, where the deform gate sees it, over deform bones only."""
     for mesh in meshes:
         _select_only([mesh], mesh)
         bpy.ops.object.vertex_group_limit_total(group_select_mode='BONE_DEFORM', limit=limit)
@@ -1764,6 +1897,33 @@ def _export_engine(params: dict, info: dict) -> tuple[object, dict | None, dict 
     return engine, row, None
 
 
+def _engine_operator(params: dict) -> tuple:
+    """The exporter op pipeline needs before it runs: the `engine` row's (the FBX exporter by default),
+    none for an engine with no row, which _export_engine then refuses."""
+    engine = params.get("engine", "unity")
+    row = _ENGINE_EXPORT.get(engine) if isinstance(engine, str) else None
+    return (row["operator"],) if row else ()
+
+
+def _export_path(params: dict, row: dict) -> tuple[str, str | None]:
+    """(the absolute path of the file the row's param names, None), or ("", the refusal message) when
+    the param is missing or lacks the row's suffix: `fbx` for Unity, `glb` for Godot."""
+    key, suffix = row["file"]
+    path = os.path.abspath(bpy.path.abspath(params.get(key) or "")) if params.get(key) else ""
+    if not path.lower().endswith(suffix):
+        return "", f"`{key}` names the {suffix[1:].upper()} file the export writes"
+    return path, None
+
+
+def _export_settings(row: dict, params: dict, face: bool) -> dict:
+    """The row's scene settings, then its units setting from `units_x100`, then Full Facial for a face."""
+    units, default = row["units"]
+    export = dict(row["scene"], **{units: bool(params.get("units_x100", default))})
+    if face:
+        export.update(_FULL_FACIAL)
+    return export
+
+
 def _export(params: dict, info: dict) -> dict:
     """Re-export a rig the pipeline bound (after a weight repair) with the pipeline's settings."""
     engine, row, refusal = _export_engine(params, info)
@@ -1780,17 +1940,15 @@ def _export(params: dict, info: dict) -> dict:
     else:
         meshes = [o for o in bpy.data.objects if o.type == 'MESH'
                   and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
-    fbx = os.path.abspath(bpy.path.abspath(params.get("fbx") or "")) if params.get("fbx") else ""
-    if not fbx.lower().endswith(".fbx"):
-        return _refuse(params, info, "export_path_missing", "`fbx` names the FBX file the export writes")
+    path, err = _export_path(params, row)
+    if err:
+        return _refuse(params, info, "export_path_missing", err)
     used, _ = _weighted(rig, meshes)
     if not meshes or not used & {b.name for b in rig.data.bones if b.use_deform}:
         return _refuse(params, info, "not_bound",
                        f"no mesh holds weights for a deform bone of {rig.name!r}: bind it first (op pipeline)")
     scene = bpy.context.scene
-    export = dict(row["scene"], arp_units_x100=bool(params.get("units_x100", True)))
-    if _has_face(rig):
-        export.update(_FULL_FACIAL)
+    export = _export_settings(row, params, _has_face(rig))
     _, missing = _scene_settings(scene, export)
     if missing:
         return _refuse(params, info, "export_setting_missing",
@@ -1809,8 +1967,8 @@ def _export(params: dict, info: dict) -> dict:
         loose = sum(_unweighted(m, deform) for m in meshes)
         gates.append(C.gate("arp.vertices_without_group", loose, 0, loose == 0))
         out["influences_limited_to"] = limit if params.get("limit_influences", True) else None
-        _export_and_read(params, info["operator_idnames"], override, scene, export, rig, meshes, fbx, limit,
-                         gates, out, row["operator"])
+        _export_and_read(params, info["operator_idnames"], override, scene, export, rig, meshes, path, limit,
+                         gates, out, row)
         if "engine" in params:
             out["export"]["engine"] = engine
     finally:
@@ -1821,6 +1979,9 @@ def _export(params: dict, info: dict) -> dict:
 
 
 def _pipeline(params: dict, info: dict, tracker: C.Tracker) -> dict:
+    engine, row, refusal = _export_engine(params, info)
+    if refusal is not None:
+        return refusal
     meshes, err = _objects(params, "mesh", 'MESH')
     if err:
         return _refuse(params, info, "object_missing", err)
@@ -1828,9 +1989,9 @@ def _pipeline(params: dict, info: dict, tracker: C.Tracker) -> dict:
     markers, err = _load_markers(params.get("markers"))
     if err:
         return _refuse(params, info, "markers_invalid", err)
-    fbx = os.path.abspath(bpy.path.abspath(params.get("fbx") or "")) if params.get("fbx") else ""
-    if not fbx.lower().endswith(".fbx"):
-        return _refuse(params, info, "export_path_missing", "`fbx` names the FBX file the export writes")
+    path, err = _export_path(params, row)
+    if err:
+        return _refuse(params, info, "export_path_missing", err)
     rig_name = params.get("armature") or f"{mesh.name}Rig"
     if bpy.data.objects.get(rig_name) is not None:
         return _refuse(params, info, "rig_exists",
@@ -1843,9 +2004,7 @@ def _pipeline(params: dict, info: dict, tracker: C.Tracker) -> dict:
                        f"rotation {tuple(mesh.rotation_euler)}: "
                        "apply them first (the contract wants scale 1)")
     scene = bpy.context.scene
-    export = dict(_EXPORT_SCENE, arp_units_x100=bool(params.get("units_x100", True)))
-    if markers.get("facial") is True:
-        export.update(_FULL_FACIAL)
+    export = _export_settings(row, params, markers.get("facial") is True)
     _, missing = _scene_settings(scene, export)
     if missing:
         return _refuse(params, info, "export_setting_missing",
@@ -1948,7 +2107,9 @@ def _pipeline(params: dict, info: dict, tracker: C.Tracker) -> dict:
         gates.append(C.gate("arp.vertices_without_group", loose, 0, loose == 0))
         out["bind"] = {"operator_kwargs": kwargs, "scene_settings": scene_values,
                        "influences_limited_to": limit if params.get("limit_influences", True) else None}
-        _export_and_read(params, ids, override, scene, export, rig, [mesh], fbx, limit, gates, out)
+        _export_and_read(params, ids, override, scene, export, rig, [mesh], path, limit, gates, out, row)
+        if "engine" in params and "export" in out:
+            out["export"]["engine"] = engine
     finally:
         C.restore_state(state)
     result = C.report(params, gates, warnings=warnings, **out)
@@ -1956,10 +2117,12 @@ def _pipeline(params: dict, info: dict, tracker: C.Tracker) -> dict:
     return result
 
 
+# op -> (function, the operators it needs before it runs). pipeline also needs its engine's exporter
+# (_engine_operator: the FBX one by default, the same list as before engines); export checks its own.
 _OPS = {"markers": (_markers, ()), "match": (_match, ("arp.match_to_rig",)),
         "bind": (_bind, ("arp.bind_to_rig",)), "retarget": (_retarget, _REMAP),
         "pipeline": (_pipeline, ("arp.append_arp", "arp.show_limb_params", "arp.match_to_rig",
-                                 "arp.bind_to_rig", "arp.arp_export_fbx_panel")),
+                                 "arp.bind_to_rig")),
         "export": (_export, ())}     # its exporter is the engine's, checked in _export
 
 
@@ -1982,6 +2145,8 @@ def run(params: dict, tracker: C.Tracker) -> dict:
                        "Auto-Rig Pro is not enabled in this Blender: install and enable your own copy "
                        f"(Preferences > Add-ons), then probe again.{hint} Nothing was changed.")
     fn, needed = _OPS[op]
+    if op == "pipeline":
+        needed = needed + _engine_operator(params)
     missing = [n for n in needed if not info["operators"][n]]
     if missing:
         return _refuse(params, info, "operator_missing",

@@ -1,0 +1,100 @@
+; godot-check: runnable frames=90
+; A courier on a greybox rooftop route: a 40 m roof, a 30 degree ramp, a 0.25 m step and a
+; 0.6 m ledge. Third person, movement read against the fixed Camera; the motor reads the
+; built-in ui_left / ui_right / ui_up / ui_down / ui_accept actions; replace them with your own.
+[gd_scene format=3]
+
+[ext_resource type="Script" path="../resources/character_motor_3d.gd" id="1_motor"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_roof"]
+size = Vector3(40, 1, 40)
+
+[sub_resource type="BoxMesh" id="BoxMesh_roof"]
+size = Vector3(40, 1, 40)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ramp"]
+size = Vector3(4, 0.5, 8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ramp"]
+size = Vector3(4, 0.5, 8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_step"]
+size = Vector3(4, 0.25, 4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_step"]
+size = Vector3(4, 0.25, 4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ledge"]
+size = Vector3(4, 0.6, 4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ledge"]
+size = Vector3(4, 0.6, 4)
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_courier"]
+radius = 0.3
+height = 1.8
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_courier"]
+radius = 0.3
+height = 1.8
+
+[node name="Route" type="Node3D"]
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+position = Vector3(0, 10, 0)
+rotation = Vector3(-1.047198, 0, 0)
+
+[node name="Rooftop" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.5, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Rooftop"]
+shape = SubResource("BoxShape3D_roof")
+
+[node name="Look" type="MeshInstance3D" parent="Rooftop"]
+mesh = SubResource("BoxMesh_roof")
+
+[node name="Ramp" type="StaticBody3D" parent="."]
+position = Vector3(-6, 1.78, -7.59)
+rotation = Vector3(0.523599, 0, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Ramp"]
+shape = SubResource("BoxShape3D_ramp")
+
+[node name="Look" type="MeshInstance3D" parent="Ramp"]
+mesh = SubResource("BoxMesh_ramp")
+
+[node name="Step" type="StaticBody3D" parent="."]
+position = Vector3(0, 0.125, -6)
+
+[node name="Shape" type="CollisionShape3D" parent="Step"]
+shape = SubResource("BoxShape3D_step")
+
+[node name="Look" type="MeshInstance3D" parent="Step"]
+mesh = SubResource("BoxMesh_step")
+
+[node name="Ledge" type="StaticBody3D" parent="."]
+position = Vector3(6, 0.3, -6)
+
+[node name="Shape" type="CollisionShape3D" parent="Ledge"]
+shape = SubResource("BoxShape3D_ledge")
+
+[node name="Look" type="MeshInstance3D" parent="Ledge"]
+mesh = SubResource("BoxMesh_ledge")
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 5, 8)
+rotation = Vector3(-0.436332, 0, 0)
+current = true
+
+[node name="Courier" type="CharacterBody3D" parent="." node_paths=PackedStringArray("camera")]
+position = Vector3(0, 0.5, 0)
+script = ExtResource("1_motor")
+camera = NodePath("../Camera")
+
+[node name="Shape" type="CollisionShape3D" parent="Courier"]
+position = Vector3(0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_courier")
+
+[node name="Look" type="MeshInstance3D" parent="Courier"]
+position = Vector3(0, 0.9, 0)
+mesh = SubResource("CapsuleMesh_courier")

@@ -182,19 +182,20 @@ def tail(out: str, n: int = 25) -> str:
     return ''.join(f'\n    {line}' for line in out.rstrip().splitlines()[-n:])
 
 
-# (label, argv, expected exit, patterns the output must contain)
-STEPS = [
-    ('plugins.py lists the mock as an engine plugin', ['tools/plugins.py'], 0,
-     [rf'^{MOCK}: 2 skills, plugins/{MOCK}, engine mock$', r'^3 plugins, ']),
-    ('sync-codex-manifests.py writes its manifests', ['tools/sync-codex-manifests.py'], 0, [r'synced 3 plugin']),
-    ('lint-skills.py', ['tools/lint-skills.py'], 0, [r'in 3 plugins', rf'{MOCK} \d+/']),
-    ('check-consistency.py', ['tools/check-consistency.py'], 0, []),
-    ('check-csharp.py skips the mock plugin\'s C#', ['tools/check-csharp.py'], 0, [r'skipped [1-9]\d* \.cs file']),
-    ('check-links.py', ['tools/check-links.py'], 0, [rf'skills in 3 plugins']),
-    ('check-contracts.py --only flags --only deps --only versions',
-     ['tools/check-contracts.py', '--only', 'flags', '--only', 'deps', '--only', 'versions'], 0, []),
-    ('check-registry.py (control: no copied budget table)', ['tools/check-registry.py'], 0, []),
-]
+def steps(n: int) -> list:
+    """(label, argv, expected exit, patterns the output must contain); n plugins with the mock added."""
+    return [
+        ('plugins.py lists the mock as an engine plugin', ['tools/plugins.py'], 0,
+         [rf'^{MOCK}: 2 skills, plugins/{MOCK}, engine mock$', rf'^{n} plugins, ']),
+        ('sync-codex-manifests.py writes its manifests', ['tools/sync-codex-manifests.py'], 0, [rf'synced {n} plugin']),
+        ('lint-skills.py', ['tools/lint-skills.py'], 0, [rf'in {n} plugins', rf'{MOCK} \d+/']),
+        ('check-consistency.py', ['tools/check-consistency.py'], 0, []),
+        ('check-csharp.py skips the mock plugin\'s C#', ['tools/check-csharp.py'], 0, [r'skipped [1-9]\d* \.cs file']),
+        ('check-links.py', ['tools/check-links.py'], 0, [rf'skills in {n} plugins']),
+        ('check-contracts.py --only flags --only deps --only versions',
+         ['tools/check-contracts.py', '--only', 'flags', '--only', 'deps', '--only', 'versions'], 0, []),
+        ('check-registry.py (control: no copied budget table)', ['tools/check-registry.py'], 0, []),
+    ]
 
 
 def generated_files_ok(repo: pathlib.Path) -> list:
@@ -260,6 +261,7 @@ def main() -> int:
         n = copy_repo(repo)
         skills = add_mock_plugin(repo)
         print(f'copied {n} files to {repo}; added plugins/{MOCK} ({", ".join(skills)})')
+        STEPS = steps(len(load_json(repo / '.claude-plugin' / 'marketplace.json').get('plugins', [])))
         if a.dry_run:
             label, args, expect, patterns = STEPS[0]
             ok = run_step(repo, label, args, expect, patterns, a.timeout)

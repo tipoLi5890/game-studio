@@ -133,5 +133,5 @@ The courier run: `Runner` has a locked anchor, a run sheet, a hammer prop `Malle
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
 `reference/engine-handoff.md`. It audits each imported file against its budget row.

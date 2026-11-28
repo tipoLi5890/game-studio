@@ -91,5 +91,5 @@ pre-review (`codex-visual` → `reference/pre-review.md`) and said yes; S13 reco
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
 `reference/engine-handoff.md`. It measures S0, runs S12, and takes props, 2D characters and the clips.

@@ -8,7 +8,8 @@ clips onto its controls. `brt_arp` drives the user's own installed copy through 
 in six ops: `probe`, `source_bones`, `markers`, `match`, `bind`, `retarget` (parameters in its
 docstring). Two more serve `character-autorig`: `pipeline` rigs a mesh onto the humanoid contract
 in one call, and `export` re-exports a bound rig after a weight repair with the pipeline's settings,
-4-influence limit and licence. The elbow and knee repair recipe is in `character-autorig` →
+4-influence limit and licence. Both take `engine`: an FBX for `unity` (the default), a GLB for
+`godot` (`reference/engine-handoff.md`). The elbow and knee repair recipe is in `character-autorig` →
 `reference/arp-pipeline.md`.
 
 ## When this route fits

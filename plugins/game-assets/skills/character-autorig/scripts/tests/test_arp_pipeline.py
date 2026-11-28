@@ -20,10 +20,16 @@ Failing cases: two spine bones fail the contract tier (UpperChest missing, exit 
 the add-on's own influence count fails arp.export_max_influences; a reference bone the preset
 lacks fails arp.refs_placed and rolls the rig back; markers without a required bone refuse; a
 ref_rolls entry for a bone arp_refs does not place refuses; a second run onto the same rig name refuses.
+Last, a library for Godot: three actions of 24, 16 (from frame 1) and 40 frames keyed on the
+runner's controls and stamped with an absolute brt_source_file, `export` with engine godot: the GLB
+holds exactly those three clips under their names, each as long as its action from 0 (within half a
+frame) as `export.clips` lists them, the wave moving the left arm and not the right, no export or
+source path left in the file, and the rig's active action as before.
 """
 import math
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -133,6 +139,59 @@ def roll_misses(rig, markers) -> dict:
     return out
 
 
+def glb_animations(path) -> tuple[dict, bytes]:
+    """({clip: (duration in seconds, the joints a rotation channel moves)}, the file's bytes) of a .glb."""
+    data = open(path, "rb").read()
+    size = struct.unpack_from("<I", data, 12)[0]
+    doc = json.loads(data[20:20 + size].decode("utf-8"))
+    binary = data[20 + size + 8:]
+
+    def floats(index):
+        acc = doc["accessors"][index]
+        view = doc["bufferViews"][acc["bufferView"]]
+        width = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[acc["type"]]
+        start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        flat = struct.unpack_from(f"<{acc['count'] * width}f", binary, start)
+        return [flat[i:i + width] for i in range(0, len(flat), width)]
+    clips = {}
+    for anim in doc.get("animations", []):
+        moved, end = set(), 0.0
+        for channel in anim["channels"]:
+            sampler = anim["samplers"][channel["sampler"]]
+            end = max(end, max(t[0] for t in floats(sampler["input"])))
+            values = floats(sampler["output"])
+            if channel["target"]["path"] == "rotation" and \
+                    max(max(v[c] for v in values) - min(v[c] for v in values) for c in range(4)) > 1e-3:
+                moved.add(doc["nodes"][channel["target"]["node"]]["name"])
+        clips[anim["name"]] = (end, moved)
+    return clips, data
+
+
+def library_action(rig, name, keys):
+    """An action of `name` on the rig: keys {control: (property, [(frame, value)])}; an ("ik_fk_switch",
+    value) entry is keyed at the action's first frame, as brt_arp's retarget keys a switch."""
+    rig.animation_data_create()
+    action = bpy.data.actions.new(name)
+    action.use_fake_user = True
+    rig.animation_data.action = action
+    for pb in rig.pose.bones:
+        pb.matrix_basis.identity()
+    first = min(f for prop, frames in keys.values() if prop != "ik_fk_switch" for f, _ in frames)
+    for bone, (prop, frames) in keys.items():
+        pb = rig.pose.bones[bone]
+        if prop == "ik_fk_switch":
+            pb["ik_fk_switch"] = frames
+            pb.keyframe_insert('["ik_fk_switch"]', frame=first)
+            continue
+        pb.rotation_mode = 'XYZ'
+        for frame, value in frames:
+            setattr(pb, prop, value)
+            pb.keyframe_insert(prop, frame=frame)
+    action["brt_clip"] = name                    # stamped as retarget stamps a clip, its source an absolute path
+    action["brt_source_file"] = os.path.join(TMP, "clips", name + ".fbx")
+    return action
+
+
 def contract(skeleton, *extra):
     report = os.path.join(TMP, os.path.basename(skeleton) + ".map.json")
     proc = subprocess.run([sys.executable, CONTRACT_MAP, "map", skeleton, "--map", "arp", "--out", report,
@@ -150,7 +209,7 @@ if not probe["addon_present"]:
     for name in ("pipeline on the runner", "contract tier", "deform gate on the export", "export op",
                  "two spine bones", "facial references", "given rolls", "ref_rolls for an unplaced bone",
                  "influences not limited", "unknown reference bone", "markers missing a bone",
-                 "rig name taken"):
+                 "rig name taken", "godot library clips"):
         print(f"SKIP {name}: Auto-Rig Pro is not enabled in this Blender")
 else:
     print(f"Auto-Rig Pro {probe['version']} as {probe['module']}, Blender {'.'.join(map(str, bpy.app.version))}")
@@ -233,6 +292,40 @@ else:
     r5 = B.run({"op": "pipeline", "mesh": body3.name, "markers": markers, "fbx": os.path.join(TMP, "e.fbx"),
                 "armature": "RunnerARig"})
     case("rig name taken: refused", r5.get("reason") == "rig_exists", r5.get("reason"))
+    # last, as the actions it keys are the file's: a Godot export bakes every action of the file
+    rig_a = bpy.data.objects.get(r.get("armature") or "")
+    if rig_a is not None:
+        lengths = {"courier_idle": 24, "courier_run": 16, "courier_wave": 40}
+        library_action(rig_a, "courier_idle", {"c_hand_ik.l": ("ik_fk_switch", 0.0),
+                                                "c_spine_01.x": ("rotation_euler", [(0, (0, 0, 0)), (12, (0.15, 0, 0)),
+                                                                                   (24, (0, 0, 0))]),
+                                                "c_head.x": ("rotation_euler", [(0, (0, 0, 0)), (24, (-0.2, 0, 0))])})
+        library_action(rig_a, "courier_run", {"c_hand_ik.l": ("ik_fk_switch", 0.0),
+                                               "c_foot_ik.l": ("location", [(1, (0, 0, 0)), (9, (0, -0.3, 0)),
+                                                                           (17, (0, 0, 0))])})
+        wave = library_action(rig_a, "courier_wave", {"c_hand_ik.l": ("ik_fk_switch", 1.0),
+                                                      "c_arm_fk.l": ("rotation_euler", [(0, (0, 0, 0)), (20, (0, 0, 1.0)),
+                                                                                        (40, (0, 0, 0.8))])})
+        glb = os.path.join(TMP, "runner_a_clips.glb")
+        rg = B.run({"op": "export", "armature": rig_a.name, "engine": "godot", "glb": glb})
+        clips, data = glb_animations(glb) if os.path.exists(glb) else ({}, b"")
+        fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base
+        print("godot clips:", json.dumps({n: [round(d, 4), sorted(m)] for n, (d, m) in clips.items()}),
+              json.dumps(rg.get("export", {}).get("extras_removed")))
+        case("godot library clips: three clips under their names, each as long as its action from 0, the wave "
+             "on the left arm, no export path in the file, the active action kept",
+             passed(rg) and sorted(clips) == sorted(lengths)
+             and all(abs(clips[n][0] - f / fps) <= 0.5 / fps for n, f in lengths.items())
+             and "arm_stretch.l" in clips["courier_wave"][1] and "arm_stretch.r" not in clips["courier_wave"][1]
+             and sorted(rg["export"].get("clips", {})) == sorted(lengths)
+             and all(abs(rg["export"]["clips"][n] - f / fps) <= 0.5 / fps for n, f in lengths.items())
+             and {"arp_ge_fp", "brt_source_file"} <= set(rg["export"].get("extras_removed", []))
+             and TMP.encode() not in data
+             and os.path.realpath(TMP).encode() not in data and rig_a.animation_data.action == wave,
+             [g for g in rg.get("gates", []) if not g["pass"]] or rg.get("reason")
+             or {n: (round(d * fps, 2), sorted(m)) for n, (d, m) in clips.items()})
+    else:
+        case("godot library clips: the runner's rig exists", False, r.get("reason"))
 
 print(f"{sum(RESULTS)}/{len(RESULTS)} passed")
 sys.exit(0 if all(RESULTS) else 1)

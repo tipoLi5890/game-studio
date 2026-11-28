@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/bone-names-1.json",
   "title": "bone-names/1 — one engine's names for a skeleton's mapped humanoid contract roles",
-  "description": "Derived output. Written by blender-retarget contract_map.py (`map --godot-out`, `--unreal-out`) from the resolved role map (role-map/1) through that engine's column of its engine-name table: one entry per mapped role the column names, in contract order, each role at most once (not expressible here); a role the column does not name is left out. contract_map.py refuses an engine whose column is not filled (exit 1, reason engine_names_missing) and writes nothing; the role map stays the contract, and this file is rebuilt from it, never edited. Read by the engine plugin that imports the skeleton.",
+  "description": "Derived output. Written by blender-retarget contract_map.py (`map --godot-out`, `--unreal-out`) from the resolved role map (role-map/1) through that engine's column of its engine-name table: one entry per mapped role the column names, in contract order, each role at most once (not expressible here); a role the column does not name is left out. The unity and godot columns are filled (godot names are SkeletonProfileHumanoid bones); contract_map.py refuses an engine whose column is not filled (unreal today: exit 1, reason engine_names_missing) and writes nothing. The role map stays the contract, and this file is rebuilt from it, never edited. Read by the engine plugin that imports the skeleton (godot-dev: godot-rigged-character bone_map.py).",
   "type": "object",
   "required": ["schema", "tool", "engine", "preset", "names"],
   "properties": {

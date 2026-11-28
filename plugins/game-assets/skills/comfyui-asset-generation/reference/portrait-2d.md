@@ -3,9 +3,8 @@
 A character picture kept in the pose it was drawn in, made to breathe, sway, blink and talk: the
 figure of a versus screen, a dialogue bust, a title card. Nothing is redrawn but the eyes and the
 mouth, so a three-quarter view, a raised arm and long hair are all fine; a held prop can be cut
-out to move on its own, and an arm or a ponytail can sway (§3). The same Unity side as the
-layered character drives it, in the `unity-dev` plugin: `unity-2d-animation` →
-`reference/auto-rig-2d.md`.
+out to move on its own, and an arm or a ponytail can sway (§3). The engine's 2D rig that drives a
+layered character drives it too (`unity-dev` or `godot-dev`: `reference/engine-handoff.md`).
 
 | The picture is | Use |
 |---|---|
@@ -23,7 +22,8 @@ python3 $S/portrait_rig.py rig vs/fills/source_keyed.png --fills vs/fills/fills.
     --depth vs/depth/depth.npy --neck 590,480 --out vs/layers --psb CourierVS.psb
 ```
 
-Then `AutoRig2D` on the PSB with `vs/layers/rig2d.json` beside it, as for a layered character.
+Then the engine's 2D rig builder on the PSB with `vs/layers/rig2d.json` beside it, as for a layered
+character (`reference/engine-handoff.md`).
 
 - `--head-box` is read off the picture in any viewer; a hand on the hat or a ponytail inside it
   is fine. The edit model sees only that square.
@@ -90,9 +90,10 @@ python3 $S/portrait_rig.py rig vs/fills/source_keyed.png --fills vs/fills/fills.
   bends in place. A part after one that was not cut is not cut either: its fill lacks the earlier
   part. `portrait.part_whole` fails and the notes say which; pass the part as `--soft` to accept.
 - **Names** are one plain word of the person's own. `arm`, `hand`, `upperarm`, `forearm`, `prop`,
-  `hair` and the body's own names are refused: in Unity they carry the layered character's rules.
+  `hair` and the body's own names are refused: they are kept for the layered character's parts
+  (`reference/engine-handoff.md`).
 - **Swing** (`rig2d.json` `sway`): the upper arm 1.2°, the forearm 1.6°, a prop 2.5°, a soft part
-  1.5°, each at its own period; `--sway 0.5` halves them all. `RigDriver2D.sways` holds them.
+  1.5°, each at its own period; `--sway 0.5` halves them all.
 
 ## 4. Gates (`portrait.gate.json`, gate/1)
 
@@ -113,12 +114,14 @@ failed job; 1 a usage error.
 
 ## 5. In the game
 
-- The variant prefab carries `RigDriver2D` (`motion = Idle`: breath and a slow head sway) and
-  `FaceDriver2D` (blink, `idleMotion`, the mouth by voice level or `motion = Talk`).
-- A line of dialogue: set `motion = Talk` (or feed `voiceLevel`) while the line shows.
-- A reaction: `SetExpression`, or key `angleZ` and `bodyAngleX` for a tilt and a lean.
+- At rest the figure idles: breath and a slow head sway, each part's `sway` at its own period,
+  and a blink.
+- A line of dialogue: the talk motion, or the mouth driven by the voice level, while the line shows.
+- A reaction: an expression, or `angleZ` and `bodyAngleX` keyed for a tilt and a lean.
 - Keep `angleX` / `angleY` for small moves. The shift is a few pixels; it reads as attention,
   not as a turned head.
+
+The components that do this, per engine: `reference/engine-handoff.md`.
 
 ## 6. Limits
 

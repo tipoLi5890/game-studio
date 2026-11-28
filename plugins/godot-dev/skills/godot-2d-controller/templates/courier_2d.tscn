@@ -1,0 +1,83 @@
+; godot-check: runnable frames=90
+; A courier on a rooftop route: flat roof, a 30 degree ramp, a one-way Ledge on physics layer 2
+; and a moving platform. The view is the default 1152x648 window with no camera. The motor reads
+; the built-in ui_left / ui_right / ui_accept / ui_down actions; replace them with your own.
+[gd_scene format=3]
+
+[ext_resource type="Script" path="../resources/platformer_motor_2d.gd" id="1_motor"]
+[ext_resource type="Script" path="../resources/moving_platform_2d.gd" id="2_platform"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_roof"]
+size = Vector2(1152, 88)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_ledge"]
+size = Vector2(192, 12)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_platform"]
+size = Vector2(128, 16)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_courier"]
+size = Vector2(20, 40)
+
+[node name="Route" type="Node2D"]
+
+[node name="Rooftop" type="StaticBody2D" parent="."]
+position = Vector2(576, 604)
+
+[node name="Shape" type="CollisionShape2D" parent="Rooftop"]
+shape = SubResource("RectangleShape2D_roof")
+
+[node name="Look" type="Polygon2D" parent="Rooftop"]
+color = Color(0.28, 0.3, 0.36, 1)
+polygon = PackedVector2Array(-576, -44, 576, -44, 576, 44, -576, 44)
+
+[node name="Ramp" type="StaticBody2D" parent="."]
+position = Vector2(760, 560)
+
+[node name="Shape" type="CollisionPolygon2D" parent="Ramp"]
+polygon = PackedVector2Array(0, 0, 160, -92.4, 160, 0)
+
+[node name="Look" type="Polygon2D" parent="Ramp"]
+color = Color(0.36, 0.38, 0.44, 1)
+polygon = PackedVector2Array(0, 0, 160, -92.4, 160, 0)
+
+[node name="Ledge" type="StaticBody2D" parent="."]
+position = Vector2(400, 470)
+collision_layer = 2
+collision_mask = 0
+
+[node name="Shape" type="CollisionShape2D" parent="Ledge"]
+shape = SubResource("RectangleShape2D_ledge")
+one_way_collision = true
+
+[node name="Look" type="Polygon2D" parent="Ledge"]
+color = Color(0.55, 0.42, 0.25, 1)
+polygon = PackedVector2Array(-96, -6, 96, -6, 96, 6, -96, 6)
+
+[node name="Platform" type="AnimatableBody2D" parent="."]
+position = Vector2(120, 430)
+collision_mask = 0
+script = ExtResource("2_platform")
+travel = Vector2(0, -120)
+period = 4.0
+
+[node name="Shape" type="CollisionShape2D" parent="Platform"]
+shape = SubResource("RectangleShape2D_platform")
+
+[node name="Look" type="Polygon2D" parent="Platform"]
+color = Color(0.25, 0.45, 0.55, 1)
+polygon = PackedVector2Array(-64, -8, 64, -8, 64, 8, -64, 8)
+
+[node name="Courier" type="CharacterBody2D" parent="."]
+position = Vector2(400, 520)
+collision_layer = 512
+collision_mask = 3
+script = ExtResource("1_motor")
+one_way_layers = 2
+
+[node name="Shape" type="CollisionShape2D" parent="Courier"]
+shape = SubResource("RectangleShape2D_courier")
+
+[node name="Look" type="Polygon2D" parent="Courier"]
+color = Color(0.92, 0.62, 0.2, 1)
+polygon = PackedVector2Array(-10, -20, 10, -20, 10, 20, -10, 20)

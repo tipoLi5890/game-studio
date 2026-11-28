@@ -4,13 +4,14 @@
 
 <p><b>一组游戏开发 skill，让 Claude Code 和 Codex 像一位严谨的开发者那样工作，并且每一步都拿出证据。</b></p>
 
-<p><i>按需安装的 plugin：game-assets（10 个 skill）和 unity-dev（51 个 skill）。</i></p>
+<p><i>按需安装的 plugin：game-assets（10 个 skill）、unity-dev（51 个 skill）和 godot-dev（28 个 skill）。</i></p>
 
 <p>
 <a href="../plugins/unity-dev/.claude-plugin/plugin.json"><img alt="版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Fgame-studio%2Fmain%2Fplugins%2Funity-dev%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
 <a href="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml/badge.svg"></a>
 <a href="../LICENSE"><img alt="许可证：MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 <img alt="Unity 6" src="https://img.shields.io/badge/Unity-6-black?logo=unity">
+<img alt="Godot 4" src="https://img.shields.io/badge/Godot-4-478cbf?logo=godotengine">
 <img alt="支持 Claude Code · Codex" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-d97757">
 </p>
 
@@ -33,6 +34,8 @@
 | “拿这张跑者的静态图给我做个走路循环。” | `sprite-from-video` 让视频模型把这张静态图原地走起来，每一帧都按模型实际画出的那种绿幕颜色来抠像，靠测量找出循环，再输出画布大小一致的逐帧图和 `frames.json` |
 | “把这张守卫的画稿拆成图层，在 Unity 里绑好骨。” | `comfyui-asset-generation` 把图拆成每个会动的部位一层，补画手臂挡住的地方；`unity-2d-animation` 为 PSB 写入骨骼、网格和权重，不必进 Skinning Editor，长棍和盾牌跟着他的手走 |
 | “帮我装到 iPhone 上，不用打开 Xcode。” | `unity-ios-build` 执行无头构建、一道编译闸门、用你的 Mac 上现有的凭据签名、通过 `devicectl` 安装，并读取 App 的控制台输出 |
+| “我的 Godot 运行退出码是 0——改动到底有没有生效？” | `godot-verify` 以无头方式导入项目，加载每个脚本、场景和着色器，把场景跑 N 帧，再根据 Godot 的错误行和它自己的 sentinel 判定 PASS 或 FAIL，从不看退出码 |
+| “把绑好骨的快递员放进 Godot，用人形骨架。” | `godot-rigged-character` 把资源端的骨骼名转成 BoneMap，写进模型的导入设置，再以无头方式重新导入：骨架带着 Godot 人形骨骼的名字出来，每次导入都会检查 |
 
 ## Plugin 一览
 
@@ -42,8 +45,9 @@
 |---|---|---|---|
 | **game-assets**（10 个 skill） | 与引擎无关的美术与角色工作：概念图与 sprite、由图片生成 3D、贴图、绑好骨并带动作的人形角色、从视频解算动作、资源账本。它把纯文件（FBX、`frames.json`、骨架数据）交给引擎 plugin。 | `game-character-pipeline` | `game-assets@game-studio` |
 | **unity-dev**（51 个 skill） | Unity 6，从空项目一路到真机上验证过的构建：玩法、UI、2D 与 3D 世界、量产、打磨、发布、后端。 | `unity-gameplay`、`unity-game-ui`、`unity-live-services` | `unity-dev@game-studio` |
+| **godot-dev**（28 个 skill） | Godot 4，从空项目一路到导出的构建：玩法、UI、2D 与 3D 世界、`game-assets` 做出的资源、测试、性能分析与导出，只要 Godot 允许都以无头方式检查。 | `godot-gameplay`、`godot-ui`、`godot-verify` | `godot-dev@game-studio` |
 
-Godot、Unreal 和网页游戏（three.js、Phaser）的 plugin 已在计划中。
+Unreal 和网页游戏（three.js、Phaser）的 plugin 已在计划中。
 
 ## 安装
 
@@ -51,9 +55,10 @@ Godot、Unreal 和网页游戏（three.js、Phaser）的 plugin 已在计划中�
 claude plugin marketplace add tipoLi5890/game-studio
 claude plugin install game-assets@game-studio
 claude plugin install unity-dev@game-studio
+claude plugin install godot-dev@game-studio
 ```
 
-两个可以只装其中一个，也可以都装。
+可以只装其中一个，也可以任意组合着装。
 
 **Codex** 读取的是同一套目录：把它指向 `.agents/plugins/marketplace.json`；如果只要单个 plugin，就指向 `plugins/<name>/.codex-plugin/plugin.json`。这些文件都由 Claude 格式的 manifest 生成，所以内容不可能对不上。
 
@@ -76,14 +81,14 @@ claude plugin install unity-dev@game-studio     # Unity 的 skill
 
 ### 环境要求
 
-- **必需**：Claude Code 或 Codex；一个 Unity 6 项目（用 `unity-dev` 时）；运行脚本需要 Python 3.10 或更高版本，读取图像或音频的脚本还需要
+- **必需**：Claude Code 或 Codex；一个 Unity 6 项目（用 `unity-dev` 时）；一个 Godot 4 项目，以及脚本以无头方式运行的 Godot 可执行文件（用 `godot-dev` 时；标准版，通过 `GODOT_BIN` 或 `--godot` 指定）；运行脚本需要 Python 3.10 或更高版本，读取图像或音频的脚本还需要
   NumPy 和 Pillow。
 - **可选，仅 `game-assets` 需要**：Blender，版本要在你所用的 Auto-Rig Pro 版本支持范围内（`character-autorig` 里有说明）；Auto-Rig Pro，
   Artell 开发的付费插件：请在 [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) 或 [Superhive](https://superhivemarket.com/products/auto-rig-pro) 购买正版许可，这也支持它的开发与后续更新；可选的 AI 文件随许可提供，一份许可限一台设备；部署在 GPU 机器上的自建 ComfyUI（或按阶段改用云端 API：fal、Tripo、Meshy、OpenAI，在 `.game-assets/config.toml` 中选择，见 `comfyui-asset-generation` → `reference/backends.md`）；用于 2D 美术的 `codex` CLI；SciPy，`mesh-texture-paint` 和 `comfyui-asset-generation` 的部件、拆层与场景脚本都需要。
 - **可选，用于视频**：ffmpeg，凡是要输出视频的功能都需要它（预览、集锦短片、由视频生成的 sprite）。
 - **可选，用于设备**：iOS 需要一台装有 Xcode 15 或更高版本的 Mac；Android 需要 Android SDK。
 
-`unity-dev` 用不到任何资源管线或视频工具；手机构建只需要该平台本来就要求的那些东西。
+`unity-dev` 和 `godot-dev` 都用不到任何资源管线或视频工具；手机构建只需要该平台本来就要求的那些东西。
 
 ## 看看效果
 
@@ -273,16 +278,16 @@ flowchart LR
     E -->|通过| F["完成，并附上证据"]
 ```
 
-- **听懂你的描述，找到对的方法**：每个 skill 开头都有一张用日常语言写成的症状表，另有四个“从这里开始”的
-  skill 负责分派任何玩法、UI、角色或后端需求。
-- **跑的是代码，不是建议**：130 多个 Python 脚本、200 多个 C# 文件和 50 多个模板，直接复制进你的项目，不用照着笔记重敲。
-- **拿出证据**：每个方法最后都有一项你能读懂的检查，比如探针快照、journey 测试、重新导入的 FBX、设备日志。
-- **占用上下文少，各 plugin 自成一体**：`SKILL.md` 只负责路由，深入的内容等情况需要时才加载。skill 之间通过各自的 Scope 段落互相交接，`game-assets` 的每个 skill 则通过自己的 `reference/engine-handoff.md`（一张说明什么交到哪里的表）把与引擎无关的文件交给引擎 plugin。两个 plugin 彼此都不是必需的，代码也不会跨 plugin 调用：闸门会拦下。少数绑骨与动作脚本会调用同一个 plugin 内相邻 skill 的脚本，清单见 [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt)，所以那个 plugin 要整个装。
+- **听懂你的描述，找到对的方法**：每个 skill 开头都有一张用日常语言写成的症状表，另有五个“从这里开始”的
+  skill 负责分派任何玩法（Unity 或 Godot）、UI、角色或后端需求。
+- **跑的是代码，不是建议**：180 多个 Python 脚本、200 多个 C# 文件、40 多个 GDScript 文件和 70 多个模板，直接复制进你的项目，不用照着笔记重敲。
+- **拿出证据**：每个方法最后都有一项你能读懂的检查，比如探针快照、journey 测试、重新导入的 FBX、设备日志，以及按错误行判定的无头 Godot 运行。
+- **占用上下文少，各 plugin 自成一体**：`SKILL.md` 只负责路由，深入的内容等情况需要时才加载。skill 之间通过各自的 Scope 段落互相交接，`game-assets` 的每个 skill 则通过自己的 `reference/engine-handoff.md`（一张说明什么交到哪里的表）把与引擎无关的文件交给引擎 plugin。任何 plugin 都不依赖其他 plugin，代码也不会跨 plugin 调用：闸门会拦下。少数绑骨与动作脚本会调用同一个 plugin 内相邻 skill 的脚本，清单见 [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt)，所以那个 plugin 要整个装。
 
 ## Skill 一览
 
 > [!TIP]
-> 不知道从哪里开始？任何玩法需求用 `unity-gameplay`，任何 UI 需求用 `unity-game-ui`，从一张图做出绑骨角色用 `game-character-pipeline`，任何后端、联机或商业化需求用 `unity-live-services`。
+> 不知道从哪里开始？Unity 的玩法需求用 `unity-gameplay`，Godot 的用 `godot-gameplay`，Unity 的 UI 需求用 `unity-game-ui`，从一张图做出绑骨角色用 `game-character-pipeline`，任何后端、联机或商业化需求用 `unity-live-services`。
 
 ### game-assets
 
@@ -446,6 +451,94 @@ Unity 6 开发，从第一份简报到真机上的构建。
 | [`unity-ads-levelplay`](../plugins/unity-dev/skills/unity-ads-levelplay/SKILL.md) | 广告不出现，或者广告依赖把构建弄坏：LevelPlay，初始化之前先取得同意 |
 | [`unity-multiplayer-services`](../plugins/unity-dev/skills/unity-multiplayer-services/SKILL.md) | 玩家怎么进到同一局游戏，从加入码到主机迁移 |
 | [`unity-vivox`](../plugins/unity-dev/skills/unity-vivox/SKILL.md) | 进了语音频道却没人听得见：Vivox 聊天，从登录到按键说话 |
+
+</details>
+
+### godot-dev
+
+Godot 4 开发，从空项目到导出的构建，只要 Godot 允许，每一步都以无头方式检查。
+
+<details>
+<summary><b>所有阶段——终端、验证与版本</b>：在终端里用 Godot、无头闸门、新引擎里的旧代码</summary>
+
+| Skill | 什么时候用 |
+|---|---|
+| [`godot-cli`](../plugins/godot-dev/skills/godot-cli/SKILL.md) | 在终端里使用 Godot：无头运行、`-s` 脚本，以及从不相信退出码的判定 |
+| [`godot-verify`](../plugins/godot-dev/skills/godot-verify/SKILL.md) | 以无头方式证明改动有效：加载每个脚本、场景和着色器，把场景跑 N 帧，从输出里读出 PASS 或 FAIL |
+| [`godot-version-guard`](../plugins/godot-dev/skills/godot-version-guard/SKILL.md) | Godot 4 项目里的 Godot 3 代码：找出 `yield`、`onready` 和 `KinematicBody2D`，转换后再对照 API 检查 |
+
+</details>
+
+<details>
+<summary><b>概念</b>：第一天的项目设置、语言、场景文件、玩法分派</summary>
+
+| Skill | 什么时候用 |
+|---|---|
+| [`godot-new-project`](../plugins/godot-dev/skills/godot-new-project/SKILL.md) | 第一天的设置、输入映射，以及哪些 `.uid` 和 `.import` 文件该提交，用一次无头导入来检查 |
+| [`godot-gdscript`](../plugins/godot-dev/skills/godot-gdscript/SKILL.md) | 出错就大声报出来的 GDScript：静态类型、警告当错误、不会卡死的 signal 和 `await` |
+| [`godot-csharp`](../plugins/godot-dev/skills/godot-csharp/SKILL.md) | Godot .NET 版里的 C#：解决方案结构、signal、导出属性、与 GDScript 互相调用；以指导形式写成（检查跑的是标准版） |
+| [`godot-scene-files`](../plugins/godot-dev/skills/godot-scene-files/SKILL.md) | 把 `.tscn` 和 `.tres` 当文本编辑，不弄坏 id、uid 或实例化的场景；用脚本搭建场景 |
+| [`godot-gameplay`](../plugins/godot-dev/skills/godot-gameplay/SKILL.md) | 任何 Godot 玩法需求都**从这里开始**：它先给项目做指纹识别，再分派工作 |
+
+</details>
+
+<details>
+<summary><b>3C 原型</b>：输入、相机、2D 与 3D 控制器、动画、物理、play harness</summary>
+
+| Skill | 什么时候用 |
+|---|---|
+| [`godot-input`](../plugins/godot-dev/skills/godot-input/SKILL.md) | 跳跃有时按了没反应，或者一下跳两次：每个物理帧只读一次动作，改键会保存下来 |
+| [`godot-camera`](../plugins/godot-dev/skills/godot-camera/SKILL.md) | Camera2D 或 Camera3D 抖动、拍到关卡外面，或者穿墙 |
+| [`godot-2d-controller`](../plugins/godot-dev/skills/godot-2d-controller/SKILL.md) | CharacterBody2D 的平台跳跃或俯视角 motor：土狼时间、跳跃缓冲、斜坡、单向平台 |
+| [`godot-3d-controller`](../plugins/godot-dev/skills/godot-3d-controller/SKILL.md) | 斜坡和台阶上的 CharacterBody3D：第三人称、第一人称、跑道跑酷、点击移动 |
+| [`godot-animation`](../plugins/godot-dev/skills/godot-animation/SKILL.md) | AnimationTree 卡在某个状态，或者脚底打滑：状态机、混合空间、根运动 |
+| [`godot-physics`](../plugins/godot-dev/skills/godot-physics/SKILL.md) | `body_entered` 永远不触发、高速物体穿过去、射线检测落空，2D 和 3D 都适用 |
+| [`godot-play-harness`](../plugins/godot-dev/skills/godot-play-harness/SKILL.md) | 让游戏能被驱动：从某个情境启动、用脚本输入，每次运行一条时间线 |
+
+</details>
+
+<details>
+<summary><b>垂直切片——世界与流程</b>：图块关卡、2D 与 3D 的画面、场景与存档</summary>
+
+| Skill | 什么时候用 |
+|---|---|
+| [`godot-tilemap`](../plugins/godot-dev/skills/godot-tilemap/SKILL.md) | 由图块表或数据生成的 TileMapLayer 关卡：图集、地形、物理层与导航层 |
+| [`godot-2d-rendering`](../plugins/godot-dev/skills/godot-2d-rendering/SKILL.md) | 被画到别的东西后面的 sprite、2D 灯光或 canvas 着色器，以及要保持清晰的像素画 |
+| [`godot-rendering-3d`](../plugins/godot-dev/skills/godot-rendering-3d/SKILL.md) | 偏暗或发平的 3D 场景：渲染器、Environment、灯光、阴影、GI 和材质 |
+| [`godot-scene-flow`](../plugins/godot-dev/skills/godot-scene-flow/SKILL.md) | 切换场景、加载画面、暂停，以及带版本号写入 `user://` 的存档，都收在一个 autoload 后面 |
+
+</details>
+
+<details>
+<summary><b>垂直切片——UI</b>：布局、主题、焦点与语言</summary>
+
+| Skill | 什么时候用 |
+|---|---|
+| [`godot-ui`](../plugins/godot-dev/skills/godot-ui/SKILL.md) | 换个窗口尺寸、换个语言或改用手柄就散架的 HUD 或菜单 |
+
+</details>
+
+<details>
+<summary><b>量产——资源</b>：3D 模型、绑骨角色、sprite、2D 绑骨、音频</summary>
+
+| Skill | 什么时候用 |
+|---|---|
+| [`godot-3d-models`](../plugins/godot-dev/skills/godot-3d-models/SKILL.md) | 把 glTF 放进游戏：导入设置、碰撞与 LOD，并按预算表的一行来审核 |
+| [`godot-rigged-character`](../plugins/godot-dev/skills/godot-rigged-character/SKILL.md) | 把 `game-assets` 绑好骨的 GLB 在导入时重定向到 Godot 的人形骨架配置，连同动画片段、道具和弹簧骨骼 |
+| [`godot-2d-sprites`](../plugins/godot-dev/skills/godot-2d-sprites/SKILL.md) | 把 `frames.json` 或一张图集变成 SpriteFrames 和 AnimatedSprite2D，像素画保持清晰 |
+| [`godot-2d-rig`](../plugins/godot-dev/skills/godot-2d-rig/SKILL.md) | 把分层的 `rig2d.json` 角色变成带权重部件和 2D IK 的 Skeleton2D 场景 |
+| [`godot-audio`](../plugins/godot-dev/skills/godot-audio/SKILL.md) | 声音没出来、延迟或爆音：总线、2D 与 3D 播放器、音乐循环、导入设置 |
+
+</details>
+
+<details>
+<summary><b>打磨与发布</b>：测试、性能分析、导出</summary>
+
+| Skill | 什么时候用 |
+|---|---|
+| [`godot-testing`](../plugins/godot-dev/skills/godot-testing/SKILL.md) | 不装插件、以无头方式运行的 GDScript 单元测试，每个错误都对应到它的测试，退出码可直接给 CI 用 |
+| [`godot-profiling`](../plugins/godot-dev/skills/godot-profiling/SKILL.md) | 用改动前后对比的监视器窗口，看一帧慢下来时在做什么 |
+| [`godot-export`](../plugins/godot-dev/skills/godot-export/SKILL.md) | 检查导出预设，以无头方式打包并运行一个 `.pck`；桌面、网页和移动端构建需要导出模板 |
 
 </details>
 

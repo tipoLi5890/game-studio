@@ -4,13 +4,14 @@
 
 <p><b>Claude Code と Codex に慎重な開発者のように仕事をさせ、その一歩一歩を証明させるゲーム開発の skill 集。</b></p>
 
-<p><i>必要なものを選んで入れる plugin に分けています：game-assets（10 の skill）と unity-dev（51 の skill）。</i></p>
+<p><i>必要なものを選んで入れる plugin に分けています：game-assets（10 の skill）、unity-dev（51 の skill）、godot-dev（28 の skill）。</i></p>
 
 <p>
 <a href="../plugins/unity-dev/.claude-plugin/plugin.json"><img alt="バージョン" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Fgame-studio%2Fmain%2Fplugins%2Funity-dev%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
 <a href="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipoLi5890/game-studio/actions/workflows/ci.yml/badge.svg"></a>
 <a href="../LICENSE"><img alt="ライセンス：MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 <img alt="Unity 6" src="https://img.shields.io/badge/Unity-6-black?logo=unity">
+<img alt="Godot 4" src="https://img.shields.io/badge/Godot-4-478cbf?logo=godotengine">
 <img alt="Claude Code · Codex 対応" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-d97757">
 </p>
 
@@ -33,6 +34,8 @@
 | 「このランナーの静止画から、歩きのループを作って」 | `sprite-from-video` が動画モデルで静止画をその場で歩かせ、モデルが実際に塗ったキー色に合わせて全フレームを抜き、ループを計測で見つけて、同じキャンバスサイズのフレームと `frames.json` を書き出します |
 | 「この警備員の絵をレイヤーに分けて、Unity でリグにして」 | `comfyui-asset-generation` が動く部位ごとに一枚のレイヤーに切り分け、腕に隠れた部分を描き足します。`unity-2d-animation` が Skinning Editor なしで PSB にボーン、メッシュ、ウェイトを書き込み、棒と盾は手についていきます |
 | 「Xcode は開かずに、iPhone に入れて」 | `unity-ios-build` がヘッドレスビルドとコンパイルゲートを実行し、Mac にあるもので署名して `devicectl` でインストールし、アプリのコンソールを読みます |
+| 「Godot の実行は 0 で終わった。変更は本当に動いている？」 | `godot-verify` がプロジェクトをヘッドレスでインポートし、すべてのスクリプト・シーン・シェーダーを読み込み、シーンを N フレーム動かして、終了コードではなく Godot のエラー行と自分の sentinel から PASS か FAIL を読みます |
+| 「リグ付きの配達員を、ヒューマノイドの骨格で Godot に入れて」 | `godot-rigged-character` がアセット側のボーン名を BoneMap にしてモデルのインポート設定に書き込み、ヘッドレスで再インポートします。骨格は Godot のヒューマノイドのボーン名で出てきて、インポートのたびに確かめられます |
 
 ## Plugin 一覧
 
@@ -42,8 +45,9 @@
 |---|---|---|---|
 | **game-assets**（10 の skill） | エンジンに依存しないアートとキャラクターの作業：コンセプトアートとスプライト、画像からの 3D、テクスチャ、リグとモーションの付いた人型、動画からのモーション、アセット台帳。素のファイル（FBX、`frames.json`、リグのデータ）をエンジン plugin に渡します。 | `game-character-pipeline` | `game-assets@game-studio` |
 | **unity-dev**（51 の skill） | Unity 6。空のプロジェクトから実機で検証したビルドまで：ゲームプレイ、UI、2D と 3D のワールド、量産、仕上げ、出荷、バックエンド。 | `unity-gameplay`、`unity-game-ui`、`unity-live-services` | `unity-dev@game-studio` |
+| **godot-dev**（28 の skill） | Godot 4。空のプロジェクトからエクスポートしたビルドまで：ゲームプレイ、UI、2D と 3D のワールド、`game-assets` が作るアセット、テスト、プロファイリング、エクスポート。Godot が許す範囲でヘッドレスに確かめます。 | `godot-gameplay`、`godot-ui`、`godot-verify` | `godot-dev@game-studio` |
 
-Godot、Unreal、Web ゲーム（three.js、Phaser）向けの plugin も予定しています。
+Unreal と Web ゲーム（three.js、Phaser）向けの plugin も予定しています。
 
 ## インストール
 
@@ -51,9 +55,10 @@ Godot、Unreal、Web ゲーム（three.js、Phaser）向けの plugin も予定�
 claude plugin marketplace add tipoLi5890/game-studio
 claude plugin install game-assets@game-studio
 claude plugin install unity-dev@game-studio
+claude plugin install godot-dev@game-studio
 ```
 
-どちらか一方だけでも、両方でも入れられます。
+どれか一つだけでも、いくつ組み合わせても入れられます。
 
 **Codex** も同じツリーを読みます。`.agents/plugins/marketplace.json` を指定するか、plugin を一つだけ使うなら `plugins/<name>/.codex-plugin/plugin.json` を指定してください。どちらも Claude 形式のマニフェストから生成されるので、内容が食い違うことはありません。
 
@@ -76,12 +81,12 @@ claude plugin install unity-dev@game-studio     # Unity の skill
 
 ### 必要なもの
 
-- **必須**：Claude Code または Codex、Unity 6 のプロジェクト（`unity-dev` を使うとき）、スクリプト用の Python 3.10 以降（画像や音声を読むスクリプトには NumPy と Pillow も）。
+- **必須**：Claude Code または Codex、Unity 6 のプロジェクト（`unity-dev` を使うとき）、Godot 4 のプロジェクトと、スクリプトがヘッドレスで動かす Godot の実行ファイル（`godot-dev` を使うとき。標準ビルドを `GODOT_BIN` か `--godot` で指定）、スクリプト用の Python 3.10 以降（画像や音声を読むスクリプトには NumPy と Pillow も）。
 - **任意**（`game-assets` のみ）：お使いの Auto-Rig Pro のリリースが対応するバージョンの Blender（詳しくは `character-autorig`）、Auto-Rig Pro（Artell による有料アドオンです。正規ライセンスを [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) または [Superhive](https://superhivemarket.com/products/auto-rig-pro) でお求めください。開発とアップデートの支えになります。オプションの AI ファイルはライセンスに含まれ、1 ライセンスにつき 1 台で使えます）、GPU マシン上のセルフホスト ComfyUI（または段階ごとにクラウド API：fal、Tripo、Meshy、OpenAI。`.game-assets/config.toml` で選びます。`comfyui-asset-generation` → `reference/backends.md`）、2D アート用の `codex` CLI、`mesh-texture-paint` と `comfyui-asset-generation` のパーツ、レイヤー、シーンのスクリプト用の SciPy。
 - **任意**（動画）：動画を書き出すもの（プレビュー、リール、動画からのスプライト）には ffmpeg。
 - **任意**（デバイス）：iOS には Xcode 15 以降を入れた Mac、Android には Android SDK。
 
-`unity-dev` には、アセットパイプラインや動画のツールはどれも要りません。スマートフォン向けのビルドに要るのは、そのプラットフォームがもともと求めるものだけです。
+`unity-dev` にも `godot-dev` にも、アセットパイプラインや動画のツールはどれも要りません。スマートフォン向けのビルドに要るのは、そのプラットフォームがもともと求めるものだけです。
 
 ## 実際の動き
 
@@ -270,15 +275,15 @@ flowchart LR
     E -->|合格| F["完了（証拠付き）"]
 ```
 
-- **言葉から正しい手順にたどり着きます**。各 skill は平易な言葉で書いた症状の表から始まり、四つの「まずここから」の skill がゲームプレイ・UI・キャラクター・バックエンドの依頼を振り分けます。
-- **助言ではなく、コードを動かします**。130 を超える Python スクリプト、200 を超える C# ファイル、50 を超えるテンプレートを、メモを打ち直す代わりにプロジェクトへコピーして使います。
-- **証明します**。手順の最後には、読んで確かめられるチェックがあります：probe スナップショット、journey test、再インポートした FBX、端末のログ。
-- **コンテキストが軽く、plugin ごとに自己完結しています**。`SKILL.md` は振り分けるだけで、詳しい内容は状況が必要とするときに読み込まれます。skill 同士は Scope の節を通じて互いに引き継ぎ、`game-assets` の各 skill は、エンジンに依存しないファイルを自分の `reference/engine-handoff.md`（何をどこへ渡すかの表一つ）を通じてエンジン plugin に渡します。どちらの plugin ももう一方を必要とせず、コードが plugin をまたぐこともありません。ゲートがそれを禁じています。リグとモーションの一部のスクリプトは同じ plugin の隣の skill のスクリプトを呼び出します。一覧は [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt) にあり、その plugin は丸ごとインストールしてください。
+- **言葉から正しい手順にたどり着きます**。各 skill は平易な言葉で書いた症状の表から始まり、五つの「まずここから」の skill が、ゲームプレイ（Unity でも Godot でも）・UI・キャラクター・バックエンドの依頼を振り分けます。
+- **助言ではなく、コードを動かします**。180 を超える Python スクリプト、200 を超える C# ファイル、40 を超える GDScript ファイル、70 を超えるテンプレートを、メモを打ち直す代わりにプロジェクトへコピーして使います。
+- **証明します**。手順の最後には、読んで確かめられるチェックがあります：probe スナップショット、journey test、再インポートした FBX、端末のログ、エラー行で判定するヘッドレスの Godot 実行。
+- **コンテキストが軽く、plugin ごとに自己完結しています**。`SKILL.md` は振り分けるだけで、詳しい内容は状況が必要とするときに読み込まれます。skill 同士は Scope の節を通じて互いに引き継ぎ、`game-assets` の各 skill は、エンジンに依存しないファイルを自分の `reference/engine-handoff.md`（何をどこへ渡すかの表一つ）を通じてエンジン plugin に渡します。どの plugin もほかの plugin を必要とせず、コードが plugin をまたぐこともありません。ゲートがそれを禁じています。リグとモーションの一部のスクリプトは同じ plugin の隣の skill のスクリプトを呼び出します。一覧は [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt) にあり、その plugin は丸ごとインストールしてください。
 
 ## Skill 一覧
 
 > [!TIP]
-> どこから始めればよいか迷ったら、ゲームプレイの依頼には `unity-gameplay`、UI の依頼には `unity-game-ui`、画像からリグ付きキャラクターを作るなら `game-character-pipeline`、バックエンド・オンライン・収益化の依頼には `unity-live-services` を使ってください。
+> どこから始めればよいか迷ったら、Unity のゲームプレイの依頼には `unity-gameplay`、Godot なら `godot-gameplay`、Unity の UI の依頼には `unity-game-ui`、画像からリグ付きキャラクターを作るなら `game-character-pipeline`、バックエンド・オンライン・収益化の依頼には `unity-live-services` を使ってください。
 
 ### game-assets
 
@@ -442,6 +447,94 @@ Unity 6 の開発。最初のブリーフから、実機で動くビルドまで
 | [`unity-ads-levelplay`](../plugins/unity-dev/skills/unity-ads-levelplay/SKILL.md) | 広告が出ない、広告の依存でビルドが壊れる。LevelPlay で、初期化より前に同意を取る |
 | [`unity-multiplayer-services`](../plugins/unity-dev/skills/unity-multiplayer-services/SKILL.md) | プレイヤーが同じゲームに入るまで。参加コードからホスト移行まで |
 | [`unity-vivox`](../plugins/unity-dev/skills/unity-vivox/SKILL.md) | 参加は成功したのに誰にも聞こえないボイス。Vivox のチャットを、サインインからプッシュトゥトークまで |
+
+</details>
+
+### godot-dev
+
+Godot 4 の開発。空のプロジェクトからエクスポートしたビルドまで、Godot が許す範囲で一歩ずつヘッドレスに確かめます。
+
+<details>
+<summary><b>全ステージ共通 —— ターミナル、検証、バージョン</b>：ターミナルからの Godot、ヘッドレスのゲート、新しいエンジンに残る古いコード</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`godot-cli`](../plugins/godot-dev/skills/godot-cli/SKILL.md) | ターミナルから Godot を動かす。ヘッドレス実行、`-s` スクリプト、終了コードを信用しない判定 |
+| [`godot-verify`](../plugins/godot-dev/skills/godot-verify/SKILL.md) | 変更が動くことをヘッドレスで証明する。スクリプト・シーン・シェーダーをすべて読み込み、シーンを N フレーム動かし、出力から PASS か FAIL を読む |
+| [`godot-version-guard`](../plugins/godot-dev/skills/godot-version-guard/SKILL.md) | Godot 4 のプロジェクトに残る Godot 3 のコード。`yield`、`onready`、`KinematicBody2D` を見つけ、変換し、API と照合する |
+
+</details>
+
+<details>
+<summary><b>コンセプト</b>：初日のプロジェクト設定、言語、シーンファイル、ゲームプレイの振り分け</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`godot-new-project`](../plugins/godot-dev/skills/godot-new-project/SKILL.md) | 初日の設定、入力マップ、コミットすべき `.uid` と `.import` ファイル。ヘッドレスのインポートで確かめる |
+| [`godot-gdscript`](../plugins/godot-dev/skills/godot-gdscript/SKILL.md) | 失敗をはっきり示す GDScript。静的型、警告をエラーに、ハングしない signal と `await` |
+| [`godot-csharp`](../plugins/godot-dev/skills/godot-csharp/SKILL.md) | Godot の .NET ビルドでの C#。ソリューション構成、signal、エクスポートするプロパティ、GDScript との相互呼び出し。ガイダンスとして書いています（チェックは標準ビルドで実行） |
+| [`godot-scene-files`](../plugins/godot-dev/skills/godot-scene-files/SKILL.md) | `.tscn` と `.tres` を、ID、uid、インスタンス化したシーンを壊さずにテキストとして編集する。スクリプトからシーンを組み立てる |
+| [`godot-gameplay`](../plugins/godot-dev/skills/godot-gameplay/SKILL.md) | Godot のゲームプレイの依頼は**まずここから**。プロジェクトのフィンガープリントを取り、作業を振り分ける |
+
+</details>
+
+<details>
+<summary><b>3C プロトタイプ</b>：入力、カメラ、2D と 3D のコントローラー、アニメーション、物理、プレイハーネス</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`godot-input`](../plugins/godot-dev/skills/godot-input/SKILL.md) | 出なかったり二度出たりするジャンプ。アクションは物理ティックごとに一度だけ読み、キー割り当ての変更は保存する |
+| [`godot-camera`](../plugins/godot-dev/skills/godot-camera/SKILL.md) | ガタつく、レベルの外を映す、壁を突き抜ける Camera2D や Camera3D |
+| [`godot-2d-controller`](../plugins/godot-dev/skills/godot-2d-controller/SKILL.md) | CharacterBody2D のプラットフォーマーやトップダウンのモーター。コヨーテタイム、ジャンプバッファ、坂、一方通行の足場 |
+| [`godot-3d-controller`](../plugins/godot-dev/skills/godot-3d-controller/SKILL.md) | 坂や段差の上の CharacterBody3D。三人称、一人称、レーンランナー、クリック移動 |
+| [`godot-animation`](../plugins/godot-dev/skills/godot-animation/SKILL.md) | ステートから抜けない AnimationTree や、滑る足。ステートマシン、ブレンドスペース、ルートモーション |
+| [`godot-physics`](../plugins/godot-dev/skills/godot-physics/SKILL.md) | 発火しない `body_entered`、すり抜ける高速な物体、外れるレイキャスト。2D でも 3D でも |
+| [`godot-play-harness`](../plugins/godot-dev/skills/godot-play-harness/SKILL.md) | ゲームを操作できるようにする。シチュエーションから起動し、スクリプトから入力し、実行ごとに一本のタイムライン |
+
+</details>
+
+<details>
+<summary><b>バーティカルスライス —— ワールドと流れ</b>：タイルのレベル、2D と 3D の見た目、シーンとセーブ</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`godot-tilemap`](../plugins/godot-dev/skills/godot-tilemap/SKILL.md) | タイルシートやデータから作る TileMapLayer のレベル。アトラス、テレイン、物理とナビゲーションのレイヤー |
+| [`godot-2d-rendering`](../plugins/godot-dev/skills/godot-2d-rendering/SKILL.md) | 後ろに描かれてしまうスプライト、2D ライトやキャンバスシェーダー、くっきり保ちたいピクセルアート |
+| [`godot-rendering-3d`](../plugins/godot-dev/skills/godot-rendering-3d/SKILL.md) | 暗い、または平板な 3D シーン。レンダラー、Environment、ライト、影、GI、マテリアル |
+| [`godot-scene-flow`](../plugins/godot-dev/skills/godot-scene-flow/SKILL.md) | シーン切り替え、ロード画面、ポーズ、`user://` へのバージョン付きセーブを、一つの autoload の裏で |
+
+</details>
+
+<details>
+<summary><b>バーティカルスライス —— UI</b>：レイアウト、テーマ、フォーカス、言語</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`godot-ui`](../plugins/godot-dev/skills/godot-ui/SKILL.md) | ウィンドウサイズや言語を変えたり、ゲームパッドで操作したりすると崩れる HUD やメニュー |
+
+</details>
+
+<details>
+<summary><b>量産 —— アセット</b>：3D モデル、リグ付きキャラクター、スプライト、2D リグ、オーディオ</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`godot-3d-models`](../plugins/godot-dev/skills/godot-3d-models/SKILL.md) | glTF をゲームへ。インポート設定、コリジョンと LOD、予算の行に照らした監査 |
+| [`godot-rigged-character`](../plugins/godot-dev/skills/godot-rigged-character/SKILL.md) | `game-assets` のリグ付き GLB を、インポート時に Godot のヒューマノイドプロファイルへリターゲット。クリップ、小物、スプリングボーンも |
+| [`godot-2d-sprites`](../plugins/godot-dev/skills/godot-2d-sprites/SKILL.md) | `frames.json` やシートから SpriteFrames と AnimatedSprite2D を作る。ピクセルアートはくっきりと |
+| [`godot-2d-rig`](../plugins/godot-dev/skills/godot-2d-rig/SKILL.md) | レイヤー分けした `rig2d.json` のキャラクターを、ウェイト付きパーツと 2D IK を持つ Skeleton2D のシーンに |
+| [`godot-audio`](../plugins/godot-dev/skills/godot-audio/SKILL.md) | 鳴らない、遅れる、割れる音。バス、2D と 3D のプレイヤー、音楽のループ、インポート設定 |
+
+</details>
+
+<details>
+<summary><b>仕上げと出荷</b>：テスト、プロファイリング、エクスポート</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`godot-testing`](../plugins/godot-dev/skills/godot-testing/SKILL.md) | アドオンなしでヘッドレスに走る GDScript の単体テスト。エラーはそれぞれのテストに紐づけ、CI 向けの終了コードを返す |
+| [`godot-profiling`](../plugins/godot-dev/skills/godot-profiling/SKILL.md) | 遅いフレームが何をしているかを、変更の前後で比べるモニターの窓で |
+| [`godot-export`](../plugins/godot-dev/skills/godot-export/SKILL.md) | エクスポートプリセットを確かめ、`.pck` をヘッドレスで作って実行する。デスクトップ、Web、モバイルのビルドはテンプレートで |
 
 </details>
 

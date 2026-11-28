@@ -153,25 +153,20 @@ Reading the output:
 
 The round trip proves the file against Blender's own importer. Then import it into a throwaway
 engine project and run the hand-off checks before the character is called done: the Blender side
-in `blender-retarget` → `reference/engine-handoff.md`, the Unity side in `unity-rigged-character` →
-`reference/blender-handoff.md`. What this rig adds to them in Unity:
+in `blender-retarget` → `reference/engine-handoff.md`, the engine side in the engine plugin's
+import skill (`reference/engine-handoff.md` names it per engine). What this rig adds to them, in
+any engine:
 
 - **Scale.** The armature sits at (1, 1, 1) too and the character stands at its authored height;
   the heads to compare are the snapshot's. A mismatch is unapplied scale in the .blend or an export
-  without `FBX_SCALE_ALL` (the example above): fix it there, never with the importer's Scale
-  Factor. `rig_gate.py`'s `scale` and `bone_positions` gates pass with or without that option, so
-  the unit scale is read in Unity.
+  without `FBX_SCALE_ALL` (the example above): fix it there, never with the importer's scale
+  factor. `rig_gate.py`'s `scale` and `bone_positions` gates pass with or without that option, so
+  the unit scale is read in the engine.
 - **The clip.** Frames 1–40 at 24 fps (39 intervals, about 1.63 s), looping from its last frame
   into its first.
-- **The rig type.** Rig tab → Generic, Create From This Model. A hand at a contact frame is about a
-  degree off Blender with the default Keyframe Reduction, a few hundredths with Anim. Compression
-  Off. Humanoid only when the game needs a body-part mask or IK, and only after measuring its
-  deviation on this clip — on a courier rig it moved bones up to 20° and a hand socket 13–15 cm;
-  the extra `Ear`, `EarTip` and `Tail` bones and very short limbs also need the Configure screen
-  there (`unity-rigged-character` → `reference/unity-import.md` §1).
+- **The rig type.** An import that plays the Blender pose as baked, not one that retargets it; a
+  humanoid mapping only when the game needs one, and only after measuring its deviation on this
+  clip. The settings per engine: `reference/engine-handoff.md`.
 - **The prop.** `Mallet` is a child of `Hand.R` and follows it through the clip.
 - **Embedded textures.** The bound images are this character's own, not same-named files elsewhere
   in the project.
-
-The import steps themselves — rig type, Avatar, clip settings, the Animator — are in
-`unity-rigged-character` → `reference/unity-import.md`.

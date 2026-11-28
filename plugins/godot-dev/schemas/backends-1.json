@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/backends-1.json",
+  "title": "backends/1 — the backend one generation stage resolves to",
+  "description": "Printed by comfyui-asset-generation backend_config.py resolve STAGE --json (and returned by its resolve()); read by the game-assets scripts that generate and by an agent choosing between a local ComfyUI template and a cloud adapter. It never carries a server address, a cloud host or a key: key_env names the environment variable only. A record copies backend, licence_source and territory from it, nothing else.",
+  "type": "object",
+  "required": ["schema", "stage", "backend", "provider", "where", "source", "mode", "local_only", "licence_source", "territory", "terms", "adapter", "notes", "warnings"],
+  "properties": {
+    "schema": {"const": "backends/1"},
+    "stage": {"enum": ["concept", "texture_repaint", "part_redraw", "layers", "layer_fill", "cutout", "depth", "mesh_character", "mesh_prop", "video", "music", "sfx"]},
+    "backend": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "provider": {"enum": ["comfyui", "codex", "fal", "openai", "tripo", "meshy"]},
+    "where": {"enum": ["local", "cloud"]},
+    "source": {"type": "string", "pattern": "^(flag|env|local\\.toml|config\\.toml|default|mode (local|cloud|hybrid))$", "description": "the layer that chose the backend"},
+    "mode": {"enum": ["local", "cloud", "hybrid"]},
+    "local_only": {"type": "boolean", "description": "the stage has no cloud backend"},
+    "licence_source": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9-]*$", "description": "the art-asset-registry licence.source of the output; null while no licences.md row names it"},
+    "territory": {
+      "oneOf": [
+        {"const": "worldwide"},
+        {"type": "object", "required": ["excludes"], "additionalProperties": false,
+         "properties": {"excludes": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{2}$"}}}},
+        {"type": "null"}
+      ]
+    },
+    "terms": {"enum": ["recorded", "unconfirmed", "unrecorded"], "description": "recorded: licences.md records the source and its territory; unconfirmed: the provider's terms for this output are not checked, so no territory is recorded; unrecorded: a local model with no licences.md row yet"},
+    "template": {"type": "string", "description": "a local backend's ComfyUI template, <skill>/templates/<file>"},
+    "script": {"type": "string", "description": "a local backend's runner, <skill>/scripts/<file>"},
+    "endpoint": {"type": ["string", "null"], "description": "a cloud backend's model id or path on its provider; null while unconfirmed"},
+    "key_env": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$", "description": "the environment variable holding the provider's key"},
+    "adapter": {"enum": ["local", "available", "unavailable"]},
+    "notes": {"type": "array", "items": {"type": "string"}},
+    "warnings": {"type": "array", "items": {"type": "string"}, "description": "a licence that excludes part of the declared Sales territory; never a refusal"}
+  },
+  "additionalProperties": false
+}

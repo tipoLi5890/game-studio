@@ -184,6 +184,6 @@ Related: `game-character-pipeline`, `comfyui-asset-generation`, `art-asset-regis
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
 `reference/engine-handoff.md`. Handed over: a normalised PNG, or the frames and `frames.json`; a
 GIF/APNG/WebP is a preview, never an engine animation asset.

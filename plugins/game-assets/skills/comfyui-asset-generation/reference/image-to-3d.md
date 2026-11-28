@@ -40,8 +40,8 @@ scheduling (`reference/operations.md`).
 
 - Pixal3D single image takes a three-quarter view — front, one side and the top visible. Never
   give it a straight-on elevation alone.
-- The Pixal3D tilt is not an error to tune away: rotate the `Model` child in Unity, or use the
-  multi-view path.
+- The Pixal3D tilt is not an error to tune away: rotate the mesh upright on a child under the
+  imported asset's root (per engine: `reference/engine-handoff.md`), or use the multi-view path.
 - A level turnaround never shows the top, the face a runner camera sees most. For a pickup whose
   top carries the design, take the single-image path.
 

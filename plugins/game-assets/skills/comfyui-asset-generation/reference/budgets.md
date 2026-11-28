@@ -3,8 +3,9 @@
 > Part of the `comfyui-asset-generation` skill. How a class's triangle and texture budget is found
 > (stage S0 of the ship track, once per class), the two tables a project keeps in
 > `ART_DIRECTION.md` under `## 3D`, their default rows, and how a tool reads a row. Placing the
-> rungs in the game and checking an imported folder against a row are the engine plugin's, today
-> `unity-dev`: `unity-3d-models` → `reference/budgets.md`.
+> rungs in the game and checking an imported folder against a row are the engine plugin's:
+> `unity-dev`'s `unity-3d-models` → `reference/budgets.md`, `godot-dev`'s
+> `godot-3d-models` → `reference/budget-audit.md`.
 
 This skill ships no triangle cap. A budget is a person's pick between real versions of one asset,
 seen in the real game, and quality comes first.
@@ -169,7 +170,8 @@ The tools read the project's file and nothing else. Copy the default rows into `
 as the starting tables; a project row replaces a whole row, cells are never merged, and a project
 may rename classes or add its own. `inspect_glb.py --budgets ART_DIRECTION.md --class hero-prop`
 reads one row (a file with no `3D budgets` table: report only); the engine plugin's import audit
-takes the row's numbers as arguments — `unity-3d-models` → `reference/model-audit.md`.
+takes the row's numbers as arguments — `unity-3d-models` → `reference/model-audit.md`,
+`godot-3d-models` → `reference/budget-audit.md`.
 
 ## gltf-transform or Blender
 

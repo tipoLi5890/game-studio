@@ -57,33 +57,45 @@ never fail a gate. So are secondary-motion chain bones, `cc_<chain>_<NN>` with a
 ## Engine names
 
 The role map is the contract; an engine's bone names are derived from it, one column per engine
-(`ENGINE_NAMES` in `contract_map.py`). Unity's is the only column so far.
+(`ENGINE_NAMES` in `contract_map.py`): Unity's `HumanTrait.BoneName` and Godot's
+`SkeletonProfileHumanoid`. Unreal has no column yet.
 
-| Contract | Unity `HumanTrait.BoneName` |
-|---|---|
-| `Root` | — (Unity names no root) |
-| `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head` | the same names |
-| `Shoulder.L` | `LeftShoulder` |
-| `UpperArm.L` | `LeftUpperArm` |
-| `LowerArm.L` | `LeftLowerArm` |
-| `Hand.L` | `LeftHand` |
-| `Thumb1.L` … `Thumb3.L` | `Left Thumb Proximal` / `Intermediate` / `Distal` |
-| `Index1.L` … `Index3.L` (and Middle, Ring) | `Left Index Proximal` / … |
-| `Little1.L` … `Little3.L` | `Left Little Proximal` / … |
-| `UpperLeg.L` | `LeftUpperLeg` |
-| `LowerLeg.L` | `LeftLowerLeg` |
-| `Foot.L` | `LeftFoot` |
-| `Toes.L` | `LeftToes` |
-| `Jaw`, `Eye.L`, `Eye.R` (extra roles) | `Jaw`, `LeftEye`, `RightEye` |
+| Contract | Unity `HumanTrait.BoneName` | Godot `SkeletonProfileHumanoid` |
+|---|---|---|
+| `Root` | — (Unity names no root) | `Root` (the profile's root bone) |
+| `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head` | the same names | the same names |
+| `Shoulder.L` | `LeftShoulder` | `LeftShoulder` |
+| `UpperArm.L` | `LeftUpperArm` | `LeftUpperArm` |
+| `LowerArm.L` | `LeftLowerArm` | `LeftLowerArm` |
+| `Hand.L` | `LeftHand` | `LeftHand` |
+| `Thumb1.L` … `Thumb3.L` | `Left Thumb Proximal` / `Intermediate` / `Distal` | `LeftThumbMetacarpal` / `LeftThumbProximal` / `LeftThumbDistal` |
+| `Index1.L` … `Index3.L` (and Middle, Ring) | `Left Index Proximal` / … | `LeftIndexProximal` / `LeftIndexIntermediate` / `LeftIndexDistal` |
+| `Little1.L` … `Little3.L` | `Left Little Proximal` / … | `LeftLittleProximal` / … |
+| `UpperLeg.L` | `LeftUpperLeg` | `LeftUpperLeg` |
+| `LowerLeg.L` | `LeftLowerLeg` | `LeftLowerLeg` |
+| `Foot.L` | `LeftFoot` | `LeftFoot` |
+| `Toes.L` | `LeftToes` | `LeftToes` |
+| `Jaw`, `Eye.L`, `Eye.R` (extra roles) | `Jaw`, `LeftEye`, `RightEye` | `Jaw`, `LeftEye`, `RightEye` |
 
-`.R` takes `Right…` (`Right Thumb Proximal`, …). Unity's finger names say **Little**, never
-Pinky: a map that says `Left Pinky Proximal` maps nothing, which is why `unity-rigged-character`
-(`unity-dev` plugin) refuses any name not in `HumanTrait.BoneName` (`CharacterHumanoidAvatar.cs`).
-`--unity-out` writes this column as `unity-human-map/1`, `[{humanName, boneName}]`, the map that
-skill builds a Humanoid Avatar from (`unity-rigged-character` → `reference/blender-handoff.md`).
-Another engine's names come as `bone-names/1` (`--godot-out`, `--unreal-out`:
-`[{role, engine, bone}]` in contract order, roles the engine does not name left out); until that
-engine's column is filled the flag refuses, exit 1 with `engine_names_missing`, and writes nothing.
+`.R` takes `Right…` (`Right Thumb Proximal`, `RightThumbMetacarpal`, …). Unity's finger names say
+**Little**, never Pinky: a map that says `Left Pinky Proximal` maps nothing, which is why
+`unity-rigged-character` (`unity-dev` plugin) refuses any name not in `HumanTrait.BoneName`
+(`CharacterHumanoidAvatar.cs`). `--unity-out` writes this column as `unity-human-map/1`,
+`[{humanName, boneName}]`, the map that skill builds a Humanoid Avatar from
+(`unity-rigged-character` → `reference/blender-handoff.md`).
+
+**Godot.** The profile has 56 bones and the contract with its three extra roles has 56 roles, one
+onto one, `Root` included: no role is left without a Godot name. Two differences from the Unity
+column: no spaces (`LeftIndexProximal`), and the thumb has a metacarpal and no intermediate, so the
+contract's first thumb joint is `ThumbMetacarpal`. The profile marks 17 bones required: the 15 core
+bones and both shoulders, so a skeleton that passes `--require core` without `Shoulder.L` /
+`Shoulder.R` leaves two required profile bones unmapped; map the shoulders, or gate the contract tier.
+`--godot-out` writes this column as `bone-names/1`, `[{role, engine, bone}]` in contract order: read
+as profile bone (`engine`) → skeleton bone (`bone`) it is a `BoneMap` over the humanoid profile
+(`BoneMap.set_skeleton_bone_name`), which `godot-rigged-character` (`godot-dev` plugin) builds.
+
+Another engine's names would come the same way (`--unreal-out`); until its column is filled the
+flag refuses, exit 1 with `engine_names_missing`, and writes nothing.
 
 ## Role maps
 
@@ -122,8 +134,12 @@ it. Some skeletons carry four joints per finger, the first at the palm (a metaca
 dumping the skeleton and checking that its head is nearer the wrist than the knuckles.
 
 **Auto-Rig Pro.** `arp` is the humanoid export without *Rename for UE*, the shape `blender-retarget`
-→ `brt_arp` produces; `arp-ue` is the same export with *Rename for UE* on (`root` exists only when
-the master trajectory is exported). Both columns follow the add-on's rename code.
+→ `brt_arp` produces, as the FBX for Unity and as the GLB for Godot alike; `arp-ue` is the same
+export with *Rename for UE* on (`root` exists only when the master trajectory is exported). Both
+columns follow the add-on's rename code. For Godot `brt_arp` turns the add-on's *Rename for Godot*
+off: it renames the body bones to the profile's names, but a face's bones come out as `c_jawbone`
+and `Leftc_eye`, names outside the profile, and the file no longer reads as `arp`; with it off the
+GLB carries the same names as the FBX and `--godot-out` derives the profile names.
 
 - Confirm the spine count before trusting `Chest` and `UpperChest`: a two-bone spine exports
   `spine_01.x`, `spine_02.x` only, `UpperChest` comes back missing, and the rig passes the core
@@ -181,6 +197,7 @@ carries translation that the retarget must keep).
 python3 scripts/contract_map.py map runner-skeleton.json --require contract --min-fingers 30
 python3 scripts/contract_map.py map walk.bvh --scale 0.01 --map mixamo --map-out walk-map.json
 python3 scripts/contract_map.py map pack.json --map auto --unity-out Assets/Models/Runner/runner.human.json
+python3 scripts/contract_map.py map runner.glb.skeleton.json --map arp --require contract --godot-out runner.bone-names.json
 ```
 
 | Gate | Fails when |
@@ -195,9 +212,9 @@ python3 scripts/contract_map.py map pack.json --map auto --unity-out Assets/Mode
 
 The report's `retarget_map` is `{contract_bone: source_bone}`, the orientation
 `brt_retarget` takes for `map` (target: source); `--map-out` writes it as a role-map file
-(`role-map/1`). `human` (and `--unity-out`) is `[{humanName, boneName}]` for Unity; the other
-engine files are in [Engine names](#engine-names). Exit 0 every gate passed, 2 a gate failed,
-1 refused input.
+(`role-map/1`). `human` (and `--unity-out`) is `[{humanName, boneName}]` for Unity; `--godot-out`
+and the other engine files are in [Engine names](#engine-names). Exit 0 every gate passed, 2 a gate
+failed, 1 refused input.
 
 ## Acceptance — a character is on the contract when
 

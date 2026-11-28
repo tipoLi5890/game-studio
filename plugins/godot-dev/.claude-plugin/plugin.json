@@ -1,0 +1,11 @@
+{
+  "name": "godot-dev",
+  "version": "0.60.0",
+  "description": "Godot 4 game development: twenty-eight load-by-situation skills from an empty project to an exported build, each checked headless where Godot allows it. Start here: godot-gameplay for gameplay, godot-ui for UI, godot-verify to prove a change works.",
+  "author": {
+    "name": "Li, ching yu",
+    "email": "tipo5890Li@gmail.com"
+  },
+  "homepage": "https://github.com/tipoLi5890/game-studio",
+  "license": "MIT"
+}

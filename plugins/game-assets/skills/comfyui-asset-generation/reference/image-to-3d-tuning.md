@@ -158,7 +158,7 @@ same thing to the engine.
 
 | Symptom | Cause | Move |
 |---|---|---|
-| Mesh tilted in the world; `front` render equals the input | Pixal3D single image is pixel-aligned | rotate the `Model` child in Unity, or use the multi-view template |
+| Mesh tilted in the world; `front` render equals the input | Pixal3D single image is pixel-aligned | rotate it upright on a child under the imported asset's root (`reference/engine-handoff.md`), or use the multi-view template |
 | Depth far too large or small, sides smeared | straight-on single view | three-quarter view, or multi-view |
 | Depth stretched on a wide object (multi-view) | views fitted one by one, not at one scale | cut all four as squares of one side |
 | Orange turns yellow-green, hues bleed between sides (multi-view) | left and right views swapped | swap `802.image` and `804.image` first; re-seeding does not fix it |

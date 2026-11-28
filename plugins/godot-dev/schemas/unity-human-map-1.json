@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/unity-human-map-1.json",
+  "title": "unity-human-map/1 — a role map in Unity's HumanTrait.BoneName names, for a Humanoid Avatar",
+  "description": "Derived, Unity-shaped output. Written by blender-retarget contract_map.py (`map --unity-out`) from the resolved role map (role-map/1) through the unity column of its engine-name table: one entry per mapped role that Unity names (Root has none), in contract order, each humanName at most once (not expressible here). Read by unity-rigged-character CharacterHumanoidAvatar.cs (the `humanMap` of character-pipeline.json), which builds the HumanDescription from it and refuses a humanName outside HumanTrait.BoneName; Unity's finger names say Little, never Pinky.",
+  "type": "object",
+  "required": ["schema", "human"],
+  "properties": {
+    "schema": {"const": "unity-human-map/1"},
+    "preset": {"type": "string", "description": "the role map the names came from (contract_map.py's preset name, or the role-map file's name)"},
+    "human": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["humanName", "boneName"],
+        "properties": {
+          "humanName": {
+            "enum": ["Hips", "Spine", "Chest", "UpperChest", "Neck", "Head",
+                     "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+                     "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes",
+                     "Left Thumb Proximal", "Left Thumb Intermediate", "Left Thumb Distal",
+                     "Left Index Proximal", "Left Index Intermediate", "Left Index Distal",
+                     "Left Middle Proximal", "Left Middle Intermediate", "Left Middle Distal",
+                     "Left Ring Proximal", "Left Ring Intermediate", "Left Ring Distal",
+                     "Left Little Proximal", "Left Little Intermediate", "Left Little Distal",
+                     "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand",
+                     "RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToes",
+                     "Right Thumb Proximal", "Right Thumb Intermediate", "Right Thumb Distal",
+                     "Right Index Proximal", "Right Index Intermediate", "Right Index Distal",
+                     "Right Middle Proximal", "Right Middle Intermediate", "Right Middle Distal",
+                     "Right Ring Proximal", "Right Ring Intermediate", "Right Ring Distal",
+                     "Right Little Proximal", "Right Little Intermediate", "Right Little Distal",
+                     "Jaw", "LeftEye", "RightEye"],
+            "description": "a HumanTrait.BoneName string"
+          },
+          "boneName": {"type": "string", "minLength": 1, "description": "the source bone, as named in the imported FBX"}
+        }
+      }
+    }
+  }
+}

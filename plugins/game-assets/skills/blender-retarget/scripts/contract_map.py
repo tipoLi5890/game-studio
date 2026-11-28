@@ -52,17 +52,20 @@ Gates (each failing one makes exit 2):
   axes         (heads present) Head above Hips above the feet; toes in front of the foot (-Y)
 
 Jaw, Eye.L and Eye.R are extra roles outside the contract: mapped when the skeleton has them (the arp
-preset's c_jawbone.x, c_eye.l, c_eye.r), they join retarget_map, `extra_roles` and `human` (Unity's
-optional Jaw, LeftEye, RightEye) but never the contract gate, `mapped`, `contract_bones` or
-`missing_optional`.
+preset's c_jawbone.x, c_eye.l, c_eye.r), they join retarget_map, `extra_roles`, `human` (Unity's
+optional Jaw, LeftEye, RightEye) and the bone-names files (Godot's Jaw, LeftEye, RightEye) but never
+the contract gate, `mapped`, `contract_bones` or `missing_optional`.
 
 The report carries `retarget_map` {contract_bone: source_bone}, the orientation brt_retarget's
 `map` takes (target: source), and `human` [{humanName, boneName}] for Unity's HumanDescription
 (also written by --unity-out as unity-human-map/1, the file CharacterHumanoidAvatar.cs reads).
 --map-out writes the resolved role map (role-map/1). --godot-out / --unreal-out write bone-names/1
 ({schema, tool, engine, preset, names: [{role, engine, bone}]}, contract order, roles the engine
-does not name left out) from that engine's ENGINE_NAMES column; while the column is missing they
-refuse (exit 1, reason engine_names_missing) before anything is read or written.
+does not name left out) from that engine's ENGINE_NAMES column. The godot column is Godot's
+SkeletonProfileHumanoid: every role, the extra ones and Root included, names one of its 56 bones
+(LeftUpperArm, LeftThumbMetacarpal, LeftEye, Root), so a BoneMap is the names file read as
+profile bone -> skeleton bone. The unreal column is not filled: --unreal-out refuses (exit 1, reason
+engine_names_missing) before anything is read or written.
 
 Prints one JSON object; the `map` report is a gate/1 report (schemas/gate-1.json) whose verdict is
 `pass`. Exit codes: 0 every gate passed; 2 a gate failed (required bones missing,
@@ -135,6 +138,23 @@ def _unity_name(name: str) -> str | None:
     return word + base
 
 
+_GODOT_PHALANX = {"Thumb": ("Metacarpal", "Proximal", "Distal")}   # Godot's thumb has no Intermediate
+
+
+def _godot_name(name: str) -> str:
+    """Godot's SkeletonProfileHumanoid bone for a contract role: a centre bone keeps its name (Root
+    included: the profile's root bone), `.L`/`.R` becomes a Left/Right prefix with no space, a finger
+    joint 1-3 becomes Proximal/Intermediate/Distal (the thumb: Metacarpal/Proximal/Distal). Every
+    role has one, the extra roles too: 56 roles onto the profile's 56 bones."""
+    if "." not in name:
+        return name
+    base, side = name.split(".")
+    word = "Left" if side == "L" else "Right"
+    if base[:-1] in FINGERS:
+        return f"{word}{base[:-1]}{_GODOT_PHALANX.get(base[:-1], PHALANX)[int(base[-1]) - 1]}"
+    return word + base
+
+
 def contract_bones() -> list[dict]:
     """The contract, root first: name, parent, required (a core bone), finger."""
     out = [dict(name=n, parent=p, required=r, finger=False) for n, p, r in _CENTRE]
@@ -155,13 +175,15 @@ CONTRACT = contract_bones()
 EXTRA = [dict(name=n, parent=p, required=False, finger=False) for n, p in _EXTRA]
 ORDER = [b["name"] for b in CONTRACT + EXTRA]
 # The engine-name table: engine -> {contract role: that engine's name for it}. A role an engine does
-# not name is absent (Unity names no Root). Only engines whose names are checked have a column;
-# --<engine>-out for any other refuses.
-ENGINE_NAMES = {"unity": {n: _unity_name(n) for n in ORDER if _unity_name(n)}}
+# not name is absent (Unity names no Root; Godot names every role). Only engines whose names are
+# checked have a column; --<engine>-out for any other refuses.
+ENGINE_NAMES = {"unity": {n: _unity_name(n) for n in ORDER if _unity_name(n)},
+                "godot": {n: _godot_name(n) for n in ORDER}}
 # (engine, flag): the derived bone-names/1 files. --unity-out keeps its own shape (unity-human-map/1).
 NAME_OUTS = (("godot", "--godot-out"), ("unreal", "--unreal-out"))
-for _b in CONTRACT + EXTRA:      # the unity column, kept on each bone for the `contract` table
+for _b in CONTRACT + EXTRA:      # each column, kept on each bone for the `contract` table
     _b["unity"] = ENGINE_NAMES["unity"].get(_b["name"])
+    _b["godot"] = ENGINE_NAMES["godot"].get(_b["name"])
 del _b
 BY_NAME = {b["name"]: b for b in CONTRACT + EXTRA}
 REQUIRED = [b["name"] for b in CONTRACT if b["required"]]
@@ -754,7 +776,8 @@ def main(argv=None) -> int:
     m.add_argument("--map-out", help="write the resolved role map (contract -> source), for review")
     for engine, flag in NAME_OUTS:
         m.add_argument(flag, metavar="NAMES.json",
-                       help=f"write bone-names/1 for {engine}; refused while the table has no {engine} column")
+                       help=f"write bone-names/1 for {engine}" if engine in ENGINE_NAMES else
+                            f"reserved: refused while the table has no {engine} column")
     b = sub.add_parser("bvh", help="a BVH header as skeleton JSON")
     b.add_argument("file")
     b.add_argument("--scale", type=float, default=1.0)
@@ -790,7 +813,7 @@ def main(argv=None) -> int:
             skel = contract_skeleton(args.height)
             _write(args.out, skel)
             print(json.dumps({"op": "contract", "ok": True, "bones": len(skel["bones"]), "out": args.out,
-                              "table": [{k: b[k] for k in ("name", "parent", "unity", "required")}
+                              "table": [{k: b[k] for k in ("name", "parent", "unity", "godot", "required")}
                                         for b in CONTRACT]}))
             return 0
         if args.cmd == "suggest":
@@ -826,6 +849,35 @@ def contract_sample(script: str, case: str, doc: dict, suffix: str = ".gate.json
 
 
 # ------------------------------------------------------------------------------- selftest
+
+# Godot's SkeletonProfileHumanoid as the engine lists it (bone, parent), in its own order: the
+# selftest's independent copy, which the godot column must name one to one.
+_GODOT_PROFILE = (
+    ("Root", None), ("Hips", "Root"), ("Spine", "Hips"), ("Chest", "Spine"), ("UpperChest", "Chest"),
+    ("Neck", "UpperChest"), ("Head", "Neck"), ("LeftEye", "Head"), ("RightEye", "Head"), ("Jaw", "Head"),
+    ("LeftShoulder", "UpperChest"), ("LeftUpperArm", "LeftShoulder"), ("LeftLowerArm", "LeftUpperArm"),
+    ("LeftHand", "LeftLowerArm"), ("LeftThumbMetacarpal", "LeftHand"),
+    ("LeftThumbProximal", "LeftThumbMetacarpal"), ("LeftThumbDistal", "LeftThumbProximal"),
+    ("LeftIndexProximal", "LeftHand"), ("LeftIndexIntermediate", "LeftIndexProximal"),
+    ("LeftIndexDistal", "LeftIndexIntermediate"), ("LeftMiddleProximal", "LeftHand"),
+    ("LeftMiddleIntermediate", "LeftMiddleProximal"), ("LeftMiddleDistal", "LeftMiddleIntermediate"),
+    ("LeftRingProximal", "LeftHand"), ("LeftRingIntermediate", "LeftRingProximal"),
+    ("LeftRingDistal", "LeftRingIntermediate"), ("LeftLittleProximal", "LeftHand"),
+    ("LeftLittleIntermediate", "LeftLittleProximal"), ("LeftLittleDistal", "LeftLittleIntermediate"),
+    ("RightShoulder", "UpperChest"), ("RightUpperArm", "RightShoulder"), ("RightLowerArm", "RightUpperArm"),
+    ("RightHand", "RightLowerArm"), ("RightThumbMetacarpal", "RightHand"),
+    ("RightThumbProximal", "RightThumbMetacarpal"), ("RightThumbDistal", "RightThumbProximal"),
+    ("RightIndexProximal", "RightHand"), ("RightIndexIntermediate", "RightIndexProximal"),
+    ("RightIndexDistal", "RightIndexIntermediate"), ("RightMiddleProximal", "RightHand"),
+    ("RightMiddleIntermediate", "RightMiddleProximal"), ("RightMiddleDistal", "RightMiddleIntermediate"),
+    ("RightRingProximal", "RightHand"), ("RightRingIntermediate", "RightRingProximal"),
+    ("RightRingDistal", "RightRingIntermediate"), ("RightLittleProximal", "RightHand"),
+    ("RightLittleIntermediate", "RightLittleProximal"), ("RightLittleDistal", "RightLittleIntermediate"),
+    ("LeftUpperLeg", "Hips"), ("LeftLowerLeg", "LeftUpperLeg"), ("LeftFoot", "LeftLowerLeg"),
+    ("LeftToes", "LeftFoot"), ("RightUpperLeg", "Hips"), ("RightLowerLeg", "RightUpperLeg"),
+    ("RightFoot", "RightLowerLeg"), ("RightToes", "RightFoot"),
+)
+
 
 def _renamed(skel: dict, rename: dict, drop=()) -> dict:
     bones = []
@@ -890,9 +942,23 @@ def selftest() -> int:
     contract_sample("contract_map", "contract", contract, ".skeleton.json")
     check("contract has 15 core bones", len(REQUIRED) == 15)
     check("contract has 30 finger bones", len(FINGER_BONES) == 30)
-    check("the engine-name table has the unity column only, naming every role but Root",
-          list(ENGINE_NAMES) == ["unity"] and set(ENGINE_NAMES["unity"]) == set(ORDER) - {"Root"}
-          and all(e not in ENGINE_NAMES for e, _ in NAME_OUTS))
+    check("the engine-name table has the unity and godot columns: unity names every role but Root, godot "
+          "every role; unreal has none",
+          list(ENGINE_NAMES) == ["unity", "godot"] and set(ENGINE_NAMES["unity"]) == set(ORDER) - {"Root"}
+          and set(ENGINE_NAMES["godot"]) == set(ORDER) and "unreal" not in ENGINE_NAMES)
+    godot = ENGINE_NAMES["godot"]
+    profile = dict(_GODOT_PROFILE)
+    check("the godot column is SkeletonProfileHumanoid: 56 roles onto its 56 bones, one each",
+          len(ORDER) == len(profile) == 56 and sorted(godot.values()) == sorted(profile)
+          and len(set(godot.values())) == len(godot), sorted(set(godot.values()) ^ set(profile)))
+    check("the godot column keeps the profile's parents: each role's parent names its profile bone's parent",
+          all(profile[godot[b["name"]]] == (godot[b["parent"]] if b["parent"] else None) for b in CONTRACT + EXTRA),
+          [b["name"] for b in CONTRACT + EXTRA
+           if profile.get(godot[b["name"]]) != (godot[b["parent"]] if b["parent"] else None)])
+    check("godot thumbs are Metacarpal, Proximal, Distal; other fingers Proximal, Intermediate, Distal",
+          [godot[f"Thumb{i}.L"] for i in (1, 2, 3)] == ["LeftThumbMetacarpal", "LeftThumbProximal", "LeftThumbDistal"]
+          and [godot[f"Little{i}.R"] for i in (1, 2, 3)]
+          == ["RightLittleProximal", "RightLittleIntermediate", "RightLittleDistal"])
     check("Unity finger names say Little, not Pinky",
           any(b["unity"] == "Left Little Distal" for b in CONTRACT) and not any("Pinky" in (b["unity"] or "")
                                                                                  for b in CONTRACT))
@@ -985,20 +1051,47 @@ def selftest() -> int:
         out = json.loads(r.stdout)
         check("missing Hips exits 2", r.returncode == 2 and "Hips" in out["missing_required"], r.stdout[-300:])
 
-        # --godot-out / --unreal-out: no column yet, so refused before anything is read or written,
-        # on a skeleton that passes (exit 0) and on one that fails (exit 2) alike
-        for flag, skel_args in (("--godot-out", [str(bvh), "--scale", "0.01"]),
-                                ("--unreal-out", [str(tmp / "nohips.json"), "--map", "mixamo"])):
-            names_out, report_out = tmp / f"{flag[2:]}.json", tmp / f"{flag[2:]}.report.json"
-            r = subprocess.run([sys.executable, script, "map", *skel_args, flag, str(names_out),
-                                "--out", str(report_out)], capture_output=True, text=True)
+        # --unreal-out: no column, so refused before anything is read or written, on a skeleton that
+        # passes (exit 0) and on one that fails (exit 2) alike, and with --godot-out beside it too
+        for case, skel_args, extra in (("pass", [str(bvh), "--scale", "0.01"], []),
+                                       ("fail", [str(tmp / "nohips.json"), "--map", "mixamo"], []),
+                                       ("with_godot", [str(bvh), "--scale", "0.01"],
+                                        ["--godot-out", str(tmp / "refused.godot.json")])):
+            names_out, report_out = tmp / f"unreal-{case}.json", tmp / f"unreal-{case}.report.json"
+            r = subprocess.run([sys.executable, script, "map", *skel_args, *extra, "--unreal-out", str(names_out),
+                                "--out", str(report_out), "--map-out", str(tmp / f"unreal-{case}.map.json")],
+                               capture_output=True, text=True)
             lines = r.stdout.splitlines()
             ref = json.loads(lines[0]) if len(lines) == 1 else {}
-            check(f"CLI {flag} without its column refuses: exit 1, one gate/1 line, engine_names_missing, "
-                  "nothing written", r.returncode == 1 and ref.get("reason") == "engine_names_missing"
+            check(f"CLI --unreal-out without its column refuses ({case}): exit 1, one gate/1 line, "
+                  "engine_names_missing, nothing written",
+                  r.returncode == 1 and ref.get("reason") == "engine_names_missing"
                   and ref.get("schema") == "gate/1" and ref.get("pass") is False and ref.get("gates") == []
-                  and flag in ref.get("refused", "") and not names_out.exists() and not report_out.exists(),
-                  r.stdout[-300:])
+                  and "--unreal-out" in ref.get("refused", "") and not names_out.exists()
+                  and not report_out.exists() and not (tmp / f"unreal-{case}.map.json").exists()
+                  and not (tmp / "refused.godot.json").exists(), r.stdout[-300:])
+
+        # --godot-out: bone-names/1 from the godot column, beside the other outputs, on a pass and a fail
+        for case, skel_args, code in (("pass", [str(bvh), "--scale", "0.01"], 0),
+                                      ("fail", [str(tmp / "nohips.json"), "--map", "mixamo"], 2)):
+            names_out = tmp / f"godot-{case}.json"
+            r = subprocess.run([sys.executable, script, "map", *skel_args, "--godot-out", str(names_out)],
+                               capture_output=True, text=True)
+            rep_g = json.loads(r.stdout) if r.stdout.strip() else {}
+            got = json.loads(names_out.read_text()) if names_out.exists() else {}
+            rmap = rep_g.get("retarget_map", {})
+            names = got.get("names", [])
+            check(f"CLI --godot-out ({case}) exits {code} and writes bone-names/1: every mapped role, contract "
+                  "order, the profile name and the source bone",
+                  r.returncode == code and got.get("schema") == "bone-names/1" and got.get("engine") == "godot"
+                  and got.get("tool") == "contract_map.py" and got.get("preset") == "mixamo"
+                  and [n["role"] for n in names] == [c for c in ORDER if c in rmap]
+                  and all(set(n) == {"role", "engine", "bone"} and n["engine"] == ENGINE_NAMES["godot"][n["role"]]
+                          and n["bone"] == rmap[n["role"]] for n in names)
+                  and ("Hips" not in rmap if code else len(names) == len(rmap)),
+                  [r.returncode, got.get("engine"), len(names), r.stderr[-200:]])
+            if case == "pass":
+                contract_sample("contract_map", "mixamo_godot", got, ".bone-names.json")
 
         (tmp / "noroot.json").write_text(json.dumps(no_root))
         r = subprocess.run([sys.executable, script, "map", str(tmp / "noroot.json"), "--map", "contract",
@@ -1138,29 +1231,32 @@ def selftest() -> int:
           and [(n["engine"], n["bone"]) for n in doc["names"]] == [(h["humanName"], h["boneName"]) for h in re_["human"]]
           and all(n["bone"] == re_["retarget_map"][n["role"]] for n in doc["names"]))
     contract_sample("contract_map", "arp_face", doc, ".bone-names.json")
-    # the CLI path of --godot-out, through an internal test column injected here only: names that are
-    # no engine's, a role it leaves out (Chest) and the extra roles (Jaw, eyes)
-    test_column = {c: "t_" + c.replace(".", "_") for c in ORDER if c not in ("Root", "Chest")}
+    rmap = re_["retarget_map"]
+    check("bone-names/1 leaves out a mapped role its engine does not name: Root on the unity column",
+          "Root" in rmap and "Root" not in {n["role"] for n in doc["names"]}
+          and len(doc["names"]) == len(rmap) - 1)
+    # the CLI path of --godot-out on an Auto-Rig Pro skeleton with a face: every role named, Root,
+    # the jaw and the eyes included, each the bone the arp preset maps
     with tempfile.TemporaryDirectory() as tmp:
         skel_path, names_path = Path(tmp) / "arp_face.json", Path(tmp) / "names.json"
         skel_path.write_text(json.dumps({**with_jaw, "bones": with_jaw["bones"] + eyes}))
-        ENGINE_NAMES["godot"] = test_column
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                code = main(["map", str(skel_path), "--map", "arp", "--godot-out", str(names_path)])
-        finally:
-            del ENGINE_NAMES["godot"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = main(["map", str(skel_path), "--map", "arp", "--require", "contract", "--min-fingers", "30",
+                         "--godot-out", str(names_path)])
         got = json.loads(names_path.read_text()) if names_path.exists() else {}
-    rmap = re_["retarget_map"]
-    want = [c for c in ORDER if c in rmap and c in test_column]
     names = got.get("names", [])
-    check("--godot-out with a column writes bone-names/1: contract order, unnamed roles left out, extra roles in",
+    by_role = {n["role"]: n for n in names}
+    check("--godot-out on an arp skeleton with a face: bone-names/1, all 56 roles in contract order, "
+          "Root c_traj, Jaw c_jawbone.x, LeftEye c_eye.l",
           code == 0 and got.get("schema") == "bone-names/1" and got.get("engine") == "godot"
           and got.get("tool") == "contract_map.py" and got.get("preset") == "arp"
-          and [n["role"] for n in names] == want and "Jaw" in want and "Eye.L" in want
-          and "Root" in rmap and "Chest" in rmap and not {"Root", "Chest"} & {n["role"] for n in names}
-          and all(set(n) == {"role", "engine", "bone"} and n["engine"] == test_column[n["role"]]
-                  and n["bone"] == rmap[n["role"]] for n in names), [code, got.get("engine"), len(names)])
+          and [n["role"] for n in names] == ORDER and len(names) == 56
+          and by_role["Root"]["engine"] == "Root" and by_role["Root"]["bone"] == "c_traj"
+          and (by_role["Jaw"]["engine"], by_role["Jaw"]["bone"]) == ("Jaw", "c_jawbone.x")
+          and (by_role["Eye.L"]["engine"], by_role["Eye.L"]["bone"]) == ("LeftEye", "c_eye.l")
+          and (by_role["Thumb1.R"]["engine"], by_role["Thumb1.R"]["bone"]) == ("RightThumbMetacarpal", "c_thumb1.r")
+          and all(n["bone"] == rmap[n["role"]] for n in names), [code, got.get("engine"), len(names)])
+    contract_sample("contract_map", "arp_face_godot", got, ".bone-names.json")
 
     failed = [c for c in checks if not c["pass"]]
     print(json.dumps({"selftest": "pass" if not failed else "fail", "checks": len(checks),

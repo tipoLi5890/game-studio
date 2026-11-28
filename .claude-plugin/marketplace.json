@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "game-studio",
-  "description": "A game studio as plugins: engine-neutral asset generation, rigging and motion (game-assets) and Unity 6 development (unity-dev), each a set of load-by-situation skills.",
+  "description": "A game studio as plugins: engine-neutral asset generation, rigging and motion (game-assets), Unity 6 development (unity-dev) and Godot 4 development (godot-dev), each a set of load-by-situation skills.",
   "owner": {
     "name": "Li, ching yu",
     "email": "tipo5890Li@gmail.com"
@@ -28,6 +28,18 @@
       },
       "category": "development",
       "source": "./plugins/unity-dev",
+      "homepage": "https://github.com/tipoLi5890/game-studio",
+      "license": "MIT"
+    },
+    {
+      "name": "godot-dev",
+      "description": "Godot 4 game development: twenty-eight load-by-situation skills from an empty project to an exported build, each checked headless where Godot allows it. Start here: godot-gameplay for gameplay, godot-ui for UI, godot-verify to prove a change works.",
+      "author": {
+        "name": "Li, ching yu",
+        "email": "tipo5890Li@gmail.com"
+      },
+      "category": "development",
+      "source": "./plugins/godot-dev",
       "homepage": "https://github.com/tipoLi5890/game-studio",
       "license": "MIT"
     }

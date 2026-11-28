@@ -1,0 +1,88 @@
+; godot-check: runnable frames=30
+; The courier's HUD and pause menu on one CanvasLayer. HudRoot fills the screen and ignores the
+; mouse; the top bar is anchored by its MarginContainer, so it follows the edges at any window
+; size under display/window/stretch/aspect="expand". PauseMenu starts hidden; showing it focuses
+; Resume (menu_focus.gd). Copy hud.gd and menu_focus.gd from the skill's resources/ folder and
+; keep the relative paths, or re-point the two ext_resource lines.
+[gd_scene format=3]
+
+[ext_resource type="Script" path="../resources/hud.gd" id="1"]
+[ext_resource type="Script" path="../resources/menu_focus.gd" id="2"]
+[ext_resource type="Theme" path="courier_theme.tres" id="3"]
+
+[node name="HUD" type="CanvasLayer"]
+
+[node name="HudRoot" type="Control" parent="." node_paths=PackedStringArray("parcels_label", "time_label")]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("3")
+script = ExtResource("1")
+parcels_label = NodePath("Margin/TopBar/Parcels")
+time_label = NodePath("Margin/TopBar/Time")
+
+[node name="Margin" type="MarginContainer" parent="HudRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 16
+
+[node name="TopBar" type="HBoxContainer" parent="HudRoot/Margin"]
+layout_mode = 2
+size_flags_vertical = 0
+mouse_filter = 2
+
+[node name="Parcels" type="Label" parent="HudRoot/Margin/TopBar"]
+layout_mode = 2
+theme_type_variation = &"HudLabel"
+text = "Parcels: 0"
+
+[node name="Spacer" type="Control" parent="HudRoot/Margin/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Time" type="Label" parent="HudRoot/Margin/TopBar"]
+layout_mode = 2
+theme_type_variation = &"HudLabel"
+text = "1:30"
+
+[node name="PauseMenu" type="CenterContainer" parent="HudRoot"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="HudRoot/PauseMenu"]
+layout_mode = 2
+
+[node name="Menu" type="VBoxContainer" parent="HudRoot/PauseMenu/Panel"]
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+script = ExtResource("2")
+
+[node name="Resume" type="Button" parent="HudRoot/PauseMenu/Panel/Menu"]
+layout_mode = 2
+text = "MENU_RESUME"
+
+[node name="Options" type="Button" parent="HudRoot/PauseMenu/Panel/Menu"]
+layout_mode = 2
+text = "MENU_OPTIONS"
+
+[node name="Quit" type="Button" parent="HudRoot/PauseMenu/Panel/Menu"]
+layout_mode = 2
+text = "MENU_QUIT"

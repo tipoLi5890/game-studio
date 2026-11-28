@@ -12,12 +12,22 @@ ffmpeg must be on PATH; bpy rows run inside Blender, and only when --blender PAT
 (`blender -b --factory-startup --python-exit-code 1 -P SCRIPT -- ARGS`: without that flag Blender
 exits 0 after an uncaught Python error, and a crashed selftest would pass).
 
+godot rows run only when a Godot binary is given: --godot PATH, or the GODOT_BIN this runner
+was started with (a macOS `Godot.app` is taken to its `Contents/MacOS/Godot`). A godot row is a
+Python script run by this interpreter like any other row, with GODOT_BIN set in its environment
+to that binary; the script starts Godot itself (headless, under a timeout, in a temp project
+outside the repository) and turns what Godot printed into its exit code, since Godot exits 0
+after script errors. Before the rows a canary runs the binary (`--version`, then a headless
+SceneTree script in a temp project that must print a sentinel). A canary that fails fails the
+run, and so does a given binary with every godot row skipped on another dependency.
+
   python3 tools/run-selftests.py                          # every row this machine can run
   python3 tools/run-selftests.py --only codex-visual      # rows whose path contains this
   python3 tools/run-selftests.py --blender /path/to/blender
+  python3 tools/run-selftests.py --godot /path/to/Godot   # or GODOT_BIN=/path/to/Godot
 
-Exit codes: 0 every row that ran passed; 1 a row failed, a selftest has no row, or a
-usage error. Standard library only.
+Exit codes: 0 every row that ran passed; 1 a row failed, a selftest has no row, the Godot
+canary failed, or a usage error. Standard library only.
 """
 import argparse
 import importlib.util
@@ -27,6 +37,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import plugins
@@ -105,6 +116,39 @@ SELFTESTS = [
     ('comfyui-asset-generation/scripts/part_views.py', ['--selftest'], ['numpy', 'pillow', 'scipy']),
     ('comfyui-asset-generation/scripts/psd_write.py', ['--selftest'], ['numpy', 'pillow']),
     ('comfyui-asset-generation/scripts/scene_layers.py', ['--selftest'], ['numpy', 'pillow', 'scipy']),
+    ('godot-2d-controller/scripts/motor_probe_2d.py', ['--selftest'], ['godot']),
+    ('godot-2d-rendering/scripts/canvas_check.py', ['--selftest'], ['godot']),
+    ('godot-2d-rig/scripts/rig2d_to_scene.py', ['--selftest'], ['godot']),
+    ('godot-2d-sprites/scripts/frames_to_spriteframes.py', ['--selftest'], ['godot']),
+    ('godot-3d-controller/scripts/motor_probe_3d.py', ['--selftest'], ['godot']),
+    ('godot-3d-models/scripts/model_audit.py', ['--selftest'], ['bpy', 'godot']),
+    ('godot-animation/scripts/tree_probe.py', ['--selftest'], ['godot']),
+    ('godot-audio/scripts/bus_meter.py', ['--selftest'], ['godot']),
+    ('godot-camera/scripts/camera_check.py', ['--selftest'], ['godot']),
+    ('godot-cli/scripts/godot_run.py', ['--selftest'], ['godot']),
+    ('godot-export/scripts/export_check.py', ['--selftest', '--no-godot'], ['stdlib']),
+    ('godot-export/scripts/export_check.py', ['--selftest'], ['godot']),
+    ('godot-gameplay/scripts/fingerprint.py', ['--selftest'], ['stdlib']),
+    ('godot-gdscript/scripts/gdscript_strict.py', ['--selftest'], ['godot']),
+    ('godot-input/scripts/input_check.py', ['--selftest'], ['godot']),
+    ('godot-new-project/scripts/new_project.py', ['--selftest', '--no-godot'], ['stdlib']),
+    ('godot-new-project/scripts/new_project.py', ['--selftest'], ['godot']),
+    ('godot-physics/scripts/physics_probe.py', ['--selftest'], ['godot']),
+    ('godot-play-harness/scripts/journey_run.py', ['--selftest'], ['godot']),
+    ('godot-play-harness/scripts/timeline_report.py', ['--selftest'], ['stdlib']),
+    ('godot-profiling/scripts/compare_runs.py', ['--selftest'], ['stdlib']),
+    ('godot-profiling/scripts/perf_run.py', ['--selftest'], ['godot']),
+    ('godot-rendering-3d/scripts/renderer_check.py', ['--selftest'], ['godot']),
+    ('godot-rigged-character/scripts/bone_map.py', ['--selftest'], ['bpy', 'godot']),
+    ('godot-scene-files/scripts/scene_lint.py', ['selftest'], ['stdlib']),
+    ('godot-scene-files/scripts/scene_tree.py', ['--selftest'], ['godot']),
+    ('godot-scene-flow/scripts/scene_flow_check.py', ['--selftest'], ['godot']),
+    ('godot-testing/scripts/run_tests.py', ['--selftest'], ['godot']),
+    ('godot-tilemap/scripts/tileset_from_sheet.py', ['--selftest'], ['godot']),
+    ('godot-ui/scripts/ui_probe.py', ['--selftest'], ['godot']),
+    ('godot-verify/scripts/godot_verify.py', ['--selftest'], ['godot']),
+    ('godot-version-guard/scripts/version_scan.py', ['--selftest'], ['stdlib']),
+    ('godot-version-guard/scripts/version_scan.py', ['--selftest', '--engine'], ['godot']),
     ('humanoid-motion/scripts/bvh_io.py', ['--selftest'], ['numpy']),
     ('humanoid-motion/scripts/contact_bake.py', ['--selftest'], ['numpy']),
     ('humanoid-motion/scripts/contact_bake.py', ['--selftest-blender'], ['bpy', 'numpy']),
@@ -150,9 +194,9 @@ MODULES = {'numpy': 'numpy', 'pillow': 'PIL', 'scipy': 'scipy', 'cv2': 'cv2', 't
 HAS_SELFTEST = re.compile(r'^def (?:selftest|cmd_selftest|selftest_host)\(', re.M)
 
 
-def run(cmd: list, timeout: int) -> tuple:
+def run(cmd: list, timeout: int, extra_env: dict | None = None) -> tuple:
     """(exit code, stdout + stderr) of cmd; the code is None on a timeout. Reuses check-registry's run()."""
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1')
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1', **(extra_env or {}))
     try:
         r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True,
                            encoding='utf-8', errors='replace', timeout=timeout)
@@ -166,7 +210,16 @@ def tail(out: str, n: int = 15) -> str:
     return ''.join(f'\n    {line}' for line in lines)
 
 
-def missing_deps(deps: list, blender: str | None) -> list:
+def resolve_godot(flag: str | None) -> str | None:
+    """The Godot binary from --godot, else $GODOT_BIN; a macOS .app bundle becomes its executable."""
+    path = flag or os.environ.get('GODOT_BIN') or None
+    if path and path.rstrip('/').endswith('.app') and os.path.isdir(path):
+        path = os.path.join(path.rstrip('/'), 'Contents', 'MacOS', 'Godot')
+    return path
+
+
+def missing_deps(deps: list, blender: str | None, godot: str | None = None) -> list:
+    """The deps this machine lacks. godot None means $GODOT_BIN, so callers that predate it see it too."""
     missing = []
     for dep in deps:
         if dep == 'stdlib':
@@ -175,11 +228,44 @@ def missing_deps(deps: list, blender: str | None) -> list:
             ok = shutil.which('ffmpeg') is not None
         elif dep == 'bpy':
             ok = bool(blender)
+        elif dep == 'godot':
+            ok = bool(godot if godot is not None else resolve_godot(None))
         else:
             ok = importlib.util.find_spec(MODULES[dep]) is not None
         if not ok:
-            missing.append('bpy (no --blender)' if dep == 'bpy' else dep)
+            missing.append({'bpy': 'bpy (no --blender)', 'godot': 'godot (no --godot or GODOT_BIN)'}.get(dep, dep))
     return missing
+
+
+CANARY_SCRIPT = """extends SceneTree
+
+func _initialize() -> void:
+\tprint("GODOT_CANARY_OK ", Engine.get_version_info()["string"])
+\tquit(0)
+"""
+
+
+def godot_canary(godot: str) -> tuple:
+    """(ok, message): the binary prints a version, then runs a headless SceneTree script in a temp
+    project and prints its sentinel. A binary that only starts, or exits 0 without the sentinel,
+    fails."""
+    code, out = run([godot, '--version'], 60)
+    version = out.strip().splitlines()[-1] if out.strip() else ''
+    if code != 0 or not re.match(r'^\d+\.\d+(?:\.\d+)?\.\w+', version):
+        return False, f'{godot} --version exited {code} and printed {version[:80]!r}, not a Godot version'
+    tmp = tempfile.mkdtemp(prefix='game-studio-godot-canary-')
+    try:
+        pathlib.Path(tmp, 'project.godot').write_text('config_version=5\n\n[application]\n\n'
+                                                       'config/name="GodotCanary"\n', encoding='utf-8')
+        pathlib.Path(tmp, 'canary.gd').write_text(CANARY_SCRIPT, encoding='utf-8')
+        code, out = run([godot, '--headless', '-l', 'en', '--path', tmp, '--quit-after', '120',
+                         '-s', 'res://canary.gd'], 120)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    m = re.search(r'^GODOT_CANARY_OK (\S+)', out, re.M)
+    if code != 0 or not m:
+        return False, f'{godot} did not run a headless script (exit {code}){tail(out, 6)}'
+    return True, f'{godot} runs headless scripts ({version})'
 
 
 def unlisted() -> list:
@@ -204,26 +290,39 @@ class UsageParser(argparse.ArgumentParser):
 def main() -> int:
     ap = UsageParser(description=__doc__.split('\n')[0])
     ap.add_argument('--blender', metavar='PATH', help='a Blender executable: also run the bpy rows')
+    ap.add_argument('--godot', metavar='PATH', help='a Godot executable (default $GODOT_BIN): also run the godot rows')
     ap.add_argument('--only', metavar='TEXT', help='only the rows whose path contains TEXT')
     ap.add_argument('--timeout', type=int, default=TIMEOUT, help=f'seconds per script (default {TIMEOUT})')
     a = ap.parse_args()
     if a.blender and not (os.path.isfile(a.blender) or shutil.which(a.blender)):
         print(f'--blender {a.blender}: no such executable')
         return 1
+    godot = resolve_godot(a.godot)
+    if godot and not (os.path.isfile(godot) or shutil.which(godot)):
+        print(f'{"--godot" if a.godot else "GODOT_BIN"} {godot}: no such executable')
+        return 1
 
     considered = ran = passed = skipped = 0
+    godot_considered = godot_ran = 0
     failures = []
+    if godot:
+        ok, message = godot_canary(godot)
+        print(f'{"PASS" if ok else "FAIL"} godot canary: {message}')
+        if not ok:
+            failures.append('godot canary')
     for path, argv, deps in SELFTESTS:
         if a.only and a.only not in path:
             continue
         considered += 1
-        label = f'{path} {" ".join(argv)}' + (' (Blender)' if 'bpy' in deps else '')
+        label = (f'{path} {" ".join(argv)}' + (' (Blender)' if 'bpy' in deps else '')
+                 + (' (Godot)' if 'godot' in deps else ''))
+        godot_considered += 'godot' in deps
         script = plugins.skill_path(path)
         if not script.is_file():
             failures.append(label)
             print(f'FAIL {label}: the script is missing')
             continue
-        missing = missing_deps(deps, a.blender)
+        missing = missing_deps(deps, a.blender, godot or '')
         if missing:
             skipped += 1
             print(f'SKIP (missing dep: {", ".join(missing)}) {label}')
@@ -233,8 +332,9 @@ def main() -> int:
         else:
             cmd = [sys.executable, str(script), *argv]
         ran += 1
+        godot_ran += 'godot' in deps
         start = time.monotonic()
-        code, out = run(cmd, a.timeout)
+        code, out = run(cmd, a.timeout, {'GODOT_BIN': godot} if godot else None)
         took = time.monotonic() - start
         if code == 0:
             passed += 1
@@ -243,6 +343,9 @@ def main() -> int:
             failures.append(label)
             print(f'FAIL {label}: exit {code} ({took:.1f}s){tail(out)}')
 
+    if godot and godot_considered and not godot_ran:
+        failures.append('godot rows')
+        print(f'FAIL a Godot binary was given, but all {godot_considered} godot rows skipped on another dependency')
     missing_rows = [] if a.only else unlisted()
     for rel in missing_rows:
         print(f'FAIL {rel}: defines a selftest but has no row in tools/run-selftests.py')

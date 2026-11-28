@@ -17,9 +17,10 @@ plugins/<name>/LICENSE, THIRD_PARTY_NOTICES.md, VERSIONS.md, schemas/   generate
 schemas/ evals/ tools/ VERSIONS.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md   shared, at the root
 ```
 
-Today there are two plugins: `game-assets` (`KIND` `assets`: engine-neutral art, character and
-motion work) and `unity-dev` (`KIND` `engine unity`: everything that lives in a Unity project). Each
-installs and works on its own.
+Today there are three plugins: `game-assets` (`KIND` `assets`: engine-neutral art, character and
+motion work), `unity-dev` (`KIND` `engine unity`: everything that lives in a Unity project) and
+`godot-dev` (`KIND` `engine godot`: everything that lives in a Godot project). Each installs and
+works on its own.
 
 - **Skill names are unique across the whole repo.** A tool fails on a duplicate. Tools address a
   file as `<skill>/<path>` and find the plugin through [`tools/plugins.py`](../tools/plugins.py)
@@ -27,16 +28,16 @@ installs and works on its own.
   prints a skill's directory). A tool that treats plugins differently reads what they are from
   `KIND` (`Plugin.kind`, `Plugin.engine`), not from their names. `unity-compile-check.sh`, which
   compiles the Unity plugin's C# in Unity, takes that plugin by name (`UCC_PLUGIN`, default
-  `unity-dev`).
+  `unity-dev`), and `godot-check.sh` loads the files of `plugins/godot-dev`.
 - **No code crosses a plugin.** A cross-skill dependency (a script building a path into another
   skill, an import, a subprocess path) has to stay inside one plugin, and so does a filesystem path
   in a skill's docs. A document points at a skill in another plugin in the arrow form
   `` `skill` → `reference/x.md` ``, which the gates resolve in any plugin of the marketplace.
 - **A hand-off to an engine has one home.** An assets skill's `SKILL.md` reaches engine-plugin
   skills only through its `## Hand-off to an engine` section: about three lines saying the outputs
-  are engine-neutral files that an engine plugin (`unity-dev`) imports, and pointing at the skill's
+  are engine-neutral files that an engine plugin (`unity-dev`, `godot-dev`) imports, and pointing at the skill's
   `reference/engine-handoff.md`. That file names the engine skills, in one table (artefact,
-  contract, what the engine does, the engine plugin's skill). In an assets reference file the first
+  contract, what the engine does, one column per engine plugin). In an assets reference file the first
   mention of an engine plugin's skill carries the plugin's tag (`unity-rigged-character`
   (`unity-dev` plugin)), or comes after the plugin's name in backticks (an `engine-handoff.md`
   names it in its opening sentence), and later mentions in that file stay bare.
@@ -46,7 +47,7 @@ installs and works on its own.
   `reference/budgets.md`: the default class rows and the generation preset ladder, which every other
   file points at (`check-registry.py` fails on a copy). An engine plugin keeps only how it places
   the rungs in its game and checks an imported folder against a row.
-- **Adding a plugin** (an engine plugin for Godot, say) changes no tool's logic, but it is more
+- **Adding a plugin** (an engine plugin for Unreal, say) changes no tool's logic, but it is more
   than a directory and a marketplace entry, and it adds rows to `run-selftests.py` and `ci.yml`:
   - `plugins/<name>/skills/` with its skills, `plugins/<name>/.claude-plugin/plugin.json` at the
     version every other plugin carries (they release in lockstep), and `plugins/<name>/KIND`;
@@ -60,12 +61,30 @@ installs and works on its own.
   `python3 tools/test-third-plugin.py` adds the mock engine plugin of `tools/fixtures/third-plugin/`
   to a temporary copy of the repository and runs the copy's own tools on it, so a tool that names
   a plugin, or breaks on a third one, fails before a real plugin lands.
+- **Godot files** (`godot-dev`). A skill ships `.gd`, `.tscn`, `.tres` and `.gdshader` files
+  under `resources/` and `templates/`; [`tools/godot-check.sh`](../tools/godot-check.sh) copies them
+  all into one throwaway project that treats an untyped declaration as an error (what
+  `godot-new-project` gives a new project), imports it, loads every file (a scene is also
+  instantiated, a shader compiled), runs the files marked with a `godot-check:` directive (`autoload NAME`,
+  `runnable [frames=N]`, `run-script [expect=N] [-- ARG...]`, `skip REASON`), and fails on any
+  `SCRIPT ERROR:`, `SHADER ERROR:`, `ERROR:` or `WARNING:` line, a crash, or a missing sentinel.
+  So shipped files reach each other by relative paths only, carry no `uid=` and no `.uid` or
+  `.import` file, and every `class_name` and autoload name is unique across the plugin (prefer
+  `preload()`). Godot exits 0 after script errors: a script that runs Godot judges the run by
+  marker lines and its own sentinel line, never by the exit code, runs it headless with `-l en`
+  under a wall-clock timeout and a `--quit-after` backstop, and builds its project in a temp
+  directory, never inside the repository (Godot writes `.godot/`, `.uid` and `.import` files beside
+  what it opens). A selftest that needs Godot reads the binary from `GODOT_BIN` (or `--godot PATH`),
+  exits 3 without one and gets a `godot` row in `SELFTESTS`. The engine version lives in
+  [`VERSIONS.md`](../VERSIONS.md), not in a skill's prose.
 
 ## Working on this repo
 
 ```bash
 python3 tools/lint-skills.py            # frontmatter + name/dir match + size budgets + the listing budget (below) + executable syntax
 python3 tools/run-selftests.py          # every script's selftest this machine can run (SKIP on a missing dep)
+python3 tools/run-selftests.py --godot /path/to/Godot   # also the godot rows (or GODOT_BIN=...; a canary runs first)
+tools/godot-check.sh --godot /path/to/Godot             # load every shipped Godot file headless (or GODOT_BIN=...)
 python3 tools/check-csharp.py           # C# rules in Unity plugins (KIND engine unity): class = file name, UnityEditor only in Editor code, no new global types
 python3 tools/check-consistency.py      # manifests agree, each plugin's version is in the CHANGELOG, routes declared, plugin tags true
 python3 tools/check-registry.py         # asset registry selftests and fixtures, the default 3D budget table in one place
@@ -81,6 +100,9 @@ claude plugin validate plugins/<name>   # one plugin's manifest and skills
 Run them from the repository root. CI runs them on Python 3.10 and 3.12 with numpy, Pillow,
 SciPy, jsonschema and ffmpeg installed. Rows that need Blender, torch or OpenCV are skipped there: run them locally
 before a release, Blender ones with `python3 tools/run-selftests.py --blender /path/to/blender`.
+A separate `godot` job downloads the official Linux build of the Godot release in
+[`VERSIONS.md`](../VERSIONS.md), checks its SHA-256, and runs `godot-check.sh` and the godot rows
+(`run-selftests.py --only godot-`); rows that need Blender and Godot run only locally, with both flags.
 Before a release, also compile the shipped C# in a scratch Unity project with
 `tools/unity-compile-check.sh` (one Editor at a time).
 
