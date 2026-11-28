@@ -2,8 +2,8 @@
 
 > Part of the `blender-retarget` skill. The fit route's method:
 > `blender-character-rig` → `reference/fit-to-clip-skeleton.md`; its Unity import:
-> `unity-rigged-character` → `reference/shared-skeleton-generic.md`. The numbers come from
-> `scripts/clip_metrics.py`, the table from `scripts/bakeoff_report.py`.
+> `unity-rigged-character` (`unity-dev` plugin) → `reference/shared-skeleton-generic.md`. The
+> numbers come from `scripts/clip_metrics.py`, the table from `scripts/bakeoff_report.py`.
 
 A tennis game had 75 purchased mocap clips on one skeleton and generated characters. Three routes
 were built for the same character and measured the same way.

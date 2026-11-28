@@ -33,8 +33,8 @@ conventions**, the verbatim **STYLE PREAMBLE**, anchor path(s), do/don't.
 A chapter of its own in `ART_DIRECTION.md`, after **Animation conventions** and before **Do /
 Don't**, holding these nine `###` sections under exactly these names: tools find the two tables by
 their heading. Every column, the default rows and how a row is read are in skill
-`unity-3d-models` → `reference/budgets.md`; the conventions per class are its
-`unity-3d-models` → `reference/asset-classes.md`.
+`comfyui-asset-generation` → `reference/budgets.md`; the engine plugin's class conventions are
+`unity-3d-models` (`unity-dev` plugin) → `reference/asset-classes.md`.
 
 ### 3D scope
 
@@ -55,15 +55,16 @@ track: preview (rig the dense mesh) or ship (budget, game mesh, then rig once) �
 
 The intent, written by a person: one row per class with its baseline preset, the most on screen
 at once (`instances`), the frame time they may cost together (`frame_ms`), and its pivot, scale,
-collision, LOD count and prefab pattern. Start from the default rows in `unity-3d-models` →
-`reference/budgets.md` and replace a whole row to change it; this file holds no copy of them.
+collision, LOD count and prefab pattern. Start from the default rows in
+`comfyui-asset-generation` → `reference/budgets.md` and replace a whole row to change it; this
+file holds no copy of them.
 
 ### 3D budgets
 
 The pick, approved by a person: the preset chosen from the generation preset ladder, its
 `target_*` counts, an optional hard ceiling (`ceiling_*`), the other limits, and the approval date
-in `calibrated`. The columns, the default rows and the ladder are `unity-3d-models` →
-`reference/budgets.md`. A class with no date is reported, never failed.
+in `calibrated`. The columns, the default rows and the ladder are
+`comfyui-asset-generation` → `reference/budgets.md`. A class with no date is reported, never failed.
 
 ### 3D naming and layout
 
@@ -96,7 +97,8 @@ Per rigged class: the rig type (Humanoid for a character that shares clips, Gene
 with bones), the skeleton and its bone names, at most 4 influences per vertex (Unity's default
 skin weights), the rest pose the views are drawn in (A-pose for the Blender route, T-pose for
 Mixamo), and per clip its name, frame range, fps, loop or one-shot, and root motion. Building it:
-`blender-character-rig`, `blender-retarget`; the Unity side: `unity-rigged-character`.
+`blender-character-rig`, `blender-retarget`; importing it: the engine plugin's importer
+(`unity-rigged-character`).
 
 ### 3D licence and provenance
 
@@ -107,9 +109,9 @@ or server addresses — skill `art-asset-registry`.
 
 ### 3D review gates
 
-What a model passes before its ledger record is `approved`: the audit of its class folder
-(`unity-3d-models` → `reference/model-audit.md` — over a ceiling or a `max_*` fails, over
-`target × 1.25` warns, a class with no budget yet only reports); a look at its QA renders or a
-turntable, and at the model under the game camera; for a rigged class, a valid Avatar or
-skeleton, at most 4 influences per vertex and one extreme pose seen; for a budget, a person's
-approval of the ladder's `sheet.png`.
+What a model passes before its ledger record is `approved`: the engine plugin's import audit of
+its class folder (`unity-3d-models` → `reference/model-audit.md` — over a ceiling or a `max_*`
+fails, over `target × 1.25` warns, a class with no budget yet only reports); a look at its QA
+renders or a turntable, and at the model under the game camera; for a rigged class, a valid
+Avatar or skeleton, at most 4 influences per vertex and one extreme pose seen; for a budget, a
+person's approval of the ladder's `sheet.png`.

@@ -96,7 +96,7 @@ SHEETS = {
     "S6": "autorig.py's sheets: markers (markers_front, markers_side), poses (deform_gate.py --render's "
           "pose pictures, each pose and its _side) and hands (the fist_hand or mitten_hand close-up)",
     "S8": "one clip's rest and wrist stills, beside the source",
-    "S12": "the Unity screenshot under the game camera",
+    "S12": "the engine screenshot under the game camera",
     "A2": "a 2D clip's frames in order, one cell each, after the approved still (codex-visual PHASE 3A)",
     "A3": "a layered 2D character's face motion, one sheet a motion, each in time order: source and rest; "
           "blink (blink_open, blink_half, blink_closed); gaze and turn (left, right, up, down at the end of "

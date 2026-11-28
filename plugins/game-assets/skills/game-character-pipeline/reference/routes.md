@@ -1,7 +1,7 @@
 # The routes — body × rigging tool × clip source
 
 Chosen once at G0, before S1, because the route decides the art. Every route ends with clips that
-already play on the character's skeleton: **Unity never retargets across skeletons.** Clips reach it
+already play on the character's skeleton: **the engine never retargets across skeletons.** Clips reach it
 made on the contract (`humanoid-motion`), retarget-baked in Blender (`blender-retarget`), or played
 unchanged on a pack skeleton fitted to the mesh (the fit route).
 
@@ -16,7 +16,7 @@ which binds the hair to the Head bone after the contract and exports through Aut
 | Standard proportions in a long coat, a skirt or a robe, or a cape or cloak bridging the legs from behind (a hem from the knees up to 0.42 H, the legs showing under it) | `character-autorig`'s skirt route, `autorig.py all --body skirt`: the legs read under and inside the hem, the skirt bound across both thighs, its tear gated, spring chains on its hem | as the default row | the realistic humanoid variant, the legs apart under the hem; a floor-length robe takes the hand-built route |
 | A chibi: a big head (a third of H or more), a short body, short thick limbs, mitten hands, still a two-legged humanoid | `character-autorig`'s chibi route, `autorig.py all --body chibi`: its own bands and windows (shoulder 0.45–0.72 H, neck 0.50–0.78 H), the hip from the crotch and the thigh's radius, the head on the shoulders, the mitten folded onto one finger chain, `arms_up` to 45° and the elbow to 90° in the deform gate | as the default row (the clips' arm-overhead and full elbow bends clip a chibi's head and sleeves: review them) | the mascot A-pose, arms 45° down and clear of the big head and the hips, legs apart, mittens with a thumb |
 | A custom body: ears, a tail, a giant head on no neck, or proportions outside every route's windows | `character-autorig`'s hand-built route when every marker can be placed; otherwise positional skinning in `blender-character-rig` | `humanoid-motion` two-camera for a contract body; keyed in `blender-character-rig`; stock clips retargeted in `blender-retarget` | the mascot A-pose, thin parts drawn thick |
-| Standard adult proportions, the motion from **one** purchased or captured pack | the fit route: the pack's own skeleton fitted to the mesh headless (`blender-character-rig` → `reference/fit-to-clip-skeleton.md`) | the pack's files, played unchanged (Generic) | the realistic humanoid variant |
+| Standard adult proportions, the motion from **one** purchased or captured pack | the fit route: the pack's own skeleton fitted to the mesh headless (`blender-character-rig` → `reference/fit-to-clip-skeleton.md`) | the pack's files, played unchanged (in Unity, Generic) | the realistic humanoid variant |
 
 ## Where each route reads
 
@@ -29,7 +29,7 @@ which binds the hair to the Head bone after the contract and exports through Aut
   frame, animated by a local image-to-video model, read by a reader trained for that character and
   triangulated straight onto its skeleton, no retarget), `humanoid-motion` →
   `reference/two-camera.md`; then the back half (contact bake, loop cut, `motion_metrics` gate,
-  FBX, Unity, record), `humanoid-motion` → `reference/pipeline.md`.
+  FBX, engine import, record), `humanoid-motion` → `reference/pipeline.md`.
 - **The two runners, in order**: `character-autorig` → `scripts/autorig.py all OUT Runner.glb`
   (the rigged `rig/<Name>_arp.blend`, or `repair/aN/` after a weight repair), then
   `humanoid-motion` → `scripts/twocam/twocam.py prepare` on that .blend and its later stages.
@@ -43,8 +43,8 @@ which binds the hair to the Head bone after the contract and exports through Aut
   skeleton is converted to the pack's skeleton once, offline, and then joins the library
   (`blender-retarget` → `reference/route-bakeoff.md`, which also holds the measured comparison
   between fitting and retargeting).
-- **What each route hands Unity**, and the questions that settle it: `unity-rigged-character` →
-  `reference/source-art-and-3d.md`.
+- **What each route hands the engine** (`reference/engine-handoff.md`), and the questions that
+  settle it in Unity: `unity-rigged-character` → `reference/source-art-and-3d.md` (`unity-dev` plugin).
 
 ## Exit codes differ between tools
 

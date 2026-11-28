@@ -29,7 +29,7 @@ description: >-
 | The capsule, grounding, step offset and slope limit the sheet is derived from; the controllers | `unity-3d-controller` → `reference/grounding-and-slopes.md` |
 | The jump that sets the gap and the ledge | `unity-3d-controller` → `reference/jump-and-air.md` |
 | Corridor width against a camera boom; a camera through the wall | `unity-camera` → `reference/follow-3d.md` |
-| Importing the model that becomes a kit piece or a prop · its class's budget, the generation preset ladder | `unity-3d-models` → `reference/import-and-decimate.md` · `unity-3d-models` → `reference/budgets.md` |
+| Importing the model that becomes a kit piece or a prop · its class's budget, the generation preset ladder | `unity-3d-models` → `reference/import-and-decimate.md` · `comfyui-asset-generation` → `reference/budgets.md` |
 | MeshCollider rules, scaled colliders, tunnelling; collisions and triggers that misbehave | `unity-physics-3d` |
 | A cast or a ground check that misses the level | `unity-physics-3d` → `reference/queries.md` |
 | Baking the NavMesh from the proxies; runtime baking; agents, links | `unity-navigation` → `reference/recipes.md` |

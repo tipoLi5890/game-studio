@@ -35,7 +35,8 @@ infer permission to upload private inputs unless the user authorizes those actio
 | A 2D scene split into parallax depth layers (Qwen-Image-Layered), props apart | `reference/layered-2d.md` §3; `scripts/scene_layers.py` |
 | A character picture kept in its drawn pose that breathes, blinks and talks (a versus screen, a dialogue bust) | `reference/portrait-2d.md`; `scripts/portrait_rig.py` |
 | Before tuning: the project graph against the official template, node by node | `scripts/graph_diff.py`; `reference/image-to-3d-tuning.md` (Diff against the official template) |
-| Generation presets (Small … Template, 70000 faces by default … Showcase; none is a target), node knobs, occlusion, sheets or slabs diagnosed by stage, a mesh that came out tilted, shredded or discoloured | `reference/image-to-3d-tuning.md`; gate every GLB with `scripts/inspect_glb.py` (`--class` + `--budgets ART_DIRECTION.md` for a class's row, which `unity-3d-models` sets) |
+| Generation presets (Small … Template, 70000 faces by default … Showcase; none is a target), node knobs, occlusion, sheets or slabs diagnosed by stage, a mesh that came out tilted, shredded or discoloured | `reference/image-to-3d-tuning.md`; gate every GLB with `scripts/inspect_glb.py` (`--class` + `--budgets ART_DIRECTION.md` for a class's row) |
+| What a class of asset may cost: the preset ladder, the `3D asset classes` and `3D budgets` tables and their default rows, gltf-transform or Blender | `reference/budgets.md` |
 | H3 character motion transfer, pace matching, or side-by-side QA | Also read `reference/h3-motion-transfer.md`; normalize non-24 fps sources with `scripts/prepare_h3_motion_reference.py` |
 
 ## Working contract
@@ -106,17 +107,9 @@ review sheet composer), `mesh-texture-paint` (the texture repainted), `blender-r
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files, validated on disk; the engine plugin today is `unity-dev`:
-
-- Importing the result into Unity — load type, sample rate override, compression, mono/stereo,
-  `AssetPostprocessor` rules and the playback layer (playlists, crossfades, pause behaviour):
-  `unity-audio`
-- Importing a GLB into Unity — glTFast, scale, pivot and rotation on the `Model` child, prefab
-  wiring, culling and the triangle budget: `unity-3d-models`
-- What a class of asset may cost — the generation preset ladder and the `3D budgets` row (this
-  skill generates the presets it compares): `unity-3d-models`
-- Rigging the layered 2D character — bones, weights and swaps in Unity: `unity-2d-animation`;
-  the parallax rig for the scene layers: `unity-2d-rendering`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`.
+Handed over: audio, video, GLBs with their inspect JSON, layered PSB/PSD with `rig2d.json`.
 
 ## Boundaries
 

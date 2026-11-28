@@ -33,7 +33,7 @@ weights want a surface every bone can see. A short-limbed mascot with long ears 
 | The ship track's game mesh before rigging: regenerate at the preset, or retopology, UVs and a rebake from the showcase, gated in one headless run; its base colour repainted after the bake (S5b) | `reference/game-mesh.md`, `scripts/game_mesh.py` |
 | A character in parts (`three`): register the generated head onto the anchor, split its hair, cut, seam, gates; the hair bound by `character-autorig` `autorig.py all --hair`; `fine`: the hands attached under the sleeve | `reference/part-assembly.md`, `scripts/assemble_parts.py`, `scripts/part_math.py`, `scripts/hand_parts.py` |
 | The ship track's mesh from parts: one mesh, one material, one atlas per map, before the rig | `reference/part-assembly.md` §8, `scripts/ship_merge.py` |
-| Exporter options, clip naming, export FBX and prove it by re-import, the Unity check | `reference/fbx-export.md` |
+| Exporter options, clip naming, export FBX and prove it by re-import, the engine check | `reference/fbx-export.md` |
 | "LOD spikes": lighter skinned levels on one skeleton — hidden shells, shard props, normals, boundary weights, names Unity will not turn into a LODGroup | `reference/skinned-lod.md` |
 | A worked example: the plush runner with long ears and a mallet, every step | `reference/worked-example.md` |
 | The call contract of each module (its docstring) | `scripts/bcr_*.py`, `scripts/rig_gate.py`, `scripts/rest_gate.py`, `scripts/frames_preview.py` |
@@ -101,8 +101,8 @@ lands on a target that stands between the camera and the character.
 - **Keep the inner shell and every island in the scene**; cull back faces instead. To drop the twin,
   `scripts/shell_strip.py` cuts it from the GLB before import (`reference/import-and-survey.md`).
 - **"FINISHED" proves a file, not a rig.** Only the re-import and `rig_gate.py` do.
-- **Decide the clip name before Unity.** One action exports as a take named after the scene;
-  all-actions writes every action in the .blend as `<rig>|<action>`.
+- **Decide the clip name before the engine import.** One action exports as a take named after
+  the scene; all-actions writes every action in the .blend as `<rig>|<action>`.
 - **State the limits when handing back**: FK only, feet planted, single-handed, a hand that does
   not close around the handle.
 
@@ -120,9 +120,5 @@ lands on a target that stands between the camera and the character.
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files; the engine plugin today is `unity-dev`:
-
-- Mixamo for standard proportions; the Unity FBX importer, Avatar, Animator, PBR maps: `unity-rigged-character`
-- Static props that need no skeleton: `unity-3d-models`
-- Moving the character in Unity (controller, grounding, the Animator bridge): `unity-3d-controller`
-- Proving the action plays in the running game: `unity-debug`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`. Handed over: the gated character FBX, its prop and LOD levels.

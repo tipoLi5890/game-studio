@@ -6,7 +6,8 @@
 > setting: the courier run's `pickup` class.
 
 The numbers come from the class's row of the `3D budgets` table — its columns, its default rows
-and how a person picks them: `reference/budgets.md`. This file is how they are checked after
+and how a person picks them: `comfyui-asset-generation` → `reference/budgets.md`; how a row
+becomes the audit's numbers: `reference/budgets.md`. This file is how they are checked after
 import. The row used below, as it would sit in a project's `ART_DIRECTION.md` (e.g. values; the
 same table is the test fixture for `inspect_glb.py --budgets`):
 

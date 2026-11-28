@@ -49,7 +49,7 @@ Read `/ART_DIRECTION.md`. **Missing / `Status: PENDING`** → **PHASE 1** first,
 | `/ArtDirection/anchors/` · `anchors/sets/` | Locked reference image(s) fed via `-i`; `sets/` = per-set anchors (an approved first member). |
 | `/ArtDirection/manifest.md` | Registry of every generated asset. |
 | skill `scripts/` | **Key:** `pick_key.py` · `key_unmix.py`. **Sets:** `slice_grid.py` · `normalize_set.py` · `audit_set.py`. **Animation:** `sheet_to_frames.py` · `audit_frames.py` · `audit_identity.py` · `frames_to_anim.py` · `breathe.py`. **Pixel:** `pixel_snap.py` · `audit_pixel.py`. **3D source:** `turnaround_to_views.py` · `audit_3d_source.py`. **Review:** `contact_sheet.py` · `prereview.py` · `overview_sheet.py` (`reference/overview-sheets.md`) · `embed.py`. **Call:** `codex_generate.py` |
-| project asset dir | Shippable art, at the path the spec defines (e.g. `Assets/…` for Unity). |
+| project asset dir | Shippable art, at the path the spec defines (in the engine project). |
 
 `<repo>` = the project root, as an **absolute path**.
 
@@ -89,7 +89,7 @@ style floors for each: `reference/job-shape.md`.
 |---|---|---|
 | **Static single** — key art, hero, boss, background | **quality** | one generation at the full pixel budget, style anchor via `-i`, plus the family anchor if one exists → PHASE 3 |
 | **Static set** — icons, pickups, avatars, variants | **quality, then consistency** | 2x2 or 3x3 per sheet (627 / 418 px cells); more members → more sheets chained to the first; then `slice_grid.py` + normalize → PHASE 3S |
-| **Animation** — loop, one-shot, transformation, UI feedback | **stability** | frames → grid → cell px → style floor → split; key → `sheet_to_frames.py --register` (**never** `slice_grid.py`) → gate → onion skin + GIF → Unity handoff → PHASE 3A |
+| **Animation** — loop, one-shot, transformation, UI feedback | **stability** | frames → grid → cell px → style floor → split; key → `sheet_to_frames.py --register` (**never** `slice_grid.py`) → gate → onion skin + GIF → engine handoff → PHASE 3A |
 
 ## PHASE 1 — Bootstrap a direction
 
@@ -184,12 +184,6 @@ Related: `game-character-pipeline`, `comfyui-asset-generation`, `art-asset-regis
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files: a normalised PNG, or the frames, `frames.json` and a
-GIF/APNG/WebP preview — **Unity plays none of those three formats**. The engine plugin today is
-`unity-dev`:
-
-- Import and frame animation (texture type, PPU, slicing, pivots, 9-slice, sprite sub-assets,
-  `AnimationClip` / `AnimatorController`, loop vs one-shot playback, UI `Image` frame animation):
-  `unity-2d-sprites`
-- Importing a 3D mesh: `unity-3d-models`
-- Where the art goes in a HUD, type sizes, contrast: `unity-game-ui`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`. Handed over: a normalised PNG, or the frames and `frames.json`; a
+GIF/APNG/WebP is a preview, never an engine animation asset.

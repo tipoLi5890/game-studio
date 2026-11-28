@@ -15,8 +15,9 @@ upstream route has its own skill. An asset with no skeleton belongs to `unity-3d
 | Request or symptom | Go to |
 |---|---|
 | Rig type and Configure: Generic by default, Humanoid for a body-part mask or IK | `reference/unity-import.md` §1 |
-| Humanoid built from an explicit map — Chest and fingers mapped; role maps for Mixamo, Auto-Rig Pro, clip packs | `blender-retarget` → `reference/humanoid-contract.md` (`game-assets` plugin) |
+| Humanoid built from an explicit map — Chest and fingers mapped; role maps for Mixamo, Auto-Rig Pro, clip packs | `reference/blender-handoff.md`; the maps: `blender-retarget` → `reference/humanoid-contract.md` (`game-assets` plugin) |
 | An upper-body mask | `reference/unity-import.md` §1 (Generic masks list transform paths) |
+| A Blender-baked library arrives: root motion and Bake Into Pose per clip, the import checks before the whole library | `reference/blender-handoff.md` |
 | Every clip is named `mixamo.com` (or `Take 001`) and clips overwrite each other; `@Clip` naming; `loopPose` | below, then `reference/unity-import.md` |
 | The character T-poses in place | below, then `reference/unity-import.md` |
 | A held prop is left behind or sits off the hand; a prop socket under Optimize Game Objects | below, then `reference/unity-import.md` §3 |
@@ -62,7 +63,7 @@ upstream route has its own skill. An asset with no skeleton belongs to `unity-3d
 
 | Route | Unity receives | Read first |
 |---|---|---|
-| **Auto-Rig Pro and a clip library** — standard humanoid, Auto-Rig Pro installed | a deform skeleton with clips baked onto it | skill `blender-retarget` (`blender-retarget` → `reference/unity-handoff.md`), then `reference/unity-import.md` |
+| **Auto-Rig Pro and a clip library** — standard humanoid, Auto-Rig Pro installed | a deform skeleton with clips baked onto it | skill `blender-retarget` (`blender-retarget` → `reference/engine-handoff.md`), then `reference/blender-handoff.md` |
 | **Fitted to a clip pack's skeleton** — one pack supplies the motion | character FBX on the pack's skeleton; the pack's own clip files, unedited | `reference/shared-skeleton-generic.md` |
 | **A custom Blender rig** — chibi or short limbs, extra bones (ears, a tail), a custom action | one FBX: mesh, armature, the action | skill `blender-character-rig`, then `reference/unity-import.md` §4 |
 | **Mixamo** — optional; standard humanoid, stock clips | `<name>.fbx` with skin, one `<name>@<Clip>.fbx` per clip | `reference/mixamo-route.md` |
@@ -87,7 +88,7 @@ Each stage has a reference file. Read the one you are standing in, not all of th
 | 4 | Animator: 1D blend tree, upper-body mask on an override layer | `reference/unity-import.md` §5 |
 | 5 | PBR maps back onto URP Lit — a Blender or Mixamo FBX never arrives with metallic bound | `reference/textures.md` |
 | 6 | Hit box, culling bounds, the Animator to drive, pooling | `reference/gameplay-rig.md` |
-| 7 | Secondary motion: `cc_` chains from `secondary/1`, springs, body colliders, Optimize Game Objects off | `reference/secondary-motion.md` |
+| 7 | Secondary motion: `cc_` chains from `secondary/2`, springs, body colliders, Optimize Game Objects off | `reference/secondary-motion.md` |
 | — | Characters sharing a clip pack's skeleton: RemapRoot, StripNonRootPositions, BakeNodeDefaults, `display_scale` on the prefab root, sampling and skinning in batchmode | `reference/shared-skeleton-generic.md` |
 | — | It went wrong | `reference/troubleshooting.md` |
 
@@ -140,7 +141,7 @@ human map (`--unity-out`) that `humanMap` reads.
 ## Related skills
 
 - `game-character-pipeline` — the stages from source art to an approved character in Unity.
-- `unity-3d-models` — props, GLB import, layers and culling, the budget table the maps follow.
+- `unity-3d-models` — props, GLB import, layers and culling, the Unity side of the budgets.
 - `unity-3d-controller` — `AnimatorBridge3D`, which writes the four parameters the built
   controller declares.
 - `unity-animation` — what the base controller leaves out: thresholds, 2D trees, events, IK.

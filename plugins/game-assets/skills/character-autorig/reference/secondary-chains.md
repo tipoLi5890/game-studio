@@ -1,12 +1,12 @@
 # Spring chains — the hood, bag, hem, shorts and hair of a fused shell
 
 > Part of the `character-autorig` skill. `scripts/secondary_chains.py` adds the chains;
-> `autorig.py secondary` runs it as the last stage; the springs themselves run in Unity
-> (`unity-rigged-character` → `reference/secondary-motion.md`). Gates: `reference/gates.md`.
+> `autorig.py secondary` runs it as the last stage; the springs themselves run in the engine
+> (`reference/engine-handoff.md`). Gates: `reference/gates.md`.
 
 An image-to-3D character is one shell, so a hood or a hem is not a separate cloth mesh. The script
 finds each loose region on the bound mesh, adds a short chain of plain bones named `cc_*` under the
-contract bone it hangs from (and an unweighted tip bone, since Unity imports no bone tails), and
+contract bone it hangs from (and an unweighted tip bone, since an engine imports no bone tails), and
 moves a share of the existing skin weights onto the chain inside that region only. Auto-Rig Pro's
 exporter keeps every `cc_*` bone as a deform custom bone with its name and parent, so the bind and
 any weight repair stay as they are: no Match to Rig, no rebind. An Auto-Rig Pro limb (tail, kilt,
@@ -17,7 +17,7 @@ ears) would need both, which re-solves the whole body.
 `autorig.py all` runs it after the deformation gate passes, on the rig to take on (the passing
 repair's `repair/aN/NAME_arp.blend`, else `rig/NAME_arp.blend`), with the contract report as the
 role map. It writes `secondary/`: `NAME_sec.blend`, `NAME.fbx` (the `brt_arp` export),
-`NAME.skeleton.json`, `NAME.secondary.json` (secondary/1, the hand-off to Unity),
+`NAME.skeleton.json`, `NAME.secondary.json` (secondary/2, the hand-off to the engine),
 `NAME.secondary.gate.json`, `pics/` (before, regions, a swing), then `NAME.contract.json` and
 `NAME.deform.json` from the contract and deformation gates run again on that export. Both readings
 equal the ones without the chains outside the chain regions: the deformation gate reads each bone
@@ -26,6 +26,10 @@ stage; `autorig.py secondary OUT` runs it alone; `--secondary-markers FILE` pass
 
 A body with nothing loose gets an empty chain list, no bone and no new export: the files to take
 on stay the rig's own.
+
+**Roles in the file.** Bones keep their exported names. Each chain's `parent_role` and each
+collider's `a_role` and `b_role` is that bone's contract role (Hips, Shoulder.L, UpperLeg.R, Head),
+left out when the bone has none; the engine maps a role onto its own names (`reference/engine-handoff.md`).
 
 **A separate hair object** (a character in parts: `autorig.py all --hair`, whose `parts_bind` step
 leaves an object `Hair`, marked `parts_hair`, bound rigidly to Head). The body is then never
@@ -144,9 +148,10 @@ both ends (sin² along it): the middle sags and settles, the ends ride the chest
 
 `blender-retarget`'s `arp.retarget` keys only the controls its map names (and the IK/FK
 switches): no `cc_` bone gets a curve. Auto-Rig Pro's FBX export then bakes the active action onto
-every exported bone, the `cc_` bones included, as curves holding their rest values. In Unity such a
+every exported bone, the `cc_` bones included, as curves holding their rest values. In an engine such a
 clip writes each chain bone to rest every frame; a `humanoid-motion` clip never writes them. The
-spring runtime handles both (`unity-rigged-character` → `reference/secondary-motion.md`, the animated pose).
+spring runtime of `unity-rigged-character` (`unity-dev` plugin) handles both
+(`unity-rigged-character` → `reference/secondary-motion.md`, the animated pose).
 
 ## Checks
 
@@ -158,5 +163,6 @@ smooth body, a rig that already has chains refused, and the spikes as a separate
 by default, chained on that object with `--hair-chains`, `--require hair` failing without it; the
 look-alikes (a hank down the back, a flat brim, a smooth cap over the spikes, a tall flap at the side,
 shorts on one leg, a band wrapping the body) caught by their rules, a pouch on the hip found as a side bag
-with every gate green, and a ponytail marker hung from Head with a Back sphere. Its secondary/1 and gate/1 samples go to
+with every gate green, and a ponytail marker hung from Head with a Back sphere; every role written is a contract
+bone name, and a bone without one gets no role key. Its secondary/2 and gate/1 samples go to
 `tools/check-contracts.py`.

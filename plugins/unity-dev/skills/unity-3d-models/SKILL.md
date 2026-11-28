@@ -17,8 +17,8 @@ record in the project's ledger. What differs is the route there.
 |---|---|
 | "I have a 3D model to add": a model file to bring in (route by source below); it's huge; decimation; glTFast setup | `reference/import-and-decimate.md` |
 | Which class a model is; its pivot, collision, LODs and prefab name | `reference/asset-classes.md` |
-| What a class may cost; a triangle or texture budget; the preset ladder; a table in the 3D chapter | `reference/budgets.md` |
-| A character's game mesh: regenerate at the preset, or retopology and a rebake, before rigging | `blender-character-rig` → `reference/game-mesh.md` (`game-assets` plugin) |
+| What a class may cost; a triangle or texture budget; the preset ladder; a table in the 3D chapter | `comfyui-asset-generation` → `reference/budgets.md` (`game-assets` plugin); its Unity steps: `reference/budgets.md` |
+| A character's game mesh: regenerate at the preset, or retopology and a rebake, before rigging | `blender-character-rig` → `reference/game-mesh.md` |
 | Checking a folder of imported models against its class | `reference/model-audit.md` |
 | Generate the mesh on a self-hosted ComfyUI at the class's preset, so no decimation pass is needed | skill `comfyui-asset-generation` |
 | A generated mesh's texture is dull, blotchy or off the concept art; repaint it, mesh and UVs kept | skill `mesh-texture-paint` |
@@ -45,8 +45,9 @@ Two hard truths this skill exists for:
 2. **AI image-to-3D output is unusable raw.** Straight off Tripo/Hunyuan/Meshy, a mesh is
    photogrammetry-dense: routinely **~1,000,000+ triangles and 40 MB each**. Pooled ×N, raw
    models will crawl the game. What a class can afford is not a number this skill hands out —
-   it is the `target_tris` a person picked for the class, `reference/budgets.md`. **Always inspect first,
-   then decimate what is over the target.** The exception is a check, not an assumption: a GLB
+   it is the `target_tris` a person picked for the class, `comfyui-asset-generation` →
+   `reference/budgets.md`. **Always inspect first, then decimate what is over the target.** The
+   exception is a check, not an assumption: a GLB
    that inspects within its target *and* carries baked normal and occlusion maps is not
    simplified again — the maps are baked from the dense mesh onto this exact surface, and
    simplifying breaks that correspondence. A mesh generated at a face target that is still over
@@ -74,7 +75,8 @@ by a person) and `3D budgets` (the pick, approved by a person).
 | Need | Read |
 |---|---|
 | Pivot, scale, collision, LODs, names and the prefab per class | `reference/asset-classes.md` |
-| The preset ladder, every column of both tables, the default rows, gltf-transform or Blender | `reference/budgets.md` |
+| The preset ladder, every column of both tables, the default rows, gltf-transform or Blender | `comfyui-asset-generation` → `reference/budgets.md` |
+| The ladder's Unity steps: static copies in the scene, a frame window per rung, the row into the audit | `reference/budgets.md` |
 
 The baseline is the showcase — the best the project can make, per class — and the rungs are the
 generation presets below it: the same asset generated at each, placed unrigged in the real game

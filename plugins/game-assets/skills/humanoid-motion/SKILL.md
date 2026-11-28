@@ -74,7 +74,7 @@ run on a Mac; read and fit do. The stages, the frame, the reader, the fit and th
 | 2 | Loop cut | `twocam.py loop`, or `motion_metrics.py S.npz --state walk --loop --pops-min-move 0.03 --out loop.json`, then `contact_bake.py ... --sample-only --loop-report loop.json --out loop.blend` on the cut | `loop_period_found`, `loop_periodicity`, `loop_seam_ratio` |
 | 3 | Gate | `motion_metrics.py CUT.npz --state walk --pops-min-move 0.03` (no `--loop`: one period, its seam gated in 2) | exit 0 |
 | 4 | FBX | `blender-character-rig` `bcr_fbx` snapshot → export → reimport, `rig_gate.py` | `rig_gate.py` exit 0 |
-| 5 | Unity | `unity-rigged-character` `SharedSkeletonClipImporter.cs`, `RootBonePath` = `<rig>/Root/Hips` | every binding resolves on every contract character |
+| 5 | Engine | the engine plugin's clip importer, root bone `<rig>/Root/Hips` (`reference/engine-handoff.md`) | every binding resolves on every contract character |
 | 6 | Record | `art-asset-registry`: the video with its `licence`, then the clip with `--link depends-on=<the video>` | `registry.py check` exit 0 |
 
 Commands in full, the runner's walk worked through, and what each failure means:
@@ -142,7 +142,5 @@ torch (`reference/two-camera.md`).
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files; the engine plugin today is `unity-dev`:
-
-- Stage 5 (the Unity import, `SharedSkeletonClipImporter.cs`), Avatars and masks: `unity-rigged-character`
-- Runtime foot IK and blending: `unity-animation`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`. It runs stage 5 and plays the clips: masks, foot IK, blending.

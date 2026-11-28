@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/rig2d-1.json",
   "title": "rig2d/1 — a layered 2D character's bones, meshes and weights",
-  "description": "Written beside the layer PNGs and the PSB (rig2d.json) by comfyui-asset-generation layer_split.py; read by unity-2d-animation AutoRig2D. Image pixels of the canvas, y down. Flat arrays only, so Unity's JsonUtility reads it: a bone is {name, parent, hx, hy, tx, ty}; a part is one layer's mesh, verts as x, y pairs, indices as triangles, bw as (bone index into the part's bones, weight) x 2 per vertex.",
+  "description": "Written beside the layer PNGs and the PSB (rig2d.json) by comfyui-asset-generation layer_split.py; read by an engine plugin's 2D rig builder (today unity-2d-animation AutoRig2D). Image pixels of the canvas, y down; a y-up engine flips y. Flat arrays only, so a typed reader needs no nested arrays: a bone is {name, parent, hx, hy, tx, ty}; a part is one layer's mesh, verts as x, y pairs, indices as triangles, bw as (bone index into the part's bones, weight) x 2 per vertex.",
   "type": "object",
   "required": ["schema", "tool", "view", "width", "height", "layers", "bones", "parts"],
   "properties": {

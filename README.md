@@ -27,7 +27,7 @@
 | "The runner's jump doesn't always register." | `unity-input` latches each press in `Update`, spends it once in `FixedUpdate`, and a journey test proves one press gives one jump |
 | "The sentry sees the runner through walls." | `unity-game-ai` builds the vision cone from distance, angle and one line-of-sight cast; a journey proves the chase starts only after sight |
 | "It hitches when the third pickup spawns." | `unity-profiling` samples that moment in 90-frame windows (median, p95, worst), reads the work and GC counters, and compares before and after |
-| "Turn this drawing of the runner into a character that runs in Unity." | `game-character-pipeline` sets the quality target and route first, then hands stages S0–S13 — views, 3D, rig, motion, import — to the skill that owns each, gated |
+| "Turn this drawing of the runner into a character that runs in Unity." | `game-character-pipeline` sets the quality target and route first, then hands stages S0–S13 — views, 3D, rig, motion, engine import — to the skill that owns each, gated |
 | "Rig the sentry. He wears a long coat." | `character-autorig` takes the skirt route: it follows each leg inside the coat to the crotch, weights the coat over the hips and both thighs, and fails the rig if a squat tears it open between them |
 | "Show me the courier run before we write code." | `unity-game-brief` builds a timed simulated-gameplay preview from the game's own rule constants, with every sound logged |
 | "Make a walk loop from this still of the runner." | `sprite-from-video` has a video model walk the still in place, keys every frame against the key the model actually painted, finds the loop by measurement, and writes equal-canvas frames plus `frames.json` |
@@ -313,8 +313,9 @@ flowchart LR
 - **Proves it.** Methods end in a check you can read: a probe snapshot, a journey test, a re-imported FBX,
   a device log.
 - **Light on context, and each plugin stands alone.** A `SKILL.md` only routes; depth loads when the
-  situation needs it. Skills hand off to each other through their Scope sections, and `game-assets`
-  hands engine-neutral files to an engine plugin in a `Hand-off to an engine` section. Neither
+  situation needs it. Skills hand off to each other through their Scope sections, and each `game-assets`
+  skill hands its engine-neutral files to an engine plugin through its `reference/engine-handoff.md`,
+  one table of what goes where. Neither
   plugin needs the other, and no code crosses from one to the other: the gates forbid it. A few
   rigging and motion scripts call scripts in a sibling skill of the same plugin;
   [`tools/cross-skill-deps.txt`](tools/cross-skill-deps.txt) lists them, so install that plugin whole.

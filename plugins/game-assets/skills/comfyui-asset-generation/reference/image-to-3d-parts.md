@@ -70,7 +70,7 @@ Rules the tools hold beyond the schema (exit 1 with the reason): exactly one `so
 tier's region set (`three` = body, head, hair; `fine` = those plus either hand or both, each with its `wrist`; eyeballs come from `eye_fit.py`, not a plan part, and `eyes` or `accessory` parts are refused); a split's `from` names a generated part; a part that
 carries hair (the head, or the source of a hair split) never takes `Large`; budget shares sum to at
 most 1; `custom`, or a region outside the tier, is refused. `budget_share` is a fraction of the class's
-`3D budgets` row (`unity-3d-models`), never a triangle count.
+`3D budgets` row (`reference/budgets.md`), never a triangle count.
 
 ## Part views (`part_views.py views`)
 

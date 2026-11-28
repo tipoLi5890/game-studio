@@ -16,7 +16,8 @@
 // Any number <= 0 is not checked. A ceiling or a max is a gate: over it, the model fails. A
 // target is never a gate: past target x 1.25 the model gets a warning. With no number at all
 // the audit only reports; the numbers are the class's row, picked from the generation preset
-// ladder (reference/budgets.md).
+// ladder (comfyui-asset-generation reference/budgets.md, in the game-assets plugin; the Unity
+// steps and how a row becomes these numbers: reference/budgets.md).
 //
 // Every .fbx .glb .gltf .prefab under the folder, recursively, is one row:
 //
@@ -148,7 +149,7 @@ public static class ModelAudit
             return Finish(sb.ToString(), outPath, out wrote);
         }
         if (!budget.Any)
-            topWarnings.Add("no budget given: report only. Pick the class's row first (unity-3d-models reference/budgets.md)");
+            topWarnings.Add("no budget given: report only. Pick the class's row first (comfyui-asset-generation reference/budgets.md)");
 
         var seen = new HashSet<string>();
         var paths = new List<string>();

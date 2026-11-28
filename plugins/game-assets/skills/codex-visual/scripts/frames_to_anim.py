@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """frames_to_anim.py — equal-size PNG frames -> a playable GIF / APNG / WebP preview.
 
-These are PREVIEW and review formats. Unity cannot play any of them: the game
-wants the PNG frames plus an `AnimationClip` (`unity-2d-sprites`). Build these to
-show a human the loop, to paste in a review, and to prove the frame order is right.
+These are PREVIEW and review formats, never an engine animation asset: the game
+wants the PNG frames plus a clip the engine plugin builds from them
+(reference/engine-handoff.md). Build these to show a human the loop, to paste in
+a review, and to prove the frame order is right.
 
 A preview is for EYES, and it has to be a preview of the thing being judged. A
 contact sheet that tiles one frame per cell proves each frame was drawn; it

@@ -2,9 +2,10 @@
 
 > Part of the `unity-3d-models` skill. Per class: where the pivot sits, the size it is made to,
 > its collision, its LODs, its names and its prefab, in the courier run. The class key is the
-> `class` column of `3D asset classes` and `3D budgets` — `reference/budgets.md`. Kit pieces
-> (walls, floors and trims that snap to a grid) are not a class here: their corner pivot, grid and
-> names are `unity-3d-level` → `reference/modular-kit.md`.
+> `class` column of `3D asset classes` and `3D budgets` —
+> `comfyui-asset-generation` → `reference/budgets.md`. Kit pieces (walls, floors and trims that
+> snap to a grid) are not a class here: their corner pivot, grid and names are
+> `unity-3d-level` → `reference/modular-kit.md`.
 
 ## The shape every class shares
 
@@ -95,7 +96,7 @@ the first import, not after the first commit.
 
 | Need | Read |
 |---|---|
-| The numbers each class is held to, and how they are picked | `reference/budgets.md` |
+| The numbers each class is held to, and how they are picked | `comfyui-asset-generation` → `reference/budgets.md` |
 | Import, decimate, wire the prefab | `reference/import-and-decimate.md` |
 | Kit pieces: grid, corner pivot, kit names | `unity-3d-level` → `reference/modular-kit.md` |
 | Proxy shapes and the layer scheme | `unity-3d-level` → `reference/collision-proxies.md` |

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/frames-1.json",
   "title": "frames/1 — a frame set's frames.json sidecar",
-  "description": "Written next to equal-canvas PNG frames by sheet_to_frames.py, breathe.py and video_loop.py; read by audit_frames.py, audit_pixel.py, frames_to_anim.py, registry_ingest.py and the Unity importer and audit. Producers add their own keys freely at the top level; the keys below are the contract.",
+  "description": "Written next to equal-canvas PNG frames by sheet_to_frames.py, breathe.py and video_loop.py; read by audit_frames.py, audit_pixel.py, frames_to_anim.py, registry_ingest.py and an engine plugin's importer and audit (today unity-2d-sprites'). Producers add their own keys freely at the top level; the keys below are the contract.",
   "type": "object",
   "required": ["schema", "tool", "canvas", "pivot_norm", "key_color", "fps_hint", "loop", "register", "verdict", "frames"],
   "properties": {
@@ -32,7 +32,7 @@
       "enum": ["bottom-center", "center", "foot-center"]
     },
     "pivot_norm": {
-      "description": "[x, y], a fraction of the canvas from its bottom-left: where the sprite's pivot goes. Unity's spritePivot uses the same convention, so it is written as is with SpriteAlignment.Custom.",
+      "description": "[x, y], a fraction of the canvas: where the sprite's pivot goes. Origin bottom-left, y up; a y-down engine reads 1 - y.",
       "type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 2, "maxItems": 2
     },
     "key_color": {
@@ -44,7 +44,7 @@
       "type": "string", "pattern": "^#[0-9a-f]{6}$"
     },
     "fps_hint": {"type": "number", "exclusiveMinimum": 0, "description": "the clip's frame rate"},
-    "loop": {"type": "boolean", "description": "true: the clip loops (loopTime). Always written: a typed reader cannot tell an absent bool from false."},
+    "loop": {"type": "boolean", "description": "true: the clip loops. Always written: a typed reader cannot tell an absent bool from false."},
     "hold_last": {"type": "boolean", "default": false, "description": "true: a one-shot that ends on, and holds, its last pose (not a frame count)"},
     "register": {
       "description": "how the frames were seated on the canvas. Flat: no object-valued member, so a pattern-based reader that takes the register body as {...} cannot lose fields.",

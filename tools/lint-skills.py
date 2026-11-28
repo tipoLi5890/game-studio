@@ -8,8 +8,10 @@ only at release time.
 Checks: the frontmatter block exists, its YAML parses, `name` equals the skill
 directory name, `description` is non-empty and inside its character budget, and
 SKILL.md is inside its size budget; and that each plugin's skill listing (its
-skills' names and descriptions together), and the listing of any two plugins installed
-together, fit the listing budget. Then syntax-gates what
+skills' names and descriptions together) fits the listing budget, and so does the
+listing of each supported pair installed together: an assets plugin (KIND `assets`)
+with any one other plugin. Two engine plugins at once are not budgeted together.
+Then syntax-gates what
 ships alongside: `bash -n` for shell, the builtin `compile()` for Python (so no
 __pycache__ is written), `node --check` for JS when node is present.
 
@@ -39,10 +41,15 @@ MAX_DESCRIPTION_CHARS = 250
 # skill past the budget is listed by name alone and stops triggering. The estimate is
 # each line as the listing writes it: `- <plugin>:<name>: <description>`. The budget is
 # shared by every installed plugin, so each plugin must fit on its own and so must each
-# supported set: a plugin in COMPANION_PLUGINS together with any one other (engine) plugin.
-# Two engine plugins at once are not a supported set and are not budgeted together.
+# supported set: a companion plugin (one whose KIND is `assets`, installed beside whichever
+# engine a project uses) together with any one other plugin. Two engine plugins at once are
+# not a supported set and are not budgeted together.
 LISTING_BUDGET_CHARS = 8000
-COMPANION_PLUGINS = {'game-assets'}
+
+
+def companion_plugins(marketplace: list) -> set:
+    """The plugins installed beside any engine plugin: those of kind assets."""
+    return {p.name for p in marketplace if p.kind == 'assets'}
 
 
 def lint_executables() -> list:
@@ -120,8 +127,9 @@ def main() -> int:
                                   'listing budget')
         listings.append(f'{plugin.name} {listing_chars}/{LISTING_BUDGET_CHARS}')
         sizes[plugin.name] = listing_chars
+    companions = companion_plugins(marketplace)
     pairs = [(sizes[a] + sizes[b], a, b) for a, b in itertools.combinations(sizes, 2)
-             if a in COMPANION_PLUGINS or b in COMPANION_PLUGINS]
+             if a in companions or b in companions]
     if pairs:
         total, a, b = max(pairs)
         listings.append(f'largest pair {a}+{b} {total}/{LISTING_BUDGET_CHARS}')

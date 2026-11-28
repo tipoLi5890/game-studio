@@ -1,7 +1,10 @@
 // SecondaryMotionSetup — builds the spring chains, the body colliders and the
-// SecondaryMotionSystem on a character from its secondary/1 file (<name>.secondary.json, written
+// SecondaryMotionSystem on a character from its secondary/2 file (<name>.secondary.json, written
 // beside the body FBX by the rig side). Re-runnable: it removes every spring component and
-// SM_Collider_* object under the model first and builds again from the file.
+// SM_Collider_* object under the model first and builds again from the file. A bone name the
+// model lacks is found on a Humanoid through its contract role (SecondarySpec.TryHumanBone).
+// A secondary/1 file (roles as HumanBodyBones names) still builds for one release, after one
+// "[RIGGED-CHAR] WARN <path>: secondary/1 ..." line.
 //
 // Drop into an Editor folder; the runtime files (SpringSolver, SpringChain, SpringCollider,
 // SecondaryMotionSystem, SecondarySpec) go in a runtime folder. No package needed.
@@ -15,7 +18,7 @@
 //     [-out Assets/Characters/Runner/Runner_Secondary.prefab]
 //     exit 0 built, 2 refused, 1 usage error, 3 harness error
 //
-// It refuses (and changes nothing) when: the file is not secondary/1; Optimize Game Objects is on
+// It refuses (and changes nothing) when: the file is not secondary/2 (or 1); Optimize Game Objects is on
 // (the bones would not skin the mesh); a cc_ bone is missing (the FBX predates the chains); a chain
 // bone is not under the one before it; or the rest position the file gives for a chain's parent
 // bone is more than 1 cm from that bone's bind pose (axis or scale mismatch at export).
@@ -139,17 +142,19 @@ namespace UnityDev.SecondaryMotion
         }
 
         /// <summary>Builds the components on root (a loaded prefab's contents or a scene object)
-        /// from the secondary/1 file at specPath. Returns the [RIGGED-CHAR] JSON; "ok":false names
-        /// why and leaves root unchanged.</summary>
+        /// from the secondary/2 file at specPath (a secondary/1 file logs one WARN and builds).
+        /// Returns the [RIGGED-CHAR] JSON; "ok":false names why and leaves root unchanged.</summary>
         public static string Setup(GameObject root, string specPath)
         {
             var report = new Report { spec = specPath };
             if (root == null) return report.Refuse("no character");
             report.character = root.name;
             if (string.IsNullOrEmpty(specPath) || !File.Exists(specPath))
-                return report.Refuse("no secondary/1 file" + (string.IsNullOrEmpty(specPath) ? " beside the model FBX (<name>.secondary.json); pass -spec" : " at " + specPath));
-            if (!SecondarySpec.TryParse(File.ReadAllText(specPath), out SecondarySpec spec, out string error))
+                return report.Refuse("no secondary/2 file" + (string.IsNullOrEmpty(specPath) ? " beside the model FBX (<name>.secondary.json); pass -spec" : " at " + specPath));
+            if (!SecondarySpec.TryParse(File.ReadAllText(specPath), specPath, out SecondarySpec spec, out string error))
                 return report.Refuse(specPath + ": " + error);
+            if (spec.legacy)
+                report.warnings.Add(SecondarySpec.LegacyStamp + ": roles read as HumanBodyBones names, for this release only");
 
             Animator animator = root.GetComponentInChildren<Animator>(true);
             GameObject model = animator != null ? animator.gameObject : root;
@@ -182,8 +187,7 @@ namespace UnityDev.SecondaryMotion
             Transform Resolve(string boneName, string role)
             {
                 if (!string.IsNullOrEmpty(boneName) && byName.TryGetValue(boneName, out Transform t)) return t;
-                if (animator != null && animator.isHuman && !string.IsNullOrEmpty(role) &&
-                    Enum.TryParse(role, out HumanBodyBones hb) && hb != HumanBodyBones.LastBone)
+                if (animator != null && animator.isHuman && SecondarySpec.TryHumanBone(role, spec.legacy, out HumanBodyBones hb))
                     return animator.GetBoneTransform(hb);
                 return null;
             }

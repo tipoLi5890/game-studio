@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/role-map-1.json",
+  "title": "role-map/1 — a skeleton's role map: humanoid contract bone -> source bone",
+  "description": "The skeleton contract. Written by blender-retarget contract_map.py (`map --map-out`: the resolved map, one source bone per mapped role; `suggest`: a first map from bone names, `review` true, never a map until a person has read it) or by hand; read by contract_map.py (`map --map FILE`) and, as {bones: {contract: source}}, by humanoid-motion twocam/skeleton.py, character-autorig deform_gate.py and secondary_chains.py, blender-character-rig rest_gate.py, bcr_rest_bake.py and bcr_weight_donor.py. Keys are contract roles (blender-retarget reference/humanoid-contract.md: the 53 contract bones and the extra roles Jaw, Eye.L, Eye.R), case-sensitive; contract_map.py refuses any other key. A value is the source bone, or a list of candidates of which the first present in the skeleton wins; a source name also matches with its namespace stripped. Engine bone names are derived from this map (unity-human-map/1, bone-names/1), never written into it. Producers add their own keys freely.",
+  "type": "object",
+  "required": ["schema", "bones"],
+  "properties": {
+    "schema": {"const": "role-map/1"},
+    "name": {"type": "string", "description": "the map's name: a preset (contract, mixamo, arp, arp-ue), `suggested`, or the file's own; --map-out writes the preset the map came from"},
+    "review": {"type": "boolean", "description": "true on a map `suggest` wrote: a person reads every row against the skeleton before it is used"},
+    "bones": {
+      "type": "object",
+      "description": "contract role -> source bone, or a list of candidates (the first present wins)",
+      "propertyNames": {"$ref": "#/$defs/role"},
+      "additionalProperties": {
+        "oneOf": [
+          {"type": "string", "minLength": 1},
+          {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "role": {
+      "enum": ["Root", "Hips", "Spine", "Chest", "UpperChest", "Neck", "Head",
+               "Shoulder.L", "UpperArm.L", "LowerArm.L", "Hand.L", "UpperLeg.L", "LowerLeg.L", "Foot.L", "Toes.L",
+               "Thumb1.L", "Thumb2.L", "Thumb3.L", "Index1.L", "Index2.L", "Index3.L", "Middle1.L", "Middle2.L",
+               "Middle3.L", "Ring1.L", "Ring2.L", "Ring3.L", "Little1.L", "Little2.L", "Little3.L",
+               "Shoulder.R", "UpperArm.R", "LowerArm.R", "Hand.R", "UpperLeg.R", "LowerLeg.R", "Foot.R", "Toes.R",
+               "Thumb1.R", "Thumb2.R", "Thumb3.R", "Index1.R", "Index2.R", "Index3.R", "Middle1.R", "Middle2.R",
+               "Middle3.R", "Ring1.R", "Ring2.R", "Ring3.R", "Little1.R", "Little2.R", "Little3.R",
+               "Jaw", "Eye.L", "Eye.R"],
+      "description": "a humanoid contract role: the 53 contract bones, then the extra roles Jaw, Eye.L, Eye.R"
+    }
+  }
+}

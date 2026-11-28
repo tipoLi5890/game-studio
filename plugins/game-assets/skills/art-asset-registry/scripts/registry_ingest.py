@@ -13,7 +13,7 @@ The shapes it reads, tried in this order:
                frames.json, or any frames.json naming its `producer` ({skill, script}:
                breathe.py, video_loop.py): the sidecar and every frame (relative to it), the sheet
                or `source` (with its sha256 when given) as input, one `frames.faults` gate (its verdict.ok), and as params what
-               a Unity import needs again: pivot_norm, key_color, canvas, fps_hint, loop,
+               the engine plugin's importer needs again: pivot_norm, key_color, canvas, fps_hint, loop,
                hold_last, block_px, reference_core_height_px and foot_margin_px
   gate         a gate/1 report (schemas/gate-1.json, `"schema": "gate/1"`), or an unstamped
                Blender skill's report (`gates` and `blender`): its gates and verdict; the file

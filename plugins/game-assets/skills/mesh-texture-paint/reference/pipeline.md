@@ -185,7 +185,8 @@ python3 "$CA/scripts/inspect_glb.py" paint/runner/runner_painted.glb \
 ```
 
 Exit 0, then the painted GLB goes where the unpainted one would have: for a character, stage S4
-(normalise in Blender) of `game-character-pipeline`; for a prop, `unity-3d-models` for import.
+(normalise in Blender) of `game-character-pipeline`; for a prop, the engine plugin's importer
+(`reference/engine-handoff.md`).
 `art-asset-registry` records the run as one asset from `gates.json` (`gates.md` §7: the coverage
 gate, the painted files, the seed of every used view, the GLB, sheet and concept views as
 inputs): `registry.py ingest --json paint/runner/gates.json --write`. Record the generated GLB

@@ -1,0 +1,12 @@
+# Hand-off to an engine — the rig and its spring chains
+
+> Part of the `character-autorig` skill. Every file below is engine-neutral, and an engine plugin
+> imports it; for Unity that is `unity-rigged-character` (`unity-dev` plugin). The last column names
+> its skill for each artefact. The files to take on are the ones `autorig.py`'s summary lists.
+
+## Hand-off to an engine
+
+| Artefact | Contract | What the engine does | `unity-dev` skill |
+|---|---|---|---|
+| The rig's FBX (`export/NAME.fbx`, or `secondary/NAME.fbx` once chains are added) | the humanoid contract with Auto-Rig Pro's bone names (`blender-retarget` → `reference/humanoid-contract.md`, whose `contract_map.py` also writes the role map a humanoid avatar needs); names, parents, weights and ≤ 4 influences read back from the file; centimetres in the file (`reference/arp-pipeline.md`, Units ×100) | imports the skinned model and picks the rig type (Generic by default, a humanoid avatar when the game needs one); on the first character, checks once that the imported root reads scale 1 | `unity-rigged-character` → `reference/unity-import.md` |
+| `secondary/NAME.secondary.json` | `secondary/2`: the `cc_` chains and body colliders, every bone as exported; `parent_role`, `a_role` and `b_role` the contract role (Shoulder.L, Hips, Head), left out for a bone without one (`reference/secondary-chains.md`) | builds the springs and colliders on the imported bones, mapping a role onto its own names where a bone name is not found | `unity-rigged-character` → `reference/secondary-motion.md` |

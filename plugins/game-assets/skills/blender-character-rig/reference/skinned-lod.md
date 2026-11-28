@@ -2,7 +2,8 @@
 
 > Part of the `blender-character-rig` skill. Runs as the `lod` stage of
 > `reference/headless-pipeline.md`, after proof and before export. How Unity picks a level:
-> `unity-3d-models` → `reference/asset-classes.md`; `unity-scene-optimisation` → `reference/lod.md`.
+> `unity-3d-models` (`unity-dev` plugin) → `reference/asset-classes.md`;
+> `unity-scene-optimisation` → `reference/lod.md`.
 
 Each level is made **from level 0, never from the level above**, and stays skinned to the same
 armature with the same bind pose, so one skeleton drives all of them. In a tennis game the body

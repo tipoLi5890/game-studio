@@ -28,7 +28,7 @@ Read with the stage table in `SKILL.md`; the ledger's `stale` names the downstre
    preset.
 3. **S6 → S12.** `mesh_check` exit 0; `RunnerRig` from markers a person accepted, the contract
    gate and the six poses passing; the jog and the leap solved onto the rig, baked and gated; the
-   first four files read back, then a throwaway Unity project; a person approves. S13 records every file with its licence.
+   first four files read back, then a throwaway engine project; a person approves. S13 records every file with its licence.
 4. **Later, upgrade.** After the demo, a person sends the runner's views to a paid mesh service;
    the new mesh re-enters at S4, is rigged locally the same way, and plays the jog and the leap
    unchanged.

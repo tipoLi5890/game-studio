@@ -2,15 +2,19 @@
 """The marketplace's plugins and skills, read from .claude-plugin/marketplace.json.
 
 Every tool in tools/ and every CI step finds skills through this module, so a new plugin is
-one marketplace entry and one directory, and no tool names a plugin or a `skills/` path.
+one marketplace entry, one directory and its KIND file. Tools name a skill's file as
+`<skill>/<path>`, and what a plugin is for comes from its KIND file, not from a list of plugin
+names in a tool. plugins/<name>/KIND is one line: `assets` (engine-neutral
+asset skills) or `engine <engine>` (an engine plugin, e.g. `engine unity`); it becomes
+Plugin.kind ('assets' | 'engine') and Plugin.engine (None, or the engine word).
 It fails loudly (PluginsError) on a marketplace entry whose source is missing or is not
 `./plugins/<its name>`, a directory under plugins/ that no entry lists, a plugin without its
-manifest or skills directory, a duplicate plugin name, or a skill name that two plugins both
-carry. `guarded(main)` runs a tool's main() and turns a PluginsError into one `ERROR ...` line
-and exit 1. Standard library only.
+manifest, skills directory or a well-formed KIND file, a duplicate plugin name, or a skill
+name that two plugins both carry. `guarded(main)` runs a tool's main() and turns a
+PluginsError into one `ERROR ...` line and exit 1. Standard library only.
 
     import plugins
-    plugins.plugins()          # [Plugin(name, root, skills_dir, manifest, entry), ...]
+    plugins.plugins()          # [Plugin(name, root, skills_dir, manifest, entry, kind, engine), ...]
     plugins.skill_dirs()       # every skill directory, sorted by skill name
     plugins.skill_names()      # {name, ...}
     plugins.find_skill(name)   # Path of the skill directory
@@ -23,11 +27,15 @@ and exit 1. Standard library only.
 """
 import json
 import pathlib
+import re
 import sys
 from dataclasses import dataclass
+from typing import Optional
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MARKETPLACE = ROOT / '.claude-plugin' / 'marketplace.json'
+KIND_FILE = 'KIND'
+KIND_LINE = re.compile(r'(assets)|engine ([a-z][a-z0-9-]*)')
 
 
 class PluginsError(Exception):
@@ -41,6 +49,8 @@ class Plugin:
     skills_dir: pathlib.Path
     manifest: pathlib.Path
     entry: dict
+    kind: str                  # 'assets' | 'engine'
+    engine: Optional[str]      # None for assets; the engine word ('unity', ...) for an engine plugin
 
     def skill_dirs(self) -> list:
         return sorted(d for d in self.skills_dir.iterdir() if _is_skill_dir(d))
@@ -48,6 +58,25 @@ class Plugin:
 
 def _is_skill_dir(d: pathlib.Path) -> bool:
     return d.is_dir() and not d.name.startswith(('.', '__'))
+
+
+def read_kind(name: str, root: pathlib.Path) -> tuple:
+    """('assets', None) or ('engine', '<engine>') from plugins/<name>/KIND."""
+    f = root / KIND_FILE
+    where = f'plugins/{name}/{KIND_FILE}'
+    if not f.is_file():
+        raise PluginsError(f'plugin {name!r}: {where} is missing; it is one line, '
+                           '`assets` or `engine <engine>`')
+    try:
+        text = f.read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError) as e:
+        raise PluginsError(f'plugin {name!r}: {where} is unreadable: {e}') from None
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    m = KIND_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
+    if not m:
+        raise PluginsError(f'plugin {name!r}: {where} is {text.strip()[:60]!r}; it must be one line, '
+                           '`assets` or `engine <engine>`')
+    return ('assets', None) if m.group(1) else ('engine', m.group(2))
 
 
 _CACHE: dict = {}
@@ -85,7 +114,8 @@ def load() -> dict:
         skills_dir = root / 'skills'
         if not skills_dir.is_dir():
             raise PluginsError(f'plugin {name!r}: {skills_dir.relative_to(ROOT)} is missing')
-        plugin = Plugin(name, root, skills_dir, manifest, entry)
+        kind, engine = read_kind(name, root)
+        plugin = Plugin(name, root, skills_dir, manifest, entry, kind, engine)
         found.append(plugin)
         for d in plugin.skill_dirs():
             if d.name in skills:
@@ -168,7 +198,8 @@ def main(argv: list) -> int:
             print(__doc__.split('\n\n')[-1])
             return 1
         for p in plugins():
-            print(f'{p.name}: {len(p.skill_dirs())} skills, {p.root.relative_to(ROOT)}')
+            kind = f'engine {p.engine}' if p.kind == 'engine' else p.kind
+            print(f'{p.name}: {len(p.skill_dirs())} skills, {p.root.relative_to(ROOT)}, {kind}')
         print(f'{len(plugins())} plugins, {len(skill_names())} skills')
         return 0
     except PluginsError as e:

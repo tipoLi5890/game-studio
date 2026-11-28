@@ -14,6 +14,14 @@ nothing else notices when only one of them is updated.
    declared here, so that adding an external dependency is an edit someone made on purpose.
    Where a routing section writes "`skill` (`plugin` plugin)", the plugin is the one that
    carries the skill.
+4. An assets plugin (KIND `assets`) is installed beside whichever engine plugin a project
+   uses, or none, so its docs name an engine plugin's skills only where a reader expects a
+   hand-off: (a) its SKILL.md names no engine-plugin skill outside its "## Hand-off to an
+   engine" section; (b) in its reference/ files, the first mention of a skill of an engine
+   plugin carries the "(`<plugin>` plugin)" tag of the plugin that owns it (right after the
+   name, or after the `→ reference/x.md` pointer that follows it), or comes after a backticked
+   `<plugin>` earlier in the file; later mentions stay bare. One direction only:
+   an engine plugin names assets skills bare.
 
   python3 tools/check-consistency.py
 """
@@ -131,6 +139,85 @@ def check_external_routing_is_declared() -> list:
     return errors
 
 
+# A backticked name, hyphenated or not; only names of an engine plugin's skills count.
+NAME = re.compile(r'`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)`')
+# The tag a first mention carries: "`skill` (`plugin` plugin)", or after the arrow pointer that
+# follows the name, "`skill` → `reference/x.md` (`plugin` plugin)"; a line break may sit in a gap.
+_REF = r'`reference/[a-z0-9-]+\.md`'
+_POINTER = r'\s*(?:→|->)\s*' + _REF + r'(?:(?:\s*§[\w.-]+)?,\s*' + _REF + r')*(?:\s*§[\w.-]+)?'
+TAG = re.compile(r'`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)`(?:' + _POINTER + r')?\s*\(`([a-z][a-z0-9-]*)` plugin\)')
+HANDOFF_HEADING = '## Hand-off to an engine'
+FENCE = re.compile(r'\s*(`{3,}|~{3,})')
+
+
+def engine_names_outside_handoff(text: str, engine_skills: dict) -> list:
+    """(line no, skill, plugin) of each engine-plugin skill a SKILL.md names outside its
+    "## Hand-off to an engine" section, which runs to the next `## ` heading outside a fence."""
+    out, in_handoff, fence = [], False, None
+    for no, line in enumerate(text.splitlines(), 1):
+        m = FENCE.match(line)
+        if m:
+            mark = m.group(1)[0]
+            fence = mark if fence is None else (None if fence == mark else fence)
+        elif fence is None and line.startswith('## '):
+            in_handoff = line.startswith(HANDOFF_HEADING)
+        if not in_handoff:
+            out += [(no, tok, engine_skills[tok]) for tok in dict.fromkeys(NAME.findall(line))
+                    if tok in engine_skills]
+    return out
+
+
+def untagged_first_mentions(text: str, engine_skills: dict) -> list:
+    """(line no, skill, plugin, tagged as) per engine plugin whose first skill mention in text is
+    neither tagged with that plugin nor preceded by a backticked mention of the plugin's name.
+    `tagged as` is the plugin a wrong tag names, or None when there is no tag."""
+    firsts = {}
+    for m in NAME.finditer(text):
+        plugin = engine_skills.get(m.group(1))
+        if plugin and plugin not in firsts:
+            firsts[plugin] = m
+    out = []
+    for plugin, m in firsts.items():
+        tag = TAG.match(text, m.start())
+        if tag and tag.group(2) == plugin:
+            continue
+        if not tag and f'`{plugin}`' in text[:m.start()]:
+            continue
+        out.append((text.count('\n', 0, m.start()) + 1, m.group(1), plugin, tag.group(2) if tag else None))
+    return out
+
+
+def check_engine_names_in_assets_docs() -> list:
+    """Check 4: an assets plugin names an engine plugin's skills in its hand-off, and tags them."""
+    engine_skills = {d.name: p.name for p in plugins.plugins() if p.kind == 'engine' for d in p.skill_dirs()}
+    errors = []
+    for plugin in plugins.plugins():
+        if plugin.kind != 'assets':
+            continue
+        for sk in plugin.skill_dirs():
+            skill_md = sk / 'SKILL.md'
+            if skill_md.is_file():
+                rel = skill_md.relative_to(ROOT)
+                for no, tok, owner in engine_names_outside_handoff(skill_md.read_text(encoding='utf-8'),
+                                                                   engine_skills):
+                    errors.append(f'{rel}:{no}: names `{tok}`, a skill of the `{owner}` plugin, outside '
+                                  f'"{HANDOFF_HEADING}"; an assets SKILL.md names engine-plugin skills only '
+                                  'in that section')
+            ref = sk / 'reference'
+            for f in sorted(ref.rglob('*.md')) if ref.is_dir() else []:
+                rel = f.relative_to(ROOT)
+                for no, tok, owner, named in untagged_first_mentions(f.read_text(encoding='utf-8'),
+                                                                     engine_skills):
+                    if named:
+                        errors.append(f'{rel}:{no}: `{tok}` is tagged (`{named}` plugin); it is a skill of '
+                                      f'the `{owner}` plugin')
+                    else:
+                        errors.append(f'{rel}:{no}: the first mention of a `{owner}` skill, `{tok}`, has no '
+                                      f'plugin tag and no earlier `{owner}` in the file: write `{tok}` '
+                                      f'(`{owner}` plugin)')
+    return errors
+
+
 # A skill is self-contained, so code that several skills need is pasted into
 # each of them between these two markers. The canonical copy is
 # tools/shared-blocks/<name>.py, whose first line names every file that carries it.
@@ -241,6 +328,7 @@ def main() -> int:
         ('manifests agree', check_manifests_agree),
         ('plugin versions are in the changelog', check_changelog_versions),
         ('external routing is declared', check_external_routing_is_declared),
+        ('assets docs name engine-plugin skills only in a tagged hand-off', check_engine_names_in_assets_docs),
         ('shared blocks match their canonical copy', check_shared_blocks),
     )
     total = 0

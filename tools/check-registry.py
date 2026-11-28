@@ -12,12 +12,13 @@ from. Both are easy to break without anything else noticing.
      fixture's ARGS file (shell words) when there is one, otherwise
      `--ledger <ledger>` when the fixture holds exactly one *.jsonl, which is also
      set as ART_LEDGER.
-  c  The default budget table exists once: unity-3d-models/reference/budgets.md (of the unity-dev plugin)
+  c  The default budget table exists once: BUDGETS below
+     (comfyui-asset-generation/reference/budgets.md, in the game-assets plugin)
      has a table whose first column is `class` and which has a triangle, face or
-     texture column; no other skill file has such a table listing three or more
-     of its classes as rows (a one-row example is fine); and
-     codex-visual/reference/art-direction-schema.md points at
-     `unity-3d-models` → `reference/budgets.md` instead.
+     texture column; no other skill file, in any plugin, has such a table listing
+     three or more of its classes as rows (a one-row example is fine); and
+     codex-visual/reference/art-direction-schema.md points at it instead, in the
+     arrow form POINTER_TEXT (`comfyui-asset-generation` → `reference/budgets.md`).
   d  No skill file (of any plugin) still carries one of the four fixed triangle bands the skills
      used to quote (OBSOLETE_TRIS below) or the old `hero` budget class, unless the
      line says it is removed or obsolete. A budget is a row a person chose in the
@@ -41,7 +42,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # `<skill>/<path>`, resolved in whichever plugin carries the skill (plugins.skill_path).
 REGISTRY = 'art-asset-registry/scripts/registry.py'
 NEGATIVE = 'art-asset-registry/scripts/fixtures/negative'
-BUDGETS = 'unity-3d-models/reference/budgets.md'
+BUDGETS = 'comfyui-asset-generation/reference/budgets.md'
 SCHEMA = 'codex-visual/reference/art-direction-schema.md'
 
 TIMEOUT = 900
@@ -52,7 +53,11 @@ HERO_PY = re.compile(r'''(["'])hero\1''')
 EXEMPT = re.compile(r'removed|obsolete', re.I)
 RULE_ROW = re.compile(r'^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$')
 BUDGET_COLUMN = re.compile(r'\btris?\b|_tris\b|triangle|\bfaces?\b|_faces\b|tex_px|texture', re.I)
-POINTER = re.compile(r'`unity-3d-models`\s*(?:→|->)\s*`reference/budgets\.md`')
+
+# The pointer every other file writes to BUDGETS: `<skill>` → `<path inside it>`.
+BUDGETS_SKILL, BUDGETS_REF = BUDGETS.split('/', 1)
+POINTER_TEXT = f'`{BUDGETS_SKILL}` → `{BUDGETS_REF}`'
+POINTER = re.compile(rf'`{re.escape(BUDGETS_SKILL)}`\s*(?:→|->)\s*`{re.escape(BUDGETS_REF)}`')
 
 
 def run(args: list, cwd: pathlib.Path = ROOT, env: dict | None = None) -> tuple:
@@ -164,14 +169,13 @@ def stage_budget_home() -> tuple:
             if len(rows & defaults) >= COPIED:
                 errors.append(f'{rel}:{n}: a copy of the default budget table '
                               f'({", ".join(sorted(rows & defaults))}); the defaults live only in '
-                              f'{BUDGETS}: point at `unity-3d-models` → `reference/budgets.md`')
+                              f'{BUDGETS}: point at {POINTER_TEXT}')
     if not schema.is_file():
         errors.append(f'{SCHEMA}: missing')
         return errors, None
     text = schema.read_text(encoding='utf-8')
     if not POINTER.search(text):
-        errors.append(f'{SCHEMA}: no pointer `unity-3d-models` → `reference/budgets.md` for the '
-                      'default budget table')
+        errors.append(f'{SCHEMA}: no pointer {POINTER_TEXT} for the default budget table')
     return errors, None
 
 

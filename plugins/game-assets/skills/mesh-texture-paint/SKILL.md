@@ -101,7 +101,7 @@ The self-tests need no server. A paint run needs a ComfyUI server with the backe
 | 3. Mesh | `pixal3d_multiview_to_model_api.json` | `inspect_glb.py` exit 0; the GLB has UVs and a base-colour image |
 | 4. Paint | `paint_loop.py` | `turntable.png` looked at; `coverage.png`; `report.json` |
 | 5. Check | `inspect_glb.py --require base,normal,occlusion` on the painted GLB | exit 0 |
-| 6. Hand on | a character to `game-character-pipeline` S4 (Blender normalise); a prop to `unity-3d-models` | then `/free` on the server |
+| 6. Hand on | a character to `game-character-pipeline` S4 (Blender normalise); a prop to the engine plugin | then `/free` on the server |
 | S5b (optional) | `paint_loop.py <name>_game.glb --prior self --compare <name>_game.glb … --write-texture textures/<name>_BaseColor.png` | `inspect_glb.py` at the game budget; `turntable.png` looked at (never `game_mesh.py` again: it rebakes over the repaint) |
 
 ## Quick start
@@ -144,6 +144,5 @@ goes next), `art-asset-registry` (the ledger record).
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files; the engine plugin today is `unity-dev`:
-
-- Unity import and budgets: `unity-3d-models`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`.

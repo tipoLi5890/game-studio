@@ -61,9 +61,12 @@ CHECKS = ('outputs', 'flags', 'deps', 'versions')
 # A selftest that hands off a sample says so in its source.
 HANDS_OFF = re.compile(r'selftest-output|contract_sample\(|contract_out\(')
 OUTPUT_LINE = re.compile(r'^selftest-output:\s*(.+?)\s*$', re.M)
+# A sample whose file name ends in one of these must carry that stamp (what its writer emits now).
 SUFFIX_STAMP = {'.frames.json': 'frames/1', '.gate.json': 'gate/1', '.timeline.jsonl': 'timeline/1',
-                '.secondary.json': 'secondary/1', '.parts.json': 'parts/1',
+                '.secondary.json': 'secondary/2', '.parts.json': 'parts/1',
                 '.rig2d.json': 'rig2d/1', '.skeleton.json': 'skeleton/1',
+                '.role-map.json': 'role-map/1', '.bone-names.json': 'bone-names/1',
+                '.unity-human-map.json': 'unity-human-map/1',
                 '.motion-samples.json': 'motion-samples/1', '.motion-samples.npz': 'motion-samples/1',
                 '.review.json': 'review/1'}
 
@@ -312,14 +315,16 @@ def check_outputs(rep: Report, blender, only_rows) -> None:
     validators = load_schemas(rep)
     if validators is None:
         return
-    for need in ('frames/1', 'gate/1', 'timeline/1', 'secondary/1', 'parts/1', 'skeleton/1', 'motion-samples/1',
-                 'review/1'):
+    for need in ('frames/1', 'gate/1', 'timeline/1', 'secondary/1', 'secondary/2', 'parts/1', 'skeleton/1',
+                 'role-map/1', 'bone-names/1', 'unity-human-map/1', 'motion-samples/1', 'review/1'):
         if need not in validators:
             rep.broken(f'outputs: schemas/ has no schema for {need}')
             return
     runner = load_runner()
-    out_dir = tempfile.mkdtemp(prefix='unity-dev-contracts-')
-    os.environ['UNITY_DEV_CONTRACT_OUT'] = out_dir      # runner.run() passes os.environ on
+    out_dir = tempfile.mkdtemp(prefix='game-studio-contracts-')
+    # runner.run() passes os.environ on. Scripts read UNITY_DEV_CONTRACT_OUT today; both name one folder.
+    os.environ['GAME_STUDIO_CONTRACT_OUT'] = out_dir
+    os.environ['UNITY_DEV_CONTRACT_OUT'] = out_dir
     files = ran = skipped = 0
     handed, silent = set(), {}      # a script hands off from at least one of its rows (a Blender twin may not)
     for path, argv, deps in runner.SELFTESTS:
@@ -715,6 +720,8 @@ def read_tokens(rep: Report) -> dict:
             continue
         row = dict(zip(header, cells))
         tok = row.get('Token', '')
+        # Unity only: a row whose Fact names a `com.unity.*` package must carry a token. Other
+        # engines' rows are held to the Token column alone.
         named = re.search(r'`(com\.unity\.[\w.-]+)`', row.get('Fact', ''))
         if tok in ('—', '-'):
             if named:
@@ -769,7 +776,8 @@ def occurrences(text: str, key: str, kinds: dict):
 def check_versions(rep: Report) -> None:
     keys = read_tokens(rep)
     checked = 0
-    exts = {'.md', '.cs', '.json', '.py', '.sh', '.txt', '.yml', '.yaml', '.gradle', '.kts', '.example'}
+    exts = {'.md', '.cs', '.json', '.py', '.sh', '.txt', '.yml', '.yaml', '.gradle', '.kts', '.example',
+            '.toml', '.gd', '.tscn', '.tres', '.cfg', '.godot', '.cpp', '.h', '.ini', '.uproject', '.uplugin'}
     for f in skill_files('*'):
         if not f.is_file() or f.suffix not in exts or '__pycache__' in f.parts:
             continue

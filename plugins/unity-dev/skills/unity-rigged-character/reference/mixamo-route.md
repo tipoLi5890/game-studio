@@ -21,7 +21,7 @@ auto-rigger weld arm and torso skin weights together, and nothing downstream unp
 
 **Decimating a rigged mesh destroys its skin weights**, so it happens first. Discover the cost
 after rigging and the only route is decimate, then rig again. The face count the character needs
-comes from the `character` row of the 3D budgets table (`unity-3d-models` →
+comes from the `character` row of the 3D budgets table (`comfyui-asset-generation` →
 `reference/budgets.md`), not from the uploader. Mixamo's uploader has a face-count and file-size limit of its own — a tool limit, not a
 quality budget: confirm the current limit on the upload page.
 

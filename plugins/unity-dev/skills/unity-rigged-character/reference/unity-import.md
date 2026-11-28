@@ -129,7 +129,7 @@ reconciling with what is there. Re-exports happen constantly.
 - **Optimize Game Objects removes the bone Transforms** from the imported hierarchy; the Animator
   still poses the skin, but there is no `Hand.R` GameObject left to parent to. A held prop's
   socket — an empty bone or GameObject under the hand holding the grip offset
-  (`blender-retarget` → `reference/unity-handoff.md`) — is gone with them unless it is listed in
+  (`blender-retarget` → `reference/engine-handoff.md`) — is gone with them unless it is listed in
   **Extra Transforms to Expose** (`ModelImporter.extraExposedTransformPaths`, the full path from
   the model root, e.g. `RunnerRig/Hips/…/RightHand/PropSocket`).
   - An exposed transform is **re-parented as a direct child of the model root**, not left under
@@ -154,8 +154,9 @@ reconciling with what is there. Re-exports happen constantly.
 
 The Blender side — what goes in the file, the clip name, scale 1, a prop or socket under its hand
 bone, the re-import gate — is `blender-character-rig` → `reference/fbx-export.md`; a library baked
-from Auto-Rig Pro is `blender-retarget` → `reference/unity-handoff.md`. The Unity-side
-differences from a Mixamo set:
+from Auto-Rig Pro is `blender-retarget` → `reference/engine-handoff.md`, and its clip settings and
+import checks in Unity are `reference/blender-handoff.md`. The Unity-side differences from a
+Mixamo set:
 
 - **One file can hold the mesh and the clip**, so there is nothing to link with Copy From Other
   Avatar, and the importer script renames only `@` files — name that clip on the Animation tab,
@@ -176,7 +177,7 @@ shape key in Blender. Unity receives it as a BlendShape on the SkinnedMeshRender
 values that were keyed: **a Blender driver does not reach Unity.**
 
 1. In Blender, bake the driven value: step through the clip's frames, key the shape key's value
-   at each, then remove the driver (`blender-retarget` → `reference/unity-handoff.md`, *What
+   at each, then remove the driver (`blender-retarget` → `reference/engine-handoff.md`, *What
    survives the export*). The exporter must write shape keys; check its options on your Blender.
 2. In Unity, Model tab → **Import BlendShapes** on (`ModelImporter.importBlendShapes`). Open the
    clip: a `blendShape.<name>` curve must be listed. Unity weights run 0–100 where Blender's value

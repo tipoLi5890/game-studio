@@ -26,8 +26,8 @@ instead of by role) or the mode (an arm baked onto FK controls and played in IK)
 | A shoulder or upper back that collapses or drags when the arm lifts: probe, mask, transfer, deform-only normalising, backup and restore; a notch already in the bind pose is re-baked, not repaired | `reference/weight-repair.md` |
 | A prop that must stay on the hand bone in every clip | `brt_drift`, [Pipeline](#pipeline) step 9; `reference/modules.md` |
 | The quality target first; which layer is wrong (geometry, skinning, animation, material), a fixed grip, stop rules, the failure log | `reference/defect-triage-and-stop.md` |
-| The humanoid contract: bone set, role maps, `contract_map.py` (maps a skeleton onto it and gates it, before clips go on) | `reference/humanoid-contract.md`; `scripts/contract_map.py` |
-| Handing the library to Unity: which skeleton, which clips, what survives the FBX, the minimal validation | `reference/unity-handoff.md` |
+| The humanoid contract: bone set, role maps, engine names, `contract_map.py` (maps a skeleton onto it and gates it, before clips go on) | `reference/humanoid-contract.md`; `scripts/contract_map.py` |
+| Handing the library to an engine: which skeleton, which clips, what survives the FBX, the checks before export and back in Blender | `reference/engine-handoff.md` |
 | A worked example: a T-pose stock clip and a pack clip onto the runner | `reference/worked-example.md` |
 | The parameters of one module | its docstring, `scripts/brt_*.py` |
 | A module changed: its tests, on synthetic rigs and stub Auto-Rig Pro operators, headless in Blender | `scripts/tests/`, each run as its docstring says |
@@ -77,7 +77,7 @@ In order. A row is done when its gates pass or, where it says picture, when some
 | 9 | Prop check | `brt_drift` | over every clip, `drift.max_drift` ≤ `tolerance` (2e-5 m) and `drift.max_rotation` ≤ `rotation_tolerance` (0.5°); otherwise `worst` / `worst_rotation` name the action and frame |
 | 10 | Save | the user's say-so | saved only when asked, under the name the user gives |
 | 11 | Audit the saved file | `brt_audit`, host shell | exit 0: `audit.expect_matches` (`images_without_users` 0 before packing), `audit.props_parented` with `--props`; exit 2: refused input (`{}`) |
-| 12 | Hand off | `reference/unity-handoff.md` | one route for the whole library; the character, the prop, the idle and one action exported and checked, back in Blender and in Unity, before the rest |
+| 12 | Hand off | `reference/engine-handoff.md` | one route for the whole library; the character, the prop, the idle and one action exported and checked, back in Blender and in the engine, before the rest |
 
 ## Discipline
 
@@ -103,9 +103,6 @@ In order. A row is done when its gates pass or, where it says picture, when some
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files; the engine plugin today is `unity-dev`:
-
-- The Unity Avatar, Animator Controller, FBX importer and PBR maps: `unity-rigged-character`
-- Animator state machines, events and windows, IK in Unity: `unity-animation`
-- The controller that moves the character: `unity-3d-controller`
-- Proving the clips play in the running game: `unity-debug`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`. Handed over: the body FBX on the humanoid contract, the clips baked
+onto it, the role map and each held prop.

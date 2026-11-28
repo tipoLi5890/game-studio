@@ -46,7 +46,7 @@ under the plant speed is no belt and returns exactly [0, 0], as does a clip whos
 the ground at more than half the stance speed: a skating foot stays a failure. Once a belt is found,
 the median is taken again over the stance samples that move.
 
-Plant (one definition, the same in unity-animation's motion-metrics.md and foot-lock-and-prop-ik.md):
+Plant (one definition, the same in the engine plugin's motion metrics and foot lock):
   a foot is planted over a run of at least 3 frames where its sole is under 4 cm above the floor and
   its ground-relative horizontal speed is under 0.15 m/s; an in-place loop gets its travel speed
   (`travel_mps`) added back before the speed test, and supplied contact probabilities (>= 0.5)
@@ -188,7 +188,7 @@ REPROJ_REF_HEIGHT = 768
 TRAVEL_MIN_M = 0.01         # a source root that moves less is "no translation"
 TRAVEL_KEPT_SHARE = 0.10
 
-# pops (the same constants as unity-animation's MotionMetricsSampler.cs)
+# pops (the same constants as the engine plugin's in-game motion sampler)
 SPIKE_RATIO = 1.8
 SPIKE_EXCESS_DEG = 3.0      # extra degrees in one frame (180 deg/s at 60 fps)
 SPEED_FLOOR = 30.0          # deg/s

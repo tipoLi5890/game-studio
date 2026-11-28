@@ -4,8 +4,8 @@ A character picture kept in the pose it was drawn in, made to breathe, sway, bli
 figure of a versus screen, a dialogue bust, a title card. Nothing is redrawn but the eyes and the
 mouth, so a three-quarter view, a raised arm and long hair are all fine; a held prop can be cut
 out to move on its own, and an arm or a ponytail can sway (§3). The same Unity side as the
-layered character drives it
-(`unity-2d-animation` → `reference/auto-rig-2d.md`).
+layered character drives it, in the `unity-dev` plugin: `unity-2d-animation` →
+`reference/auto-rig-2d.md`.
 
 | The picture is | Use |
 |---|---|

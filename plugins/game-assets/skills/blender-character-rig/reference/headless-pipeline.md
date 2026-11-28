@@ -33,7 +33,7 @@ stage's outputs, so any stage reruns alone.
 | proof | skin, the representative clips | per-clip JSON, a contact sheet | the character against the pack's own body on the same clip, one formula for both (`blender-retarget` → `reference/route-bakeoff.md`) |
 | lod | skin, proof's contact frames | `lod/<id>.blend`, sheets per level | `reference/skinned-lod.md` |
 | export | lod | the character FBX, the prop FBX, `manifest.json` | the FBX read directly: every joint rotation equals the pack's < 0.5°, no animation, each level's face count read back |
-| unity-gate | export, every clip | the lab's raw dumps, `gates.json` | `unity-rigged-character` → `reference/shared-skeleton-generic.md` |
+| unity-gate | export, every clip | the lab's raw dumps, `gates.json` | `unity-rigged-character` (`unity-dev` plugin) → `reference/shared-skeleton-generic.md` |
 
 ## The gates JSON and the exit code
 

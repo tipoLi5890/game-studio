@@ -41,16 +41,18 @@ side so no chain joint starts inside one of its group: a collider that would is 
 of that chain's list (a hood resting on the back may keep one or none). Do not cut a chain's `radius` to make
 room: a thinner particle sinks further before it collides.
 
-## `secondary/1` — the hand-off file
+## `secondary/2` — the hand-off file
 
 Written beside the body FBX as `<name>.secondary.json` by the rig side (`secondary_chains.py`);
-read by `SecondaryMotionSetup`. Bone names are the exported names. Every position Unity uses hangs
-off bones; `parent_head`, `joints` and a sphere's `center` are rest positions in the skeleton/1
-frame (metres, +Z up, facing −Y), used only to self-check axes and scale.
+read by `SecondaryMotionSetup`. Bone names are the exported names; roles are contract bone names
+(`Neck`, `UpperLeg.L`: `blender-retarget` → `reference/humanoid-contract.md`), left out when the
+bone has none. Every position Unity uses hangs off bones; `parent_head`, `joints` and a sphere's
+`center` are rest positions in the skeleton/1 frame (metres, +Z up, facing −Y), used only to
+self-check axes and scale.
 
 ```json
 {
-  "schema": "secondary/1", "tool": "secondary_chains.py",
+  "schema": "secondary/2", "tool": "secondary_chains.py",
   "producer": {"skill": "character-autorig", "script": "secondary_chains.py"},
   "character": "Runner", "units": "m", "up": "+Z", "forward": "-Y",
   "chains": [
@@ -66,7 +68,9 @@ frame (metres, +Z up, facing −Y), used only to self-check axes and scale.
      "a_role": "Chest", "b_role": "UpperChest", "radius": 0.13},
     {"name": "UpperChest", "shape": "capsule", "a": "spine_03.x", "b": "neck.x", "radius": 0.12},
     {"name": "Head", "shape": "sphere", "a": "head.x", "a_role": "Head",
-     "center": [0, -0.01, 1.62], "radius": 0.11}
+     "center": [0, -0.01, 1.62], "radius": 0.11},
+    {"name": "UpperLeg.L", "shape": "capsule", "a": "thigh_stretch.l", "b": "leg_stretch.l",
+     "a_role": "UpperLeg.L", "b_role": "LowerLeg.L", "inset": 0.1, "radius": 0.07}
   ]
 }
 ```
@@ -79,7 +83,7 @@ frame (metres, +Z up, facing −Y), used only to self-check axes and scale.
 | `max_angle_deg` | largest angle between a segment and its animated direction |
 | `radius` | particle radius against colliders, metres |
 | `colliders` | the names this chain tests; left out: all of them |
-| `parent_role`, `a_role`, `b_role` | `HumanBodyBones` names, used when a name lookup fails on a Humanoid |
+| `parent_role`, `a_role`, `b_role` | contract roles; when a bone name is not in the model, a Humanoid finds the bone through the role's `HumanBodyBones` value: `.L`/`.R` become a `Left`/`Right` prefix, a finger's `1`/`2`/`3` Proximal/Intermediate/Distal (`Thumb1.L` is `LeftThumbProximal`), `Eye.L` is `LeftEye`, a centre bone keeps its name; `Root` has none |
 | `inset` | capsule: fraction trimmed off each end |
 
 Required on every chain: `name`, `kind`, `parent`, `bones` (at least one `cc_` bone and the
@@ -87,6 +91,10 @@ Required on every chain: `name`, `kind`, `parent`, `bones` (at least one `cc_` b
 `wind` defaults to 0, `inertia` to 1; `colliders`, `joints` and `parent_head` are optional, but
 without `parent_head` the axis self-check does not run. `"chains": []` is valid (nothing loose on
 the body): setup removes what an earlier run built, adds nothing and reports `ok` with 0 chains.
+
+A `secondary/1` file (the same keys, roles as `HumanBodyBones` names) still reads for this
+release: setup logs one `[RIGGED-CHAR] WARN <path>: secondary/1 …` line, takes its roles as they
+are and builds. Export it again from the rig side to get `secondary/2`.
 
 ## Setup in Unity
 
@@ -166,7 +174,8 @@ capsule colliders keep particles outside, the written bones of a hem stay outsid
 swinging with their parent at 30, 60 and 144 Hz, a teleport resets instead of exploding, 30, 144 and
 jittered frame rates agree, the chain moves on every frame at 144 Hz and at an uneven 60 Hz, the
 angle clamp holds, unanimated bones return to rest, a zero-length bone makes no NaN, and the
-`secondary/1` reader takes an empty chain list and refuses broken files. Run them in a project that has the files:
+`secondary/2` reader takes an empty chain list, refuses broken files and an unknown stamp, reads a
+`secondary/1` file with one warning and maps every contract role to its own `HumanBodyBones` value. Run them in a project that has the files:
 
 ```
 Unity -batchmode -projectPath <project> -runTests -testPlatform EditMode \

@@ -1,7 +1,7 @@
 # image-to-3d-input — the source image a converter can read
 
-This skill draws the picture; `comfyui-asset-generation` converts it to a GLB and
-`unity-3d-models` imports it.
+This skill draws the picture; `comfyui-asset-generation` converts it to a GLB, and the engine
+plugin's importer takes it from there.
 
 ## 1. What the converter does to the image
 
@@ -159,7 +159,7 @@ regenerate; a conversion costs minutes, this a second. What no script reads:
 3. Turnaround: `left.png` has the front pointing left (§6); the script checks only that the two
    side views face opposite ways.
 
-Then hand off: conversion to `comfyui-asset-generation`, import to `unity-3d-models`.
+Then hand off: conversion to `comfyui-asset-generation`, import by the engine plugin's importer.
 
 ## 9. A character
 
@@ -264,10 +264,10 @@ body* — and in the sheet prompt add: *Each side view is an exact 90-degree pro
 ears, tail and mitten-hands clauses.
 
 Then hand off: conversion to `comfyui-asset-generation` (its multi-view path, the ladder up to
-Showcase; the `character` row of `unity-3d-models` → `reference/budgets.md` picks the preset). The rigging route is chosen once, in `game-character-pipeline`: a standard humanoid
+Showcase; the `character` row of `comfyui-asset-generation` → `reference/budgets.md` picks the preset). The rigging route is chosen once, in `game-character-pipeline`: a standard humanoid
 with Auto-Rig Pro installed is rigged, and gets its clips, in `blender-retarget`; a custom body
 such as the mascot goes to `blender-character-rig`; the T-pose variant (§10) serves the optional
-Mixamo route of `unity-rigged-character`.
+Mixamo route of `unity-rigged-character` (`unity-dev` plugin).
 
 ## 10. T-pose variant (Mixamo route)
 

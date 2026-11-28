@@ -152,7 +152,7 @@ An upload keeps its basename, and the server keeps the first file of a name: nam
 asset, view and run (`crate_front_r01.png`), and read the client's stderr for an upload stored
 under another name. Before a tuning run, diff the graph against the official template
 (`reference/image-to-3d-tuning.md`). Generation presets and every other knob: `reference/image-to-3d-tuning.md`. What
-a class of asset may cost is not set here: `unity-3d-models` → `reference/budgets.md`.
+a class of asset may cost is not set here: `reference/budgets.md`.
 
 ## What a job costs and reports
 
@@ -193,7 +193,7 @@ python3 scripts/inspect_glb.py out/crate/*.glb --class pickup --budgets ART_DIRE
 ```
 
 `--budgets FILE --class CLASS` reads that class's row of the project's `3D budgets` table (rows
-chosen by `unity-3d-models` → `reference/budgets.md`); a file without the table only reports. The
+chosen by the preset ladder, `reference/budgets.md`); a file without the table only reports. The
 script's header says what each column gates. The JSON adds `gates` (one `{name, value, limit,
 pass}` per check), `warnings`, `sha256` and `record`, the partial ledger record for skill
 `art-asset-registry`; `--json-out PATH` writes the same object to a file.
@@ -238,7 +238,7 @@ mesh or invent the back.
   rigging.
 - **The ladder up to Showcase; the `character` row picks.** Generating each preset once is cheap
   (`reference/image-to-3d-tuning.md`); which one ships is the `character` row of the budget,
-  `unity-3d-models` → `reference/budgets.md`. The visible surface gets half the triangles, and a
+  `reference/budgets.md`. The visible surface gets half the triangles, and a
   joint that bends needs them: below Large, look at the joints in an extreme pose before
   accepting a rung; one that deforms badly goes to route B of `blender-character-rig` →
   `reference/game-mesh.md`.
@@ -259,7 +259,8 @@ cannot be skinned apart: fix the views and regenerate.
 
 ## Hand-off
 
-The result is an unrigged mesh. A prop is imported as it is: `unity-3d-models`. A character's
+The result is an unrigged mesh. A prop is imported as it is:
+`unity-3d-models` (`unity-dev` plugin). A character's
 route — body type, rigging tool, motion source, preview or ship track — is chosen once, at the
 start, in `game-character-pipeline`; in short: a standard humanoid with Auto-Rig Pro installed
 is rigged and gets its clips in `blender-retarget`; a custom body (short limbs, ears, a tail) is

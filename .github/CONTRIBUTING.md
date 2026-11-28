@@ -9,43 +9,71 @@ One marketplace, `game-studio`, with one directory per plugin:
 ```
 .claude-plugin/marketplace.json     the marketplace: one entry per plugin (name, description, source, ...)
 plugins/<name>/.claude-plugin/plugin.json   the plugin's manifest and version
+plugins/<name>/KIND                 one line: what the plugin is (`assets`, or `engine <engine>`)
 plugins/<name>/skills/<skill>/      the skills (SKILL.md, reference/, scripts/, templates/)
 plugins/<name>/.codex-plugin/plugin.json    generated
-plugins/<name>/LICENSE, THIRD_PARTY_NOTICES.md   generated copies of the root files
+plugins/<name>/LICENSE, THIRD_PARTY_NOTICES.md, VERSIONS.md, schemas/   generated copies of the root files
 .agents/plugins/marketplace.json    generated
 schemas/ evals/ tools/ VERSIONS.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md   shared, at the root
 ```
 
-Today there are two plugins: `game-assets` (engine-neutral art, character and motion work) and
-`unity-dev` (everything that lives in a Unity project). Each installs and works on its own.
+Today there are two plugins: `game-assets` (`KIND` `assets`: engine-neutral art, character and
+motion work) and `unity-dev` (`KIND` `engine unity`: everything that lives in a Unity project). Each
+installs and works on its own.
 
 - **Skill names are unique across the whole repo.** A tool fails on a duplicate. Tools address a
   file as `<skill>/<path>` and find the plugin through [`tools/plugins.py`](../tools/plugins.py)
   (`python3 tools/plugins.py` lists the plugins and their skill counts; `python3 tools/plugins.py find NAME`
-  prints a skill's directory). No tool names a plugin or a `skills/` path of its own.
+  prints a skill's directory). A tool that treats plugins differently reads what they are from
+  `KIND` (`Plugin.kind`, `Plugin.engine`), not from their names. `unity-compile-check.sh`, which
+  compiles the Unity plugin's C# in Unity, takes that plugin by name (`UCC_PLUGIN`, default
+  `unity-dev`).
 - **No code crosses a plugin.** A cross-skill dependency (a script building a path into another
   skill, an import, a subprocess path) has to stay inside one plugin, and so does a filesystem path
   in a skill's docs. A document points at a skill in another plugin in the arrow form
   `` `skill` → `reference/x.md` ``, which the gates resolve in any plugin of the marketplace.
-- **A hand-off to an engine goes in one section.** A `game-assets` skill gathers its pointers into
-  an engine plugin under `## Hand-off to an engine`, and names the plugin once, at the first
-  mention of the sibling skill (`unity-rigged-character` (`unity-dev` plugin)); later mentions stay bare.
-  No skill tells the reader to install a plugin.
-- **Adding a plugin** (a later `godot-dev`, say): create `plugins/<name>/skills/` with its skills and
-  `plugins/<name>/.claude-plugin/plugin.json`, add its entry to `.claude-plugin/marketplace.json`, then run
-  `python3 tools/sync-codex-manifests.py`. The tools read the marketplace, so none of them needs an edit.
+- **A hand-off to an engine has one home.** An assets skill's `SKILL.md` reaches engine-plugin
+  skills only through its `## Hand-off to an engine` section: about three lines saying the outputs
+  are engine-neutral files that an engine plugin (`unity-dev`) imports, and pointing at the skill's
+  `reference/engine-handoff.md`. That file names the engine skills, in one table (artefact,
+  contract, what the engine does, the engine plugin's skill). In an assets reference file the first
+  mention of an engine plugin's skill carries the plugin's tag (`unity-rigged-character`
+  (`unity-dev` plugin)), or comes after the plugin's name in backticks (an `engine-handoff.md`
+  names it in its opening sentence), and later mentions in that file stay bare.
+  `check-consistency.py` enforces both rules and checks that a tag names the skill's real owner; an
+  engine plugin names assets skills bare. No skill tells the reader to install a plugin.
+- **The 3D budget defaults live on the asset side**, in `comfyui-asset-generation` →
+  `reference/budgets.md`: the default class rows and the generation preset ladder, which every other
+  file points at (`check-registry.py` fails on a copy). An engine plugin keeps only how it places
+  the rungs in its game and checks an imported folder against a row.
+- **Adding a plugin** (an engine plugin for Godot, say) changes no tool's logic, but it is more
+  than a directory and a marketplace entry, and it adds rows to `run-selftests.py` and `ci.yml`:
+  - `plugins/<name>/skills/` with its skills, `plugins/<name>/.claude-plugin/plugin.json` at the
+    version every other plugin carries (they release in lockstep), and `plugins/<name>/KIND`;
+  - its entry in `.claude-plugin/marketplace.json`;
+  - every skill named in backticks in all four READMEs (`README.md` and `.github/README.*.md`), which
+    `check-links.py` checks;
+  - a row in `SELFTESTS` in `tools/run-selftests.py` for each script with a selftest, and a row in
+    the usage-probe table of `.github/workflows/ci.yml` for each script whose exit 2 is a verdict;
+  - then `python3 tools/sync-codex-manifests.py`, and commit what it writes.
+
+  `python3 tools/test-third-plugin.py` adds the mock engine plugin of `tools/fixtures/third-plugin/`
+  to a temporary copy of the repository and runs the copy's own tools on it, so a tool that names
+  a plugin, or breaks on a third one, fails before a real plugin lands.
 
 ## Working on this repo
 
 ```bash
-python3 tools/lint-skills.py            # frontmatter + name/dir match + size budgets + one listing budget per plugin + executable syntax
+python3 tools/lint-skills.py            # frontmatter + name/dir match + size budgets + the listing budget (below) + executable syntax
 python3 tools/run-selftests.py          # every script's selftest this machine can run (SKIP on a missing dep)
-python3 tools/check-csharp.py           # C# rules: class = file name, UnityEditor only in Editor code, no new global types
-python3 tools/check-consistency.py      # manifests agree, each plugin's version is in the CHANGELOG, routes declared
-python3 tools/check-registry.py         # asset registry selftests and fixtures, the budget table in one place
+python3 tools/check-csharp.py           # C# rules in Unity plugins (KIND engine unity): class = file name, UnityEditor only in Editor code, no new global types
+python3 tools/check-consistency.py      # manifests agree, each plugin's version is in the CHANGELOG, routes declared, plugin tags true
+python3 tools/check-registry.py         # asset registry selftests and fixtures, the default 3D budget table in one place
 python3 tools/check-contracts.py        # schemas, documented flags and -executeMethod entries, cross-skill paths, version tokens
-python3 tools/sync-codex-manifests.py   # regenerate the Codex manifests and each plugin's licence copies
-python3 tools/plugins.py                # the plugins and their skill counts (the marketplace and the directories agree)
+python3 tools/check-links.py            # the four READMEs name every skill; every `reference/` and arrow pointer resolves; no path crosses a plugin
+python3 tools/test-third-plugin.py      # the tools against a temporary copy of the repo with a mock engine plugin added
+python3 tools/sync-codex-manifests.py   # regenerate the Codex manifests and each plugin's copies of the root files
+python3 tools/plugins.py                # the plugins, their KIND and skill counts (the marketplace and the directories agree)
 claude plugin validate .                # the marketplace
 claude plugin validate plugins/<name>   # one plugin's manifest and skills
 ```
@@ -55,6 +83,10 @@ SciPy, jsonschema and ffmpeg installed. Rows that need Blender, torch or OpenCV 
 before a release, Blender ones with `python3 tools/run-selftests.py --blender /path/to/blender`.
 Before a release, also compile the shipped C# in a scratch Unity project with
 `tools/unity-compile-check.sh` (one Editor at a time).
+
+The skill listing (`- <plugin>:<name>: <description>` per skill) is budgeted at 8,000 characters
+for each plugin on its own and for the assets plugin together with any one engine plugin, the sets
+a person installs; two engine plugins are not budgeted together.
 
 A script that has a selftest takes both `selftest` and `--selftest`, and gets a row in
 `SELFTESTS` in [`tools/run-selftests.py`](../tools/run-selftests.py); a selftest with no row fails
@@ -100,22 +132,30 @@ reached the method: a compile error.
 
 A file that one skill writes and another reads is a contract, defined once in
 [`schemas/`](../schemas/) as JSON Schema: `frames/1` (a frame set's `frames.json`), `gate/1` (a
-gate script's report), `timeline/1` (one line of a journey's `timeline.jsonl`), `secondary/1` (a
-rigged character's `<name>.secondary.json`), `parts/1` (a character's parts plan
+gate script's report), `timeline/1` (one line of a journey's `timeline.jsonl`), `secondary/2` (a
+rigged character's `<name>.secondary.json`, roles as contract bone names; `secondary/1` is still
+read for one release), `parts/1` (a character's parts plan
 `<c>.parts.json`), `rig2d/1` (a layered 2D character's `rig2d.json`), `exam/1` (the rig exam's
 truth, reference, fault and report files), `bench/1` (one version's rig readings, for `rig_exam.py compare`), `review/1` (a pre-review of a
-review sheet), `skeleton/1` (a rest skeleton) and `motion-samples/1` (one clip's joint positions).
-The producer stamps the file with `"schema": "<name>/<major>"`. [`schemas/README.md`](../schemas/README.md)
-says what each field means and who reads it.
+review sheet), `skeleton/1` (a rest skeleton), `role-map/1` (contract bone → source bone, the
+skeleton contract), `unity-human-map/1` and `bone-names/1` (a rig's bones under an engine's names,
+derived from a role map), `motion-samples/1` (one clip's joint positions) and `backends/1` (one
+generation stage's backend). The producer stamps the file with `"schema": "<name>/<major>"`.
+[`schemas/README.md`](../schemas/README.md) says what each field means and who reads it. A file an
+engine plugin reads is written in the asset side's own frame and vocabulary; the engine plugin
+converts it.
 
 - **Changing a contract.** Adding an optional key keeps the major. Anything that would make an
   old reader misread the file is a new major and a new schema file. Readers then accept the old
-  dialect for one release, printing one `WARN` per file that names the old key, and the release
-  after removes it. Only an unstamped file gets that grace: a stamped file that misses a required
-  key is a producer bug, and the reader fails on it.
+  dialect for one release, printing one `WARN` per file that names the old key or stamp, and the
+  release after removes it. That grace covers an unstamped file and a file stamped with the
+  previous major (`secondary/1` beside `secondary/2`), nothing else: a file stamped with the current
+  major that misses a required key is a producer bug, and the reader fails on it.
 - **Producers prove it.** A producer's selftest writes a sample of each shape it emits to
   `$UNITY_DEV_CONTRACT_OUT` (a fixed temp folder when unset) as `<script>__<case>.<frames|gate>.json`
-  or `.timeline.jsonl`, and prints `selftest-output: PATH`. Skills never import a validator; each
+  or `.timeline.jsonl`, and prints `selftest-output: PATH`. `check-contracts.py` sets
+  `GAME_STUDIO_CONTRACT_OUT` to the same folder beside the old `UNITY_DEV_CONTRACT_OUT`; the scripts
+  still read the old name. Skills never import a validator; each
   selftest checks its own required keys by hand, so a skill stays copyable on its own.
 - **`tools/check-contracts.py`** runs those selftests and validates every sample against the
   schema its stamp names. It also checks that each long flag in a documented `scripts/*.py`
@@ -136,15 +176,18 @@ says what each field means and who reads it.
   plugin: an edge across plugins fails the gate.
 
 The sources of truth are [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) and
-each plugin's `plugins/<name>/.claude-plugin/plugin.json` (its description, author, homepage, licence
-and version appear in both, and `tools/check-consistency.py` fails when they differ), plus the root
-[`LICENSE`](../LICENSE) and [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). These are **generated — never
-hand-edit them:** each `plugins/<name>/.codex-plugin/plugin.json`, each plugin's `LICENSE` and
-`THIRD_PARTY_NOTICES.md`, and [`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json).
-Run `python3 tools/sync-codex-manifests.py` after a change and commit what it writes.
+each plugin's `plugins/<name>/.claude-plugin/plugin.json` (its description, author, homepage and
+licence appear in both, and `tools/check-consistency.py` fails when they differ; the version is in
+the plugin's manifest), plus the root [`LICENSE`](../LICENSE),
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), [`VERSIONS.md`](../VERSIONS.md) and
+[`schemas/`](../schemas/). These are **generated — never hand-edit them:** each
+`plugins/<name>/.codex-plugin/plugin.json`, each plugin's `LICENSE`, `THIRD_PARTY_NOTICES.md`,
+`VERSIONS.md` and `schemas/`, and [`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json).
+Run `python3 tools/sync-codex-manifests.py` after a change and commit what it writes; CI fails on
+any generated file that differs or is untracked.
 
-A release bumps every plugin's version together, and the top `## ` heading of
-[CHANGELOG.md](../CHANGELOG.md) names it.
+A release bumps every plugin's version together (lockstep: a new plugin starts at the current
+version), and the top `## ` heading of [CHANGELOG.md](../CHANGELOG.md) names it.
 
 Routing between the plugins of this marketplace is legal. Routing to a plugin outside it is a
 declared dependency: add it to `COMPANIONS` in

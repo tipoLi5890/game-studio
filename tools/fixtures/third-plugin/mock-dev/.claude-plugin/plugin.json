@@ -1,0 +1,9 @@
+{
+  "name": "mock-dev",
+  "version": "0.0.0",
+  "description": "A mock engine plugin, only for tools/test-third-plugin.py: two skills that place game-assets output in a courier-run scene.",
+  "author": {
+    "name": "game-studio fixtures"
+  },
+  "license": "MIT"
+}

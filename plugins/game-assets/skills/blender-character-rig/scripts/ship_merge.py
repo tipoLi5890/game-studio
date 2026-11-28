@@ -44,7 +44,7 @@ eyes       --eyes takes eye_fit.py fit's <c>_eyes.glb; PARTS is then <c>_parts.g
 merge      every part not named in --separate (by part or region: hair, eyes) joins one mesh with a
            vertex group part.<part> each; separated parts stay their own objects with the same
            material. By default the hair joins: character-autorig's secondary stage finds hair spikes
-           on a fused mesh (as on the anchor alone), and Unity draws one mesh with one material.
+           on a fused mesh (as on the anchor alone), and the engine draws one mesh with one material.
 gates      ship.materials (1); ship.uv_in_tiles (every face's UVs inside its tile, 1.0);
            ship.density (each part's tile side / its texture's side >= --min-density, default 0.5: one
            halving; the texels per unit measured on the surface before and after are reported);

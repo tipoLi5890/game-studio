@@ -1,6 +1,7 @@
 # Layered 2D characters and scenes
 
-A layered PSB/PSD is the shared format for two routes:
+A layered PSB/PSD is the shared format for two routes, both ending in the `unity-dev` plugin
+today:
 
 - **Unity 2D Animation** (the default, fully automatic): the PSD Importer, then
   `unity-2d-animation` → `reference/auto-rig-2d.md` puts bones, meshes and weights on it.

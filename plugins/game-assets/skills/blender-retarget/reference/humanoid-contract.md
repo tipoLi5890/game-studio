@@ -6,7 +6,7 @@ dumped skeleton. A two-camera solve (`humanoid-motion`) is fitted onto the contr
 character, and a character whose mesh is redone keeps every clip, because the bone names, the
 hierarchy, the rest pose and the axes stay the same.
 
-`scripts/contract_map.py` holds the table below as code: it maps a skeleton onto the contract,
+`scripts/contract_map.py` holds the tables below as code: it maps a skeleton onto the contract,
 lists what is missing or extra, checks the parent chain, and gates.
 
 ## Rest, axes, units
@@ -22,45 +22,73 @@ lists what is missing or extra, checks the parent chain, and gates.
 
 ## The bones
 
-53 bones. **Unity-required** are the 15 bones Unity's Humanoid needs; the rest complete the
-contract. Each bone's parent is the row above it in its chain.
+53 bones. The 15 **core** bones — hips, spine, head, each arm to the hand, each leg to the foot —
+are the least a humanoid maps (`--require core`); the rest complete the contract. Each bone's
+parent is the row above it in its chain.
 
-| Contract bone | Parent | Unity human name (`HumanTrait.BoneName`) | Tier |
-|---|---|---|---|
-| `Root` | — | — (non-deform) | contract |
-| `Hips` | `Root` | `Hips` | Unity-required |
-| `Spine` | `Hips` | `Spine` | Unity-required |
-| `Chest` | `Spine` | `Chest` | contract |
-| `UpperChest` | `Chest` | `UpperChest` | contract |
-| `Neck` | `UpperChest` | `Neck` | contract |
-| `Head` | `Neck` | `Head` | Unity-required |
-| `Shoulder.L` | `UpperChest` | `LeftShoulder` | contract |
-| `UpperArm.L` | `Shoulder.L` | `LeftUpperArm` | Unity-required |
-| `LowerArm.L` | `UpperArm.L` | `LeftLowerArm` | Unity-required |
-| `Hand.L` | `LowerArm.L` | `LeftHand` | Unity-required |
-| `Thumb1.L` … `Thumb3.L` | `Hand.L`, then the previous | `Left Thumb Proximal` / `Intermediate` / `Distal` | contract |
-| `Index1.L` … `Index3.L` | `Hand.L`, then the previous | `Left Index Proximal` / … | contract |
-| `Middle1.L` … `Middle3.L` | `Hand.L`, then the previous | `Left Middle Proximal` / … | contract |
-| `Ring1.L` … `Ring3.L` | `Hand.L`, then the previous | `Left Ring Proximal` / … | contract |
-| `Little1.L` … `Little3.L` | `Hand.L`, then the previous | `Left Little Proximal` / … | contract |
-| `UpperLeg.L` | `Hips` | `LeftUpperLeg` | Unity-required |
-| `LowerLeg.L` | `UpperLeg.L` | `LeftLowerLeg` | Unity-required |
-| `Foot.L` | `LowerLeg.L` | `LeftFoot` | Unity-required |
-| `Toes.L` | `Foot.L` | `LeftToes` | contract |
+| Contract bone | Parent | Tier |
+|---|---|---|
+| `Root` | — | contract (non-deform) |
+| `Hips` | `Root` | core |
+| `Spine` | `Hips` | core |
+| `Chest` | `Spine` | contract |
+| `UpperChest` | `Chest` | contract |
+| `Neck` | `UpperChest` | contract |
+| `Head` | `Neck` | core |
+| `Shoulder.L` | `UpperChest` | contract |
+| `UpperArm.L` | `Shoulder.L` | core |
+| `LowerArm.L` | `UpperArm.L` | core |
+| `Hand.L` | `LowerArm.L` | core |
+| `Thumb1.L` … `Thumb3.L` | `Hand.L`, then the previous | contract |
+| `Index1.L` … `Index3.L` | `Hand.L`, then the previous | contract |
+| `Middle1.L` … `Middle3.L` | `Hand.L`, then the previous | contract |
+| `Ring1.L` … `Ring3.L` | `Hand.L`, then the previous | contract |
+| `Little1.L` … `Little3.L` | `Hand.L`, then the previous | contract |
+| `UpperLeg.L` | `Hips` | core |
+| `LowerLeg.L` | `UpperLeg.L` | core |
+| `Foot.L` | `LowerLeg.L` | core |
+| `Toes.L` | `Foot.L` | contract |
 
-The `.R` side mirrors every `.L` row (`Right…`, `Right Thumb Proximal`, …). Unity's finger names
-say **Little**, never Pinky: a map that says `Left Pinky Proximal` maps nothing, which is why
-`unity-rigged-character` (`unity-dev` plugin) refuses any name not in `HumanTrait.BoneName`
-(`CharacterHumanoidAvatar.cs`). Twist, bend,
-helper and prop-socket bones are allowed beside the contract (a `Socket.R` under `Hand.R` for the
-runner's pickup); they are reported as extra and never fail a gate. So are secondary-motion chain
-bones, `cc_<chain>_<NN>` with an unweighted `cc_<chain>_end` tip
-(`unity-rigged-character` → `reference/secondary-motion.md`).
+The `.R` side mirrors every `.L` row. Twist, bend, helper and prop-socket bones are allowed beside
+the contract (a `Socket.R` under `Hand.R` for the runner's pickup); they are reported as extra and
+never fail a gate. So are secondary-motion chain bones, `cc_<chain>_<NN>` with an unweighted
+`cc_<chain>_end` tip (`character-autorig` → `reference/secondary-chains.md`).
+
+## Engine names
+
+The role map is the contract; an engine's bone names are derived from it, one column per engine
+(`ENGINE_NAMES` in `contract_map.py`). Unity's is the only column so far.
+
+| Contract | Unity `HumanTrait.BoneName` |
+|---|---|
+| `Root` | — (Unity names no root) |
+| `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head` | the same names |
+| `Shoulder.L` | `LeftShoulder` |
+| `UpperArm.L` | `LeftUpperArm` |
+| `LowerArm.L` | `LeftLowerArm` |
+| `Hand.L` | `LeftHand` |
+| `Thumb1.L` … `Thumb3.L` | `Left Thumb Proximal` / `Intermediate` / `Distal` |
+| `Index1.L` … `Index3.L` (and Middle, Ring) | `Left Index Proximal` / … |
+| `Little1.L` … `Little3.L` | `Left Little Proximal` / … |
+| `UpperLeg.L` | `LeftUpperLeg` |
+| `LowerLeg.L` | `LeftLowerLeg` |
+| `Foot.L` | `LeftFoot` |
+| `Toes.L` | `LeftToes` |
+| `Jaw`, `Eye.L`, `Eye.R` (extra roles) | `Jaw`, `LeftEye`, `RightEye` |
+
+`.R` takes `Right…` (`Right Thumb Proximal`, …). Unity's finger names say **Little**, never
+Pinky: a map that says `Left Pinky Proximal` maps nothing, which is why `unity-rigged-character`
+(`unity-dev` plugin) refuses any name not in `HumanTrait.BoneName` (`CharacterHumanoidAvatar.cs`).
+`--unity-out` writes this column as `unity-human-map/1`, `[{humanName, boneName}]`, the map that
+skill builds a Humanoid Avatar from (`unity-rigged-character` → `reference/blender-handoff.md`).
+Another engine's names come as `bone-names/1` (`--godot-out`, `--unreal-out`:
+`[{role, engine, bone}]` in contract order, roles the engine does not name left out); until that
+engine's column is filled the flag refuses, exit 1 with `engine_names_missing`, and writes nothing.
 
 ## Role maps
 
 Contract bone → source bone. The built-in maps are `contract_map.py presets`; `--map auto` tries
-each and keeps the one that maps the most required bones. A name also matches with its namespace
+each and keeps the one that maps the most core bones. A name also matches with its namespace
 stripped, so `mixamorig1:Hips` answers to `Hips`.
 
 | Contract | Mixamo (`mixamorig:` + …) | Auto-Rig Pro `arp` | Auto-Rig Pro `arp-ue` |
@@ -98,17 +126,17 @@ dumping the skeleton and checking that its head is nearer the wrist than the knu
 the master trajectory is exported). Both columns follow the add-on's rename code.
 
 - Confirm the spine count before trusting `Chest` and `UpperChest`: a two-bone spine exports
-  `spine_01.x`, `spine_02.x` only, `UpperChest` comes back missing, and the rig passes the Unity
+  `spine_01.x`, `spine_02.x` only, `UpperChest` comes back missing, and the rig passes the core
   tier but not the contract tier. Set the add-on's spine *Count* to 4 (it counts its root, so
-  Count 4 gives `spine_01.x`–`spine_03.x`; Count 3 gives two), or accept a rig that is Unity-tier
+  Count 4 gives `spine_01.x`–`spine_03.x`; Count 3 gives two), or accept a rig that is core-tier
   only. `brt_arp`'s `pipeline` op takes the count from the markers file, 4 by default.
 - Twist bones (`thigh_twist.l`, `arm_twist.l`) sit inside the chains; the chain check walks past
   them, and they are reported as extra.
 - A rig with a face exports `c_jawbone.x` under `head.x`; `arp` maps it to `Jaw`, an extra role
-  outside the contract: it reaches `retarget_map`, `extra_roles` and Unity's optional `Jaw`, never
-  the contract tier or the bone count. With eyes it also exports `c_eye.l` / `c_eye.r` (under
-  `c_eye_offset.*`), mapped the same way to the extra roles `Eye.L` / `Eye.R` (Unity's LeftEye /
-  RightEye). Without a face nothing changes.
+  outside the contract: it reaches `retarget_map`, `extra_roles` and the engine names (Unity's
+  optional `Jaw`), never the contract tier or the bone count. With eyes it also exports `c_eye.l` /
+  `c_eye.r` (under `c_eye_offset.*`), mapped the same way to the extra roles `Eye.L` / `Eye.R`
+  (Unity's LeftEye / RightEye). Without a face nothing changes.
 
 **A purchased clip pack, or any skeleton without a preset.** Many packs share `arp-ue`'s mannequin
 names; try `--map auto` first. Otherwise build the map once per skeleton (per level of detail, for
@@ -119,7 +147,7 @@ a skeleton whose joint count changes with it):
 3. Review every row against the dump — a suggestion is never a map until a person has read it —
    and run `contract_map.py map pack.json --map pack-map.json --min-fingers 30`.
 
-A pack with no finger bones maps the body only; keep it on the Unity tier and pose the fingers with
+A pack with no finger bones maps the body only; keep it on the core tier and pose the fingers with
 a fixed hand shape.
 
 ## Dumping a skeleton
@@ -157,7 +185,7 @@ python3 scripts/contract_map.py map pack.json --map auto --unity-out Assets/Mode
 
 | Gate | Fails when |
 |---|---|
-| `required` | any of Unity's 15 required bones is unmapped |
+| `required` | any of the 15 core bones is unmapped (`--require core`, the default; `unity` is an older name for it) |
 | `contract` (`--require contract`) | any contract bone is unmapped, `Root` deforms, `Root` is off the origin, the origin is not between the feet, or the upper arms are outside the A-pose range; a names-only skeleton (no heads) fails it too, since the rest cannot be checked |
 | `fingers` (`--min-fingers N`) | fewer than N finger bones are mapped, both hands together |
 | `unique` | one source bone is mapped to two contract bones |
@@ -166,9 +194,10 @@ python3 scripts/contract_map.py map pack.json --map auto --unity-out Assets/Mode
 | `axes` | Head not above Hips, Hips not above the feet (wrong up axis), or toes behind the foot (wrong facing) |
 
 The report's `retarget_map` is `{contract_bone: source_bone}`, the orientation
-`brt_retarget` takes for `map` (target: source); `--map-out` writes it as a role-map file.
-`human` (and `--unity-out`) is `[{humanName, boneName}]` for Unity. Exit 0 every gate passed, 2 a
-gate failed, 1 refused input.
+`brt_retarget` takes for `map` (target: source); `--map-out` writes it as a role-map file
+(`role-map/1`). `human` (and `--unity-out`) is `[{humanName, boneName}]` for Unity; the other
+engine files are in [Engine names](#engine-names). Exit 0 every gate passed, 2 a gate failed,
+1 refused input.
 
 ## Acceptance — a character is on the contract when
 
@@ -179,27 +208,7 @@ gate failed, 1 refused input.
    still binds.
 2. Scale 1 and rotations applied on the armature and every mesh; the FBX is exported with *Only
    Deform Bones* off, or `Root` (non-deform) is left out of the file.
-3. The body FBX carries the rest pose, not an action: Unity's default pose is the first frame of
-   any action in the file.
-4. A source skeleton is accepted for retargeting when `map` exits 0 on the Unity tier with its role
+3. The body FBX carries the rest pose, not an action: an importer can take the first frame of an
+   action in the file as the model's default pose (Unity does).
+4. A source skeleton is accepted for retargeting when `map` exits 0 on the core tier with its role
    map, and a person has read `missing_optional` and `extra`.
-
-## In Unity — Generic by default
-
-The steps below run in `unity-rigged-character` (`unity-dev` plugin); this file keeps the contract.
-Clips arrive baked onto the contract skeleton, so the character imports **Generic**
-(`character-pipeline.json` `"rig"` defaults to `Generic`): the Blender pose plays exactly.
-Choose Humanoid only when the game needs foot or hand IK or a body-part AvatarMask, and then build
-the Avatar from the explicit map, not Unity's automatic mapping (which can leave Chest out and maps
-no finger on many rigs):
-
-1. `"rig": "Humanoid"` in the folder's `character-pipeline.json`; for a skeleton that is not the
-   contract's, also `"humanMap": "runner.human.json"` (written by `contract_map.py --unity-out`).
-   Reimport Character Folder.
-2. **Build Humanoid Avatar** (`CharacterHumanoidAvatar.Build(folder)`): every `HumanTrait.BoneName`
-   in the map, the skeleton from the imported body, then the gate: `isValid`, `isHuman`, `Chest`
-   mapped, at least `minFingerBones` (default 10) finger bones mapped.
-3. **Link Animation Avatars**: the linker applies the same gate before it links any clip.
-4. Open Configure once. An A-pose builds a valid Avatar; if IK reaches look wrong, use Enforce
-   T-Pose there and save, then compare a hand on a Generic and a Humanoid copy
-   (`unity-rigged-character` → `reference/unity-import.md` §1).

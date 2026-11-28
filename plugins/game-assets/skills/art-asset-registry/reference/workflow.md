@@ -216,7 +216,8 @@ level 4.
 
 ## 7. Moving a file
 
-Move it in the Unity Editor or with `git mv`, so its `.meta` goes with it, then:
+Move it in the engine's editor or with `git mv`, so any file the engine keeps beside it (Unity's
+`.meta`) goes with it, then:
 
 ```bash
 python3 registry.py mv assets/models/heroprop/mallet/mallet Assets/Models/HeroProp/Mallet/Mallet_LOD0.glb \

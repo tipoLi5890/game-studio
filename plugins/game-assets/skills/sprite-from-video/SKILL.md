@@ -29,8 +29,8 @@ one-shot's ends found by measurement rather than by eye.
 | No period found in a walk | `reference/loop-detection.md` §8 — the motion does not repeat: re-roll |
 | The character drifts across the loop | `reference/loop-detection.md` §5 (drift ramp) |
 | "Cut the jump out of this clip"; the jump cut starts mid-crouch or ends mid-landing | `reference/pipeline.md` §6 — `--mode once` |
-| The animation plays too fast or too slow in Unity | `reference/pipeline.md` §7 — `fps_hint`, never 24 |
-| The walk slides in Unity's frame audit | `reference/pipeline.md` §7 (register ground) |
+| The animation plays too fast or too slow in the engine | `reference/pipeline.md` §7 — `fps_hint`, never 24 |
+| The walk slides in the engine's frame audit | `reference/pipeline.md` §7 (register ground) |
 
 > **The clip is raw material, never the asset.** Every stage has a gate, and a clip that fails a
 > gate is re-rolled (a new seed, a better prompt) rather than repaired. Nothing here interpolates,
@@ -84,7 +84,7 @@ travel together.
 | 2. Generate | `comfyui-asset-generation`'s `comfy_asset_client.py` with `templates/minimax_h3_i2v_api.json`, the canvas uploaded as `1.image`, the prompt as `7.prompt`, `7.width`/`7.height` from stage 1, `7.length=124`, a recorded `8.noise_seed` | terminal `/history`, the MP4 downloaded and probed; one GPU job at a time |
 | 3. Key | `video_frames.py CLIP --out-dir WORK` | exit 0: every frame transparent enough to be the key, nothing but the floor touching the frame edge |
 | 4. Cut | `video_loop.py WORK --state walk --name runner_walk --out-dir OUT` | exit 0: `verdict.ok`, seam ≤ 2.0 mean steps, the GIF watched once |
-| 5. Hand off | `unity-2d-sprites` builds the clip from the frame folder at `fps_hint`; `art-asset-registry` ingests `frames.json` | the Unity acceptance reads; the ledger record |
+| 5. Hand off | the engine plugin builds the clip from the frame folder at `fps_hint` (`reference/engine-handoff.md`); `art-asset-registry` ingests `frames.json` | the engine's acceptance reads; the ledger record |
 
 The commands in full, the per-motion choices and a worked runner walk: `reference/pipeline.md`.
 
@@ -103,7 +103,7 @@ The commands in full, the per-motion choices and a worked runner walk: `referenc
 `video_loop.py` writes `OUT/NAME/NAME_000.png …` on **one canvas** (the union of every frame's box
 plus `--margin`, bottom-aligned, never resampled) and `OUT/NAME/frames.json` beside them, with
 `OUT/NAME.gif` (the preview) and `OUT/NAME.report.json` (the whole decision) **outside** the frame
-folder, so a Unity folder import picks up frames only. `frames.json` is frames/1 (the plugin's
+folder, so an engine's folder import picks up frames only. `frames.json` is frames/1 (the plugin's
 `schemas/frames-1.json`; `codex-visual` → `reference/animation-scripts.md` §4): `canvas`,
 `pivot_norm` (foot centre, from the bottom-left), `key_color` (the declared key; a bare PNG folder
 needs `--key-color`), `fps_hint` (output frames / cycle seconds), `loop`, `hold_last`, `register`
@@ -131,8 +131,5 @@ Related: `comfyui-asset-generation` → `reference/minimax-h3.md` (modes, frame 
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files; the engine plugin today is `unity-dev`:
-
-- Unity import — slicing, the shared pivot, `AnimationClip`, loop vs one-shot playback, the frame
-  audit: `unity-2d-sprites` → `reference/sprite-animation.md` (the clip from a frame folder)
-- 2D bones and skinning: `unity-2d-animation`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`. Handed over: the frame folder with its `frames.json`.

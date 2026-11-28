@@ -33,7 +33,7 @@
 | Visible in Scene, invisible in Game | model imported on layer 0, camera culls it | set model + children to the prefab root's layer (`unity-import.md` §2) |
 | Pose a few degrees off Blender, a held prop 10+ cm off the hand | the clip plays through Humanoid muscle space | Generic for clips retargeted in Blender; Anim. Compression Off when the prop must line up (`unity-import.md` §1) |
 | One joint bent far wrong on Humanoid only | the pose is outside the muscle limits and was clamped | Generic, or fix the pose in Blender (`unity-import.md` §1) |
-| The chest does not move on Humanoid, or the spine bends oddly | the automatic mapping left a bone such as `Chest` unmapped | Build Humanoid Avatar: an explicit map with Chest and the fingers (`blender-retarget` → `reference/humanoid-contract.md`); or Configure by hand, re-check `isValid` (`unity-import.md` §1) |
+| The chest does not move on Humanoid, or the spine bends oddly | the automatic mapping left a bone such as `Chest` unmapped | Build Humanoid Avatar: an explicit map with Chest and the fingers (`blender-handoff.md`; the maps: `blender-retarget` → `reference/humanoid-contract.md`); or Configure by hand, re-check `isValid` (`unity-import.md` §1) |
 | Humanoid Avatar built on the wrong pose | the default pose is the clip's first frame, not the Blender rest | Enforce T-Pose, or an explicit skeleton (`unity-import.md` §1) |
 | Extra bones (ears, a tail) frozen on a Humanoid | they sit outside the humanoid map | check in Play mode; Generic when the game needs no body-part mask (`unity-import.md` §1) |
 | A prop socket under the hand is missing | Optimize Game Objects removed the bone Transforms | list it in Extra Transforms to Expose (`unity-import.md` §3) |
@@ -68,7 +68,7 @@
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Frame rate tanks with one character on screen | the mesh is far past what the class needs | game mesh **before** rigging (`blender-character-rig` → `reference/game-mesh.md`; Mixamo route: `mixamo-route.md` §2); the target from the `character` row of the 3D budgets table (`unity-3d-models`), the cost from `unity-profiling` |
+| Frame rate tanks with one character on screen | the mesh is far past what the class needs | game mesh **before** rigging (`blender-character-rig` → `reference/game-mesh.md`; Mixamo route: `mixamo-route.md` §2); the target from the `character` row of the 3D budgets table (`comfyui-asset-generation` → `reference/budgets.md`), the cost from `unity-profiling` |
 | Whole character stalls on every minor hit | reaction plays on the base layer | upper-body mask on an override layer (`unity-import.md` §5) |
 | Sprint arm-swing at jogging speed | one clip being time-scaled | 1D blend tree across slow + fast clips (`unity-import.md` §5) |
 | Hit box far wider than the character | sized from the skinned renderer's bounds | constant volume (`gameplay-rig.md`) |

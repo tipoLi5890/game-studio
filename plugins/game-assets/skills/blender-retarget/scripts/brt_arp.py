@@ -178,9 +178,12 @@ export    the pipeline's export and read-back again, for a rig it bound whose we
           repaired since (brt_weights): `armature` (the bound rig), `fbx`, optional `mesh` (one
           name or a list; default every mesh whose Armature modifier targets the rig),
           `max_influences` (4), `limit_influences` (True: limit and normalise again, as a
-          transfer can add a fifth weight), `units_x100` (True), `skeleton_out`. The same
+          transfer can add a fifth weight), `units_x100` (True), `skeleton_out`, `engine`
+          ("unity", the default: the exporter and scene settings of that engine's _ENGINE_EXPORT
+          row; given, the result's `export` names it). The same
           scene settings (Unity, humanoid, c_traj root, Full Facial for a rig with a face), the same skeleton/1 file and the same
-          record licence as `pipeline`. Refuses export_path_missing, not_bound (no mesh holds a
+          record licence as `pipeline`. Refuses engine_unknown (an engine with no row),
+          operator_missing (no exporter of that row), export_path_missing, not_bound (no mesh holds a
           deform weight of the rig), export_setting_missing and no_view3d_area, changing
           nothing. Gates arp.vertices_without_group, arp.export_written, arp.export_armatures,
           arp.export_unweighted, arp.export_max_influences.
@@ -1366,6 +1369,9 @@ _REQUIRED_REFS = ("root_ref.x", "neck_ref.x", "head_ref.x", "shoulder_ref.l", "a
                   "forearm_ref.l", "hand_ref.l", "thigh_ref.l", "leg_ref.l", "foot_ref.l", "toes_ref.l")
 # scene settings of the add-on's exporter: Unity, humanoid, the master trajectory as the root bone
 _EXPORT_SCENE = {"arp_engine_type": 'UNITY', "arp_export_rig_type": 'HUMANOID', "arp_ge_master_traj": True}
+# op export's `engine` -> the add-on's exporter (an OPERATORS name, so _probe resolves it) and the scene
+# settings it reads. An engine without a row refuses engine_unknown.
+_ENGINE_EXPORT = {"unity": {"operator": "arp.arp_export_fbx_panel", "scene": _EXPORT_SCENE}}
 _LICENCE = {"source": "auto-rig-pro", "territory": "worldwide"}
 # the face on the head limb (arp.show_limb_params), the set Go! makes: no teeth, tongue or eye targets
 _FACIAL = {"limb_type": "head", "facial": True, "facial_teeth": False, "facial_tongue": False,
@@ -1687,8 +1693,9 @@ def _scene_settings(scene, wanted: dict) -> tuple[dict, list]:
 
 
 def _export_and_read(params: dict, ids: dict, override: dict, scene, export: dict, rig, meshes: list,
-                     fbx: str, limit: int, gates: list, out: dict) -> None:
-    """Export the rig and its meshes with the add-on's FBX exporter (the scene settings in
+                     fbx: str, limit: int, gates: list, out: dict,
+                     exporter: str = _ENGINE_EXPORT["unity"]["operator"]) -> None:
+    """Export the rig and its meshes with the add-on's FBX exporter `exporter` (the scene settings in
     `export` set for the call and put back), import the file again, write its skeleton and take
     the import back. Appends the export gates to `gates` and the results to `out`."""
     previous, _ = _scene_settings(scene, export)
@@ -1700,7 +1707,7 @@ def _export_and_read(params: dict, ids: dict, override: dict, scene, export: dic
             os.remove(fbx)
         renamed = _name_packed_images(meshes)
         _select_only([rig, *meshes], rig)
-        _call(ids["arp.arp_export_fbx_panel"], override, filepath=fbx)
+        _call(ids[exporter], override, filepath=fbx)
     finally:
         for image, path in renamed:
             image.filepath_raw = path
@@ -1740,8 +1747,28 @@ def _limit_influences(meshes: list, limit: int) -> None:
         bpy.ops.object.vertex_group_normalize_all(group_select_mode='BONE_DEFORM', lock_active=False)
 
 
+def _export_engine(params: dict, info: dict) -> tuple[object, dict | None, dict | None]:
+    """(the `engine` param, default "unity"; its _ENGINE_EXPORT row; None), or a refusal that changes
+    nothing in place of the row: engine_unknown for an engine with no row, operator_missing when the
+    installed add-on registers no exporter of that row."""
+    engine = params.get("engine", "unity")
+    row = _ENGINE_EXPORT.get(engine) if isinstance(engine, str) else None
+    if row is None:
+        return engine, None, _refuse(params, info, "engine_unknown",
+                                     f"engine {engine!r} has no export settings here (only "
+                                     f"{', '.join(_ENGINE_EXPORT)}). Nothing was changed.")
+    if not info["operators"].get(row["operator"]):
+        return engine, None, _refuse(params, info, "operator_missing",
+                                     f"the installed add-on (version {info['version']}) registers no "
+                                     f"{[row['operator']]}. Nothing was changed.")
+    return engine, row, None
+
+
 def _export(params: dict, info: dict) -> dict:
     """Re-export a rig the pipeline bound (after a weight repair) with the pipeline's settings."""
+    engine, row, refusal = _export_engine(params, info)
+    if refusal is not None:
+        return refusal
     rigs, err = _objects(params, "armature", 'ARMATURE')
     if err:
         return _refuse(params, info, "object_missing", err)
@@ -1761,7 +1788,7 @@ def _export(params: dict, info: dict) -> dict:
         return _refuse(params, info, "not_bound",
                        f"no mesh holds weights for a deform bone of {rig.name!r}: bind it first (op pipeline)")
     scene = bpy.context.scene
-    export = dict(_EXPORT_SCENE, arp_units_x100=bool(params.get("units_x100", True)))
+    export = dict(row["scene"], arp_units_x100=bool(params.get("units_x100", True)))
     if _has_face(rig):
         export.update(_FULL_FACIAL)
     _, missing = _scene_settings(scene, export)
@@ -1783,7 +1810,9 @@ def _export(params: dict, info: dict) -> dict:
         gates.append(C.gate("arp.vertices_without_group", loose, 0, loose == 0))
         out["influences_limited_to"] = limit if params.get("limit_influences", True) else None
         _export_and_read(params, info["operator_idnames"], override, scene, export, rig, meshes, fbx, limit,
-                         gates, out)
+                         gates, out, row["operator"])
+        if "engine" in params:
+            out["export"]["engine"] = engine
     finally:
         C.restore_state(state)
     result = C.report(params, gates, **out)
@@ -1931,7 +1960,7 @@ _OPS = {"markers": (_markers, ()), "match": (_match, ("arp.match_to_rig",)),
         "bind": (_bind, ("arp.bind_to_rig",)), "retarget": (_retarget, _REMAP),
         "pipeline": (_pipeline, ("arp.append_arp", "arp.show_limb_params", "arp.match_to_rig",
                                  "arp.bind_to_rig", "arp.arp_export_fbx_panel")),
-        "export": (_export, ("arp.arp_export_fbx_panel",))}
+        "export": (_export, ())}     # its exporter is the engine's, checked in _export
 
 
 @C.step

@@ -169,8 +169,8 @@ separate drawing of the pose. Of ten one-pose 2x2 sheets, registered, one overla
 at 0.96 (a true hold); the three batting stances read 0.76–0.80 — four slightly different
 drawings — and cycling them *boils* however well they are seated. `audit_frames.py --hold` reads
 `hold` at a minimum IoU of 0.90 and `BOIL` below it. A `BOIL` ships as **one frame**, and the
-breathing is the engine's (`unity-2d-sprites` → `reference/sprite-animation.md` §5); frame
-animation is for the one-shot actions.
+engine breathes it: `unity-2d-sprites` (`unity-dev` plugin) → `reference/sprite-animation.md` §5.
+Frame animation is for the one-shot actions.
 
 ### 3b. 16-frame attack, 4 columns x 4 rows
 

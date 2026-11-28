@@ -187,7 +187,7 @@ else:
         case("two spine bones: contract tier fails, UpperChest missing", code == 2 and "UpperChest" in
              next(g for g in rep["gates"] if g["name"] == "contract").get("missing", []), code)
         code, rep, _ = contract(r2["skeleton"], "--require", "unity")
-        case("two spine bones: Unity tier still passes", code == 0, code)
+        case("two spine bones: core tier still passes (--require unity, its old name)", code == 0, code)
     else:
         case("two spine bones: pipeline ran", False, r2.get("reason") or r2.get("stopped_at"))
     bodyf, markersf, _ = runner("RunnerF")

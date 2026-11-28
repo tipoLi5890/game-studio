@@ -23,7 +23,7 @@ so every clip made for any contract character plays on it.
 | "Use Auto-Rig Pro's AI", gloved or closed fingers, face bones, hair pushing a marker out of its window: the `smart` stage, options, gates, fallbacks | `reference/arp-ai.md` |
 | "Markers are off": how each marker is found from slices, the windows, the front/side pictures for a person, `--adjust`, the output file | `reference/markers.md` |
 | "Elbow collapses when bent", "skin pokes through in a squat", or any failed gate | `reference/failures.md`; the elbow/knee weight repair in `reference/arp-pipeline.md` |
-| "The hood, bag, hem or hair should swing": spring-chain bones for a fused shell, `secondary/1` for Unity | `reference/secondary-chains.md` |
+| "The hood, bag, hem or hair should swing": spring-chain bones for a fused shell, `secondary/2` for the engine | `reference/secondary-chains.md` |
 | No add-on, or a body no route's windows fit: the hand-built fallback from the markers | [Which route](#which-route); `reference/hand-built-route.md` |
 | Auto-Rig Pro's other ops (probe, retarget clips onto its controls) | `blender-retarget` → `reference/arp-route.md` |
 | The contract skeleton, role maps, `contract_map.py` | `blender-retarget` → `reference/humanoid-contract.md` |
@@ -145,7 +145,5 @@ A cloud mesh comes back to stage 1 and the same local stages, on the same contra
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files; the engine plugin today is `unity-dev`:
-
-- The Unity import (Generic by default), the Avatar: `unity-rigged-character`
-- `secondary/1` in Unity: `unity-rigged-character` → `reference/secondary-motion.md`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`. Handed over: the rig's FBX and `NAME.secondary.json` (`secondary/2`).

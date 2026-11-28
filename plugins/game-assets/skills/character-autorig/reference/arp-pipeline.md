@@ -59,7 +59,7 @@ command. Its `record` carries `licence: {source: "auto-rig-pro", territory: "wor
 
 The add-on's spine option *Count* includes its root bone. The human preset is Count 3: `root.x`
 plus `spine_01.x` and `spine_02.x`, which maps Hips, Spine and Chest and leaves the contract's
-**UpperChest** missing (contract tier fails, Unity tier passes). **Count 4** gives `spine_01.x` to
+**UpperChest** missing (contract tier fails, core tier passes). **Count 4** gives `spine_01.x` to
 `spine_03.x`. `arp_markers.py` writes `arp_spine_count` = spine bones + 1 = 4 by default, and the
 pipeline sets it.
 
@@ -91,8 +91,8 @@ file means.
 
 **Units ×100.** The add-on's default for Unity writes centimetres, so Blender reads the file back
 with the armature at scale 0.01; positions in the skeleton JSON are in metres either way. Check in
-Unity once, on the first character: the imported model's root reads scale 1 with File Scale 1
-(`unity-rigged-character` → `reference/unity-import.md`). If it reads 100 or 0.01, rerun with
+the engine once, on the first character: the imported model's root reads scale 1 (in Unity with
+File Scale 1; `reference/engine-handoff.md`). If it reads 100 or 0.01, rerun with
 `units_x100: False` and keep that for every character of the project.
 
 ## The contract check

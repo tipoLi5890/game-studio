@@ -6,14 +6,14 @@
 The two-camera solve leaves the motion keyed on the character's own contract rig
 (`blender-retarget` → `reference/humanoid-contract.md`), so there is no retarget. The back
 half takes that keyed rig to a clip every contract character plays: contact bake → loop cut →
-`motion_metrics` gate → FBX and `rig_gate` → Unity → ledger record.
+`motion_metrics` gate → FBX and `rig_gate` → engine import → ledger record.
 
 ```
 runs/runner/clips/walk/motion.json ── twocam.py bake
   └ apply_motion --save keyed.blend ── contact_bake (Blender, --legs contract --rig-info,
     a walk or run: --travel-mps auto) ── baked.blend
       └ motion_metrics on the baked samples ── twocam.py loop: search, cut, gate on the cut
-          └ FBX + rig_gate ── Unity ── registry (the clip depends-on the video)
+          └ FBX + rig_gate ── engine ── registry (the clip depends-on the video)
 ```
 
 A clip from a pack is not this route: it is retarget work, in place or with translation, in
@@ -28,7 +28,7 @@ at the contact bake when its feet need locking.
 | 2 | Loop cut | `twocam.py loop`, or by hand `motion_metrics.py X.samples.npz --state walk --loop --pops-min-move 0.03 --out loop.json`, then `contact_bake.py ... --sample-only --loop-report loop.json --out loop.blend` on the cut | exit 0: `loop_period_found`, `loop_periodicity`, `loop_seam_ratio`, `root_vertical_drift_m` |
 | 3 | Gate | `motion_metrics.py CUT.samples.npz --state walk --pops-min-move 0.03` (no `--loop`: the cut is one period, its seam gated in 2; reading noise on a short segment is not a pop) | exit 0 |
 | 4 | FBX | `blender-character-rig` `bcr_fbx` ops `snapshot` → `export` → `reimport` → `discard`, then `rig_gate.py` | `rig_gate.py` exit 0 (`bones`, `parents`, `action`) |
-| 5 | Unity | `unity-rigged-character` `SharedSkeletonClipImporter.cs` on the clip folder | every binding resolves on every contract character |
+| 5 | Engine | the engine plugin's clip importer on the clip folder (`reference/engine-handoff.md`); in Unity, `SharedSkeletonClipImporter.cs` from `unity-rigged-character` (`unity-dev` plugin) | every binding resolves on every contract character |
 | 6 | Record | `art-asset-registry` `registry.py ingest` of the video, then of the clip with `--link depends-on=<the video's id>` | `check` exit 0 for the declared sales territory |
 
 Exit codes differ between tools, so read each one's own: `twocam.py`, `contact_bake`,
@@ -108,8 +108,8 @@ python3 $B/motion_metrics.py work/runner_walk.cut.npz --state walk --pops-min-mo
 
 `--loop-report` samples frames `F0 + start` to `F0 + start + length - 1`, adds `start` to
 `--readings-offset` and carries the travel. Its `--out` saves a copy whose action runs to the closing frame
-`F0 + start + length`, with `use_frame_range` and `use_cyclic` on, so Unity's Loop Time wraps on an
-ordinary step. Leave `--loop` off the last command: the cut holds one period, and the period search
+`F0 + start + length`, with `use_frame_range` and `use_cyclic` on, so a looping import (Unity's Loop
+Time) wraps on an ordinary step. Leave `--loop` off the last command: the cut holds one period, and the period search
 needs two (the walk window stops at half the clip), so it would refuse a good cut. Stage 2 gated the
 period and the seam on these same frames.
 
@@ -117,7 +117,7 @@ A one-shot (a leap, a strike) skips the loop: cut it from the settle before to t
 eye, and gate without `--loop`. A walk from this route is already in place, its speed in
 `travel_mps`; taking the travel out of a clip that has it is `blender-retarget` (in place).
 
-**4–6** follow their skills. For 5, set `SharedSkeletonClipImporter`'s constants to the contract:
+**4–6** follow their skills. For 5 in Unity, set `SharedSkeletonClipImporter`'s constants to the contract:
 `RootNode` is the armature object's name in the FBX and `RootBonePath` is `RootNode +
 "/Root/Hips"`, the one bone allowed to translate. Every contract character shares that skeleton,
 so the clip plays on all of them unchanged.

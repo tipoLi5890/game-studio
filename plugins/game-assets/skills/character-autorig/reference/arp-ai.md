@@ -83,7 +83,7 @@ deletes the markers, so a copy of the file with them is saved just before it.
   bone can sit off its ball (about 0.2 × radius was seen). `eyes_bind` moves both eye bones, and every
   bone pivoting with them (lids, the eye target), onto the balls' centres. It also moves skin weights
   off the eye bones, so that only the ball turns with the gaze. In Blender the eyes are aimed with
-  `c_eye_target`; Unity turns LeftEye / RightEye directly.
+  `c_eye_target`; an engine turns the eye bones (`Eye.L`, `Eye.R`) directly.
 - **A face that fails** is cancelled before Go! (`id.cancel_facial_setup`, the proxies removed):
   Go! then still builds the body and the fingers, and `smart.facial` fails alone.
 - **Errors come two ways.** A reported error raises in the script, in the user's interface

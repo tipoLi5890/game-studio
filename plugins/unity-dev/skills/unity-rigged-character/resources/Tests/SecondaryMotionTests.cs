@@ -3,15 +3,19 @@
 // written bones too, beside a fast-swinging one),
 // resets instead of exploding on a teleport, settles the same at 30, 144 and jittered frame
 // rates, moves on every frame at 144 Hz and at an uneven 60 Hz, respects its angle limit, returns unanimated bones to rest, survives a zero-length bone,
-// and the secondary/1 reader accepts the sample and an empty chain list and refuses broken files.
+// and the secondary/2 reader accepts the sample and an empty chain list, refuses broken files and an
+// unknown stamp, reads a secondary/1 file with one warning, and maps every contract role to its
+// HumanBodyBones bone.
 //
 // Drop it into an EditMode test assembly that references the assembly holding SpringSolver.cs,
 // SpringChain.cs, SpringCollider.cs, SecondaryMotionSystem.cs and SecondarySpec.cs (nunit, no
 // scene, no Animator, no play mode). AddComponent in Edit mode runs no OnEnable, so each test calls
 // Rebuild() and steps with Simulate(dt).
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace UnityDev.SecondaryMotion.Tests
 {
@@ -337,7 +341,7 @@ namespace UnityDev.SecondaryMotion.Tests
         }
 
         const string Sample = @"{
-  ""schema"": ""secondary/1"", ""tool"": ""secondary_chains.py"",
+  ""schema"": ""secondary/2"", ""tool"": ""secondary_chains.py"",
   ""producer"": {""skill"": ""character-autorig"", ""script"": ""secondary_chains.py""},
   ""character"": ""Runner"", ""units"": ""m"", ""up"": ""+Z"", ""forward"": ""-Y"",
   ""chains"": [
@@ -353,7 +357,9 @@ namespace UnityDev.SecondaryMotion.Tests
      ""a_role"": ""Chest"", ""b_role"": ""UpperChest"", ""radius"": 0.13},
     {""name"": ""UpperChest"", ""shape"": ""capsule"", ""a"": ""spine_03.x"", ""b"": ""neck.x"", ""radius"": 0.12},
     {""name"": ""Head"", ""shape"": ""sphere"", ""a"": ""head.x"", ""a_role"": ""Head"",
-     ""center"": [0, -0.01, 1.62], ""radius"": 0.11}
+     ""center"": [0, -0.01, 1.62], ""radius"": 0.11},
+    {""name"": ""UpperLeg.L"", ""shape"": ""capsule"", ""a"": ""thigh_stretch.l"", ""b"": ""leg_stretch.l"",
+     ""a_role"": ""UpperLeg.L"", ""b_role"": ""LowerLeg.L"", ""inset"": 0.1, ""radius"": 0.07}
   ]
 }";
 
@@ -361,6 +367,8 @@ namespace UnityDev.SecondaryMotion.Tests
         public void Spec_parses_and_refuses()
         {
             Assert.IsTrue(SecondarySpec.TryParse(Sample, out SecondarySpec spec, out string error), error);
+            Assert.AreEqual(SecondarySpec.Stamp, spec.schema);
+            Assert.IsFalse(spec.legacy);
             Assert.AreEqual("Runner", spec.character);
             Assert.AreEqual(1, spec.chains.Length);
             SecondaryChainSpec hood = spec.chains[0];
@@ -369,15 +377,25 @@ namespace UnityDev.SecondaryMotion.Tests
             Assert.IsTrue(hood.hasColliders);
             Assert.AreEqual(3, hood.joints.Length);
             Assert.AreEqual(new Vector3(0f, 1.32f, -0.17f), SecondarySpec.ToUnity(hood.joints[2]));
-            Assert.AreEqual(3, spec.colliders.Length);
+            Assert.AreEqual(4, spec.colliders.Length);
             Assert.IsTrue(spec.colliders[2].hasCenter);
+            SecondaryColliderSpec thigh = spec.colliders[3];
+            Assert.AreEqual("UpperLeg.L", thigh.aRole);
+            Assert.AreEqual(0.1f, thigh.inset, 1e-6f);
+            Assert.IsTrue(SecondarySpec.TryHumanBone(thigh.aRole, spec.legacy, out HumanBodyBones a), thigh.aRole);
+            Assert.AreEqual(HumanBodyBones.LeftUpperLeg, a);
+            Assert.IsTrue(SecondarySpec.TryHumanBone(thigh.bRole, spec.legacy, out HumanBodyBones b), thigh.bRole);
+            Assert.AreEqual(HumanBodyBones.LeftLowerLeg, b);
+            Assert.IsTrue(SecondarySpec.TryHumanBone(hood.parentRole, spec.legacy, out HumanBodyBones neck), hood.parentRole);
+            Assert.AreEqual(HumanBodyBones.Neck, neck);
 
             void Refused(string json, string expect)
             {
                 Assert.IsFalse(SecondarySpec.TryParse(json, out _, out string why), "accepted: " + expect);
                 StringAssert.Contains(expect, why);
             }
-            Refused(Sample.Replace("secondary/1", "secondary/2"), "schema");
+            Refused(Sample.Replace("secondary/2", "secondary/3"), "\"secondary/3\"");
+            Refused(Sample.Replace(@"""schema"": ""secondary/2"", ", ""), "schema is missing");
             Refused(Sample.Replace(@"[""cc_hood_01.x"", ""cc_hood_02.x"", ""cc_hood_end.x""]", "[]"), "no bones");
             Refused(Sample.Replace(@", ""cc_hood_end.x""]", "]"), "not a tip");
             Refused(Sample.Replace(@"""cc_hood_01.x"", ""cc_hood_02.x"", ""cc_hood_end.x""", @"""cc_hood_01.x"""), "no tip");
@@ -390,11 +408,93 @@ namespace UnityDev.SecondaryMotion.Tests
         [Test]
         public void Spec_with_no_chains_is_valid()
         {
-            const string none = @"{""schema"": ""secondary/1"", ""tool"": ""secondary_chains.py"", ""character"": ""Runner"",
+            const string none = @"{""schema"": ""secondary/2"", ""tool"": ""secondary_chains.py"", ""character"": ""Runner"",
   ""units"": ""m"", ""up"": ""+Z"", ""forward"": ""-Y"", ""chains"": [], ""colliders"": []}";
             Assert.IsTrue(SecondarySpec.TryParse(none, out SecondarySpec spec, out string error), error);
             Assert.AreEqual(0, spec.chains.Length);
             Assert.AreEqual(0, spec.colliders.Length);
+        }
+
+        [Test]
+        public void Legacy_secondary_1_reads_with_one_warning()
+        {
+            // secondary/1: the same file, its roles HumanBodyBones names. It reads, marked legacy, and
+            // the path overload logs exactly one [RIGGED-CHAR] WARN for it; secondary/2 logs none.
+            string legacyJson = Sample.Replace("secondary/2", "secondary/1")
+                .Replace(@"""a_role"": ""UpperLeg.L"", ""b_role"": ""LowerLeg.L""", @"""a_role"": ""LeftUpperLeg"", ""b_role"": ""LeftLowerLeg""");
+            const string path = "Assets/Characters/Runner/Runner.secondary.json";
+            var warned = new List<string>();
+            Application.LogCallback onLog = (message, trace, type) =>
+            {
+                if (message.StartsWith("[RIGGED-CHAR] WARN", System.StringComparison.Ordinal)) warned.Add(message);
+            };
+            Application.logMessageReceived += onLog;
+            try
+            {
+                LogAssert.Expect(LogType.Warning, new Regex(@"^\[RIGGED-CHAR\] WARN " + Regex.Escape(path) + @": secondary/1 "));
+                Assert.IsTrue(SecondarySpec.TryParse(legacyJson, path, out SecondarySpec spec, out string error), error);
+                Assert.IsTrue(spec.legacy);
+                Assert.AreEqual(SecondarySpec.LegacyStamp, spec.schema);
+                Assert.IsTrue(SecondarySpec.TryHumanBone(spec.colliders[3].aRole, spec.legacy, out HumanBodyBones a));
+                Assert.AreEqual(HumanBodyBones.LeftUpperLeg, a);
+                Assert.IsTrue(SecondarySpec.TryHumanBone(spec.chains[0].parentRole, spec.legacy, out HumanBodyBones neck));
+                Assert.AreEqual(HumanBodyBones.Neck, neck);
+
+                Assert.IsTrue(SecondarySpec.TryParse(Sample, path, out SecondarySpec current, out error), error);
+                Assert.IsFalse(current.legacy);
+            }
+            finally { Application.logMessageReceived -= onLog; }
+            Assert.AreEqual(1, warned.Count, "one WARN for the secondary/1 file, none for secondary/2: " + string.Join(" | ", warned));
+        }
+
+        [Test]
+        public void Contract_roles_map_to_human_bones()
+        {
+            // Every contract role with a Humanoid bone (blender-retarget's contract_map.py: the contract
+            // without Root, plus Jaw and the eyes), each to its own HumanBodyBones value.
+            var roles = new List<string> { "Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "Jaw" };
+            foreach (string side in new[] { "L", "R" })
+            {
+                foreach (string limb in new[] { "Shoulder", "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot", "Toes", "Eye" })
+                    roles.Add(limb + "." + side);
+                foreach (string finger in new[] { "Thumb", "Index", "Middle", "Ring", "Little" })
+                    for (int i = 1; i <= 3; i++) roles.Add(finger + i + "." + side);
+            }
+            var seen = new HashSet<HumanBodyBones>();
+            foreach (string role in roles)
+            {
+                Assert.IsTrue(SecondarySpec.TryHumanBone(role, false, out HumanBodyBones bone), role + " has no HumanBodyBones");
+                Assert.IsTrue(seen.Add(bone), role + ": " + bone + " is taken by another role");
+            }
+            Assert.AreEqual((int)HumanBodyBones.LastBone, seen.Count, "every HumanBodyBones value has its contract role");
+
+            void Maps(string role, HumanBodyBones want)
+            {
+                Assert.IsTrue(SecondarySpec.TryHumanBone(role, false, out HumanBodyBones got), role);
+                Assert.AreEqual(want, got, role);
+            }
+            Maps("Hips", HumanBodyBones.Hips);
+            Maps("UpperChest", HumanBodyBones.UpperChest);
+            Maps("Jaw", HumanBodyBones.Jaw);
+            Maps("Shoulder.L", HumanBodyBones.LeftShoulder);
+            Maps("UpperArm.R", HumanBodyBones.RightUpperArm);
+            Maps("Toes.R", HumanBodyBones.RightToes);
+            Maps("Eye.L", HumanBodyBones.LeftEye);
+            Maps("Thumb1.L", HumanBodyBones.LeftThumbProximal);
+            Maps("Thumb3.R", HumanBodyBones.RightThumbDistal);
+            Maps("Index2.L", HumanBodyBones.LeftIndexIntermediate);
+            Maps("Little3.R", HumanBodyBones.RightLittleDistal);
+
+            // No Humanoid bone: Root, a Unity name, a misspelt or unsided role, a fourth phalanx.
+            foreach (string role in new[] { "Root", "LeftHand", "Pinky1.L", "Thumb4.L", "Thumb0.R", "Hand", "Eye",
+                                            "Hand.X", "Hips.L", "Jaw.R", "hand.l", ".L", "", null })
+                Assert.IsFalse(SecondarySpec.TryHumanBone(role, false, out _), "secondary/2 role " + (role ?? "null"));
+
+            // secondary/1: the role is a HumanBodyBones name already.
+            Assert.IsTrue(SecondarySpec.TryHumanBone("LeftThumbProximal", true, out HumanBodyBones legacy));
+            Assert.AreEqual(HumanBodyBones.LeftThumbProximal, legacy);
+            Assert.IsFalse(SecondarySpec.TryHumanBone("Thumb1.L", true, out _), "a contract role in a secondary/1 file");
+            Assert.IsFalse(SecondarySpec.TryHumanBone("LastBone", true, out _));
         }
     }
 }

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/bone-names-1.json",
+  "title": "bone-names/1 — one engine's names for a skeleton's mapped humanoid contract roles",
+  "description": "Derived output. Written by blender-retarget contract_map.py (`map --godot-out`, `--unreal-out`) from the resolved role map (role-map/1) through that engine's column of its engine-name table: one entry per mapped role the column names, in contract order, each role at most once (not expressible here); a role the column does not name is left out. contract_map.py refuses an engine whose column is not filled (exit 1, reason engine_names_missing) and writes nothing; the role map stays the contract, and this file is rebuilt from it, never edited. Read by the engine plugin that imports the skeleton.",
+  "type": "object",
+  "required": ["schema", "tool", "engine", "preset", "names"],
+  "properties": {
+    "schema": {"const": "bone-names/1"},
+    "tool": {"type": "string", "minLength": 1, "description": "the writer, contract_map.py"},
+    "engine": {"enum": ["unity", "godot", "unreal"], "description": "the engine whose column the names come from"},
+    "preset": {"type": "string", "description": "the role map the source bones came from (contract_map.py's preset name, or the role-map file's name)"},
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role", "engine", "bone"],
+        "properties": {
+          "role": {"$ref": "#/$defs/role"},
+          "engine": {"type": "string", "minLength": 1, "description": "the engine's name for the role"},
+          "bone": {"type": "string", "minLength": 1, "description": "the source bone mapped to the role"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "role": {
+      "enum": ["Root", "Hips", "Spine", "Chest", "UpperChest", "Neck", "Head",
+               "Shoulder.L", "UpperArm.L", "LowerArm.L", "Hand.L", "UpperLeg.L", "LowerLeg.L", "Foot.L", "Toes.L",
+               "Thumb1.L", "Thumb2.L", "Thumb3.L", "Index1.L", "Index2.L", "Index3.L", "Middle1.L", "Middle2.L",
+               "Middle3.L", "Ring1.L", "Ring2.L", "Ring3.L", "Little1.L", "Little2.L", "Little3.L",
+               "Shoulder.R", "UpperArm.R", "LowerArm.R", "Hand.R", "UpperLeg.R", "LowerLeg.R", "Foot.R", "Toes.R",
+               "Thumb1.R", "Thumb2.R", "Thumb3.R", "Index1.R", "Index2.R", "Index3.R", "Middle1.R", "Middle2.R",
+               "Middle3.R", "Ring1.R", "Ring2.R", "Ring3.R", "Little1.R", "Little2.R", "Little3.R",
+               "Jaw", "Eye.L", "Eye.R"],
+      "description": "a humanoid contract role (role-map/1's keys)"
+    }
+  }
+}

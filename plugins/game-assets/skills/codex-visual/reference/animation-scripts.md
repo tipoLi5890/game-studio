@@ -391,7 +391,7 @@ legibility on one test sheet before committing a set to it. The floor is why 5x5
 (209 px) and even 7x7 (179 px) are workable on one built-in sheet and 8x8 (157 px) is the edge.
 Normal styles need far more: ≤ 4x4 (313 px) per sheet, ≤ 3x3 (418 px) for a detailed character.
 
-## 4. Outputs, and the handoff to `unity-2d-sprites`
+## 4. Outputs, and the handoff to the engine
 
 A passing sheet produces four things: **equal-canvas RGBA frames** (`<name>_000.png` …), the
 **`frames.json` sidecar** (order, canvas, pivot, fps hint, how the frames were seated, every metric
@@ -399,7 +399,7 @@ above and the verdict), the **keyed sheet** — promote it to `anchors/sets/<act
 animation must match it — and the **previews** (GIF / APNG / WebP and the onion skin), which are
 review artefacts only and never live in the frame directory.
 
-The handoff contract, which `unity-2d-sprites` relies on to build an `AnimationClip`:
+The handoff contract, which the engine plugin's importer relies on to build a clip:
 
 | | |
 |---|---|
@@ -413,7 +413,7 @@ The handoff contract, which `unity-2d-sprites` relies on to build an `AnimationC
 | Timing | fps lives in `frames.json` (`fps_hint`), never in a filename |
 | Alpha | keyed by `key_unmix.py`: the 2 px rim carries real alpha (0.35–1) over un-mixed colour and the interior is opaque, so the importer's alpha and the GIF's 1-bit cut land on clean pixels. A resampled set (`--subject-px`) ends in a 1–5 px tail at alpha 1–16 that carries its neighbour's colour; `frames.json` records the `alpha_threshold` and each frame's bare `alpha > 0` bbox beside its thresholded one, and `--clear-below-thr` removes the tail when a trimmer has to agree with the report |
 | Cycle or hold | a one-pose loop that `audit_frames.py --hold` calls `BOIL` ships as its reference frame; the motion is the engine's, or `breathe.py` on that frame (`reference/animation-sheets.md` §3a) |
-| Verdict | `verdict.ok` true. The engine side re-measures the shipped PNGs anyway (`unity-2d-sprites` → `resources/Tests/SpriteFramesAudit.cs`): the slicer's numbers are the slicer's |
+| Verdict | `verdict.ok` true. The engine side re-measures the shipped PNGs anyway, in Unity with its frame-audit fixture: `unity-2d-sprites` (`unity-dev` plugin) → `reference/sprite-animation.md` §7. The slicer's numbers are the slicer's |
 
 `frames.json` is **frames/1**, defined once in the plugin's `schemas/frames-1.json` (rules in
 `schemas/README.md`): `"schema": "frames/1"`, and required `tool`, `canvas`, `pivot_norm`,
@@ -439,8 +439,8 @@ sha256, fps}`, `key_painted` (the key the model painted, from `frames.report.jso
 `source_floor_spread_px`, `seated_max_px`), and `cut`, `seam`, `drift` and `subsample {indices,
 steps, even}`.
 
-Unity plays no GIF, APNG or WebP. The game wants the frames plus a clip, and that is where
-`codex-visual` stops.
+A GIF, APNG or WebP is a preview, never an engine animation asset. The game wants the frames plus
+a clip, and that is where `codex-visual` stops.
 
 Register the whole animation as one `manifest.md` row, its notes column carrying the shape the
 next re-generation needs:

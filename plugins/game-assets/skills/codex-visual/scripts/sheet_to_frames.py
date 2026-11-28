@@ -57,7 +57,7 @@ Per sheet: (optionally key a flat background, quantise to one shared palette,
 pixelate) → cut rows × cols → **measure** every frame → seat or shift → write
 equal-size canvases plus a `frames.json` sidecar (`schema` "frames/1", see the
 plugin's schemas/frames-1.json) that `frames_to_anim.py`, `audit_frames.py` and the
-Unity importer read. It carries `key_color` — the key the sheet was keyed
+engine plugin's importer read. It carries `key_color` — the key the sheet was keyed
 against (`--key-color` / `--bg-color`), null only for `--key-color none` — `loop`
 (`--no-loop`, `--hold-last-pose`), `pivot_norm`, and in `register` the reference
 frame's `reference_core_height_px` (its core height on the written frames) and
@@ -102,7 +102,7 @@ alpha-10 haze over the keyed field, invisible at 16 and real to a tool cutting a
 (99,216,340,512) at alpha>8 — a 0.00 px baseline spread reading as 8 px.
 
 So every frame line and the sidecar carry **both** bboxes: the thresholded one
-this script measures and aligns on, and the bare `alpha > 0` one that Unity's
+this script measures and aligns on, and the bare `alpha > 0` one that an engine's
 sprite auto-trim, an atlas packer or an ad-hoc `getbbox()` will see. `metric
 alpha0_tail_count` and `alpha0_tail_max_px` say how far apart they are, which is
 what lets a downstream trim be reconciled rather than argued about: the two can
@@ -577,8 +577,8 @@ def key_flat_bg(im, rgb, tol):
 
     * the TRANSPARENT pixels keep the chroma colour in their RGB — only alpha
       changed. Invisible in a PNG, it bleeds in the moment an engine filters or
-      mip-maps the texture. Unity's **Alpha Is Transparency** repairs that on
-      import (`unity-2d-sprites`).
+      mip-maps the texture. An importer setting repairs that on import (in
+      Unity, **Alpha Is Transparency**).
     * the OPAQUE rim does too: an anti-aliased edge pixel was painted as a mix of
       subject and key, sits further from the key than `tol`, and stays at alpha
       255 with its tint. No importer setting touches an opaque pixel, and
@@ -769,7 +769,7 @@ def measure_cell(sub, ref_h):
     """Per-frame geometry, at the content threshold AND at bare alpha > 0.
 
     Two bboxes, because they disagree precisely where a soft matte left a tail:
-    everything measured and aligned here uses `alpha > THR`, while Unity's sprite
+    everything measured and aligned here uses `alpha > THR`, while an engine's sprite
     auto-trim, an atlas packer and any ad-hoc `getbbox()` see `alpha > 0`.
     `ref_h` is the height the baseline is measured against — the largest cell for
     the delivered sheet, the canvas height for a written frame.

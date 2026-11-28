@@ -21,10 +21,11 @@ npx --yes @gltf-transform/cli inspect ArtDirection/raw/3d/<Name>/<file>.glb 2>&1
 Look at `glPrimitives` (triangles). AI models: expect 6–7 figures.
 
 Then read the full output (drop the `grep`) and decide whether step 2 runs. The comparison is
-with the class's row in `3D budgets` — `reference/budgets.md`. **Over** means the audit would
-warn or fail: more than `target_tris × 1.25`, or over `ceiling_tris`. A class with no
-`target_tris` yet has no budget, and nothing says what it can afford: run the preset ladder on
-this asset first (`reference/budgets.md`) and bring it to the rung a person picks.
+with the class's row in `3D budgets` — `comfyui-asset-generation` → `reference/budgets.md`.
+**Over** means the audit would warn or fail: more than `target_tris × 1.25`, or over
+`ceiling_tris`. A class with no `target_tris` yet has no budget, and nothing says what it can
+afford: run the preset ladder on this asset first (`comfyui-asset-generation` →
+`reference/budgets.md`) and bring it to the rung a person picks.
 
 | Triangles vs. the class's target | `TEXTURES` slots | Step 2 |
 |---|---|---|
@@ -36,7 +37,7 @@ this asset first (`reference/budgets.md`) and bring it to the rung a person pick
 ### 2. Optimize — decimate mesh (the big win) + shrink textures
 Static props only. A mesh that will be skinned is decimated or retopologised in Blender
 **before rigging** — `blender-character-rig` → `reference/game-mesh.md`; which tool for which
-mesh is the table in `reference/budgets.md`.
+mesh is the table in `comfyui-asset-generation` → `reference/budgets.md`.
 
 The **mesh** is almost the entire file/runtime cost, so `simplify` is what
 matters. Decimate from the **original** (not an already-decimated copy) for best
@@ -52,7 +53,7 @@ class's `target_tex_px`, compression on) or `npx … @gltf-transform/cli optimiz
 --texture-compress webp --texture-size <target_tex_px>`.
 
 What a class can afford is its row in `3D budgets`, picked from the generation preset ladder —
-`reference/budgets.md`. There is no fixed table of triangle counts.
+`comfyui-asset-generation` → `reference/budgets.md`. There is no fixed table of triangle counts.
 
 Verify: `inspect` again — confirm the new triangle count.
 
@@ -94,12 +95,13 @@ The image-to-3D templates in skill `comfyui-asset-generation` decimate inside th
 bake normal and occlusion maps from the dense mesh onto the result. Step 2 is skipped; steps
 3–6 apply unchanged, glTFast included.
 
-- **Budget.** Generate at the `preset` of the class's `3D budgets` row (`reference/budgets.md`).
-  The face target is a `--set` on the graph, and it moves together with the remesh resolution,
-  so take both from the preset. Confirm with step 1, or with that skill's
-  `inspect_glb.py --budgets ART_DIRECTION.md --class <class>`; more than 25% over `target_tris`
-  → the next preset down, regenerated. A class with no target yet runs the ladder
-  first: the same asset at every preset up to the class's baseline (`reference/budgets.md`).
+- **Budget.** Generate at the `preset` of the class's `3D budgets` row
+  (`comfyui-asset-generation` → `reference/budgets.md`). The face target is a `--set` on the
+  graph, and it moves together with the remesh resolution, so take both from the preset. Confirm
+  with step 1, or with that skill's `inspect_glb.py --budgets ART_DIRECTION.md --class <class>`;
+  more than 25% over `target_tris` → the next preset down, regenerated. A class with no target
+  yet runs the ladder first: the same asset at every preset up to the class's baseline (the
+  same file).
 - **Thin double shell.** Every face has an inward-facing twin just behind it, so the
   visible surface carries about half the triangle count while Unity's budget counts all of
   them. Budget by the full count and accept the halved detail. The material arrives flagged

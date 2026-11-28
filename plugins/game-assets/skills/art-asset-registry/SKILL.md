@@ -74,9 +74,9 @@ rig with the `.blend` it came from, a clip, a QA sheet.
 
 Every command takes `--root DIR` and `--ledger PATH` (or `ART_LEDGER`). `record` and `ingest` read
 their input from `--json FILE` (or stdin); every other command takes `--json` to print one JSON
-object. Exit codes follow `unity-debug`'s `merge_results.py`: 0 green, 2 failed or refused, 3
-harness. `scripts/registry_ledger.py` is the library (`load`, `last_by_id`, `current_version`,
-`content_rev`, `append`, `validate`, `sha256_file`, `slugify`) the other scripts import.
+object. Exit codes: 0 green, 2 failed or refused, 3 harness. `scripts/registry_ledger.py` is the
+library (`load`, `last_by_id`, `current_version`, `content_rev`, `append`, `validate`,
+`sha256_file`, `slugify`) the other scripts import.
 
 ## Worked example
 
@@ -133,6 +133,5 @@ The courier run: `Runner` has a locked anchor, a run sheet, a hammer prop `Malle
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files; the engine plugin today is `unity-dev`:
-
-- Triangle and texture budgets, the import audit in Unity: `unity-3d-models`
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`) imports them:
+`reference/engine-handoff.md`. It audits each imported file against its budget row.

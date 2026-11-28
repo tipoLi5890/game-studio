@@ -84,7 +84,7 @@ whole block, as above.
 | `minFingerBones` | 10 | Humanoid only: finger bones the Avatar gate requires, both hands together; 0 for a rig with no finger bones |
 | `clipRules` | runfast, fastrun, runslow, slowrun, run, walk, idle (loop); jump, hurt, hit, fall (one-shot) | replaces the built-in list; first match wins, so a specific keyword precedes a general one |
 | `maxTextureSize` | 0 | Max Size for every texture in the folder, rounded up to a power of two; 0 or absent leaves the importer's own value (2048 on a fresh importer), so a 1024 px map stays 1024. Set 512 for a 512 cap |
-| `targetTexPx` | 0 | the `target_tex_px` of the `character` row of the 3D budgets table (`unity-3d-models` → `reference/budgets.md`); Max Size when `maxTextureSize` is 0; rounded up to a power of two |
+| `targetTexPx` | 0 | the `target_tex_px` of the `character` row of the 3D budgets table (`comfyui-asset-generation` → `reference/budgets.md`); Max Size when `maxTextureSize` is 0; rounded up to a power of two |
 | `material` | `Assets/Materials/Character.mat` | written by `MixamoTextures.cs` |
 | `animator.controller`, `.mask` | `Assets/Animations/Character.controller`, `…/UpperBody.mask` | written by `CharacterAnimatorBuilder.cs` |
 | `animator.slowClip`, `.fastClip`, `.singleClip`, `.jumpClip`, `.hurtClip` | `RunSlow`, `RunFast`, `Run`, `Jump`, `Hurt` | clip names the controller is built from |

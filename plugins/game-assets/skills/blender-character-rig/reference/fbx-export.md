@@ -18,8 +18,8 @@ them; do not export "everything visible".
 - The rig's assigned action is `GateLatchSwing`. The target `GateLatch` and its `GateLatchPop`
   are not in this file: a target is the level's object, exported or rebuilt on its own.
 - Characters go out as FBX: Unity's Model Importer gives the Rig tab, the Avatar and the clip
-  settings. A GLB through glTFast has none of them (`unity-rigged-character` →
-  `reference/unity-import.md` §1).
+  settings, and a GLB through glTFast has none of them:
+  `unity-rigged-character` (`unity-dev` plugin) → `reference/unity-import.md` §1.
 
 ## The four ops
 
@@ -88,7 +88,7 @@ What each of the three costs when flipped:
 | `use_armature_deform_only: True` | no non-deform bones: `Root` is gone, and so is any socket or helper bone whose Deform flag is off, weighted or not | the skeleton's top bone is missing, and `rig_gate.py` fails `bones` (and `parents` wherever a deform bone hung from a non-deform one). A socket bone that must survive gets the Deform flag; it needs no weights |
 | `bake_anim_use_all_actions: True` | every action in the .blend, written onto this armature — one authored for another object included — each named `<rig>\|<action>` and re-based to start at frame 0 | `GateLatchPop` arrives as a clip on the runner, and frame numbers no longer match the snapshot |
 
-## Clip names: decide before Unity
+## Clip names: decide before the engine import
 
 With all-actions off the file carries **one take, named after the scene**, with its frame numbers
 kept (1–40). Nothing in it says `GateLatchSwing`. Pick one:
@@ -96,10 +96,10 @@ kept (1–40). Nothing in it says `GateLatchSwing`. Pick one:
 | Choice | Clip name in the file | Use when |
 |---|---|---|
 | Rename the scene to the clip name before exporting | `GateLatchSwing` | one clip per file and the scene is yours to rename — it is a change to report |
-| Leave the scene alone; rename the clip in Unity's importer | the scene's name (`Scene` by default) | the scene name must stay, or the import is scripted anyway |
+| Leave the scene alone; rename the clip in the engine's importer | the scene's name (`Scene` by default) | the scene name must stay, or the import is scripted anyway |
 | One action per .blend, all-actions on | `RunnerRig\|GateLatchSwing`, starting at 0 | several files, one action each; not while a reaction action shares the .blend |
 
-Whichever it is, write the expected clip name and length down next to the file: the Unity check
+Whichever it is, write the expected clip name and length down next to the file: the engine check
 below reads them.
 
 ## The gate
@@ -149,11 +149,12 @@ Reading the output:
 | `action`, range starts at 0 | all-actions on | compare lengths by hand, or switch it off |
 | `influences` | weights edited after skinning | run `bcr_skin` again |
 
-## The Unity check
+## The engine check
 
 The round trip proves the file against Blender's own importer. Then import it into a throwaway
-Unity project and run the checks of `blender-retarget` → `reference/unity-handoff.md` (The minimal
-validation, step 2) before the character is called done. What this rig adds to them:
+engine project and run the hand-off checks before the character is called done: the Blender side
+in `blender-retarget` → `reference/engine-handoff.md`, the Unity side in `unity-rigged-character` →
+`reference/blender-handoff.md`. What this rig adds to them in Unity:
 
 - **Scale.** The armature sits at (1, 1, 1) too and the character stands at its authored height;
   the heads to compare are the snapshot's. A mismatch is unapplied scale in the .blend or an export

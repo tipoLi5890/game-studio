@@ -114,7 +114,7 @@ ffmpeg -i metallicRoughness.jpg -filter_complex \
 **Max Size** is the project's call, not a constant: the importer script leaves it at the
 importer's own value (2048 on a fresh importer) unless `character-pipeline.json` sets
 `maxTextureSize`, or `targetTexPx` from the `character` row of the 3D budgets table
-(`unity-3d-models` → `reference/budgets.md`). Commit the source at full resolution; the importer
+(`comfyui-asset-generation` → `reference/budgets.md`). Commit the source at full resolution; the importer
 downsizes on import, and the original stays re-extractable.
 
 | Map | Import handling |

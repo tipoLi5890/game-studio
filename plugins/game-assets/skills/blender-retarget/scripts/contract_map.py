@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """contract_map.py — map any humanoid skeleton onto the humanoid contract, and gate it.
 
-The contract (`reference/humanoid-contract.md`) is one fixed bone set with Blender names: Unity's
-Humanoid bones plus Chest, UpperChest, Neck, toes, 15 finger bones per hand and a non-deform Root
-on the ground. Every motion source (Mixamo, Auto-Rig Pro's export, a purchased clip pack,
-any other dumped skeleton) reaches the contract through a role map: contract bone -> source bone.
+The contract (`reference/humanoid-contract.md`) is one fixed bone set with Blender names: 15 core
+bones (hips, spine, head, each arm to the hand, each leg to the foot) plus Chest, UpperChest, Neck,
+shoulders, toes, 15 finger bones per hand and a non-deform Root on the ground. Every motion source
+(Mixamo, Auto-Rig Pro's export, a purchased clip pack, any other dumped skeleton) reaches the
+contract through a role map: contract bone -> source bone. The role map is the contract; what an
+engine reads is derived from it through that engine's column of ENGINE_NAMES.
 
 usage:
     contract_map.py map SKELETON [--map auto|contract|mixamo|arp|arp-ue|FILE.json]
-                        [--require unity|contract] [--min-fingers N] [--arm-angle 30,60]
+                        [--require core|contract] [--min-fingers N] [--arm-angle 30,60]
                         [--out REPORT.json] [--unity-out HUMAN_MAP.json] [--map-out ROLE_MAP.json]
+                        [--godot-out NAMES.json] [--unreal-out NAMES.json]
     contract_map.py bvh FILE.bvh [--scale S] [--keep-axes] [--out SKELETON.json]
     contract_map.py contract [--height 1.7] [--out SKELETON.json]
     contract_map.py suggest SKELETON [--out ROLE_MAP.json]
@@ -35,7 +38,8 @@ first one present wins). A source name also matches with its namespace stripped
     {"schema": "role-map/1", "name": "my-pack", "bones": {"Hips": "pelvis", "Chest": ["spine_02"]}}
 
 Gates (each failing one makes exit 2):
-  required     the 15 bones Unity's Humanoid requires are mapped
+  required     the 15 core bones are mapped (--require core, the default; `unity` is an older name
+               for the same tier, still accepted; the report's `require` reads core)
   contract     (--require contract) every contract bone is mapped, Root is non-deform, the rest
                is the contract's: Root at the origin, feet either side of it, arms in an A-pose
                (upper arm --arm-angle degrees below horizontal)
@@ -54,16 +58,23 @@ optional Jaw, LeftEye, RightEye) but never the contract gate, `mapped`, `contrac
 
 The report carries `retarget_map` {contract_bone: source_bone}, the orientation brt_retarget's
 `map` takes (target: source), and `human` [{humanName, boneName}] for Unity's HumanDescription
-(also written by --unity-out, the file CharacterHumanoidAvatar.cs reads).
+(also written by --unity-out as unity-human-map/1, the file CharacterHumanoidAvatar.cs reads).
+--map-out writes the resolved role map (role-map/1). --godot-out / --unreal-out write bone-names/1
+({schema, tool, engine, preset, names: [{role, engine, bone}]}, contract order, roles the engine
+does not name left out) from that engine's ENGINE_NAMES column; while the column is missing they
+refuse (exit 1, reason engine_names_missing) before anything is read or written.
 
 Prints one JSON object; the `map` report is a gate/1 report (schemas/gate-1.json) whose verdict is
 `pass`. Exit codes: 0 every gate passed; 2 a gate failed (required bones missing,
-a broken chain, ...); 1 refused input (unreadable file, unknown preset, malformed BVH).
+a broken chain, ...); 1 refused input (unreadable file, unknown preset, malformed BVH, an engine
+with no names column).
 Requires Python 3 and numpy.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import math
 import os
@@ -79,61 +90,97 @@ SIDES = ("L", "R")
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")
 PHALANX = ("Proximal", "Intermediate", "Distal")
 
-# (contract bone, contract parent, Unity human name or None, Unity-required)
+# (contract bone, contract parent, core): the 15 core bones are the --require core tier
 _CENTRE = [
-    ("Root", None, None, False),
-    ("Hips", "Root", "Hips", True),
-    ("Spine", "Hips", "Spine", True),
-    ("Chest", "Spine", "Chest", False),
-    ("UpperChest", "Chest", "UpperChest", False),
-    ("Neck", "UpperChest", "Neck", False),
-    ("Head", "Neck", "Head", True),
+    ("Root", None, False),
+    ("Hips", "Root", True),
+    ("Spine", "Hips", True),
+    ("Chest", "Spine", False),
+    ("UpperChest", "Chest", False),
+    ("Neck", "UpperChest", False),
+    ("Head", "Neck", True),
 ]
-_LIMB = [  # per side; parent None = a centre bone named in _LIMB_PARENT
-    ("Shoulder", "UpperChest", "Shoulder", False),
-    ("UpperArm", "Shoulder", "UpperArm", True),
-    ("LowerArm", "UpperArm", "LowerArm", True),
-    ("Hand", "LowerArm", "Hand", True),
-    ("UpperLeg", "Hips", "UpperLeg", True),
-    ("LowerLeg", "UpperLeg", "LowerLeg", True),
-    ("Foot", "LowerLeg", "Foot", True),
-    ("Toes", "Foot", "Toes", False),
+_LIMB = [  # per side; a parent in CENTRE_NAMES is that centre bone, any other takes the side
+    ("Shoulder", "UpperChest", False),
+    ("UpperArm", "Shoulder", True),
+    ("LowerArm", "UpperArm", True),
+    ("Hand", "LowerArm", True),
+    ("UpperLeg", "Hips", True),
+    ("LowerLeg", "UpperLeg", True),
+    ("Foot", "LowerLeg", True),
+    ("Toes", "Foot", False),
 ]
 CENTRE_NAMES = {c[0] for c in _CENTRE}
+# roles mapped when the skeleton has them, outside the contract: never required, not in the contract
+# gate, the bone count or missing_optional; they reach retarget_map and the engine-name files
+_EXTRA = [("Jaw", "Head"), ("Eye.L", "Head"), ("Eye.R", "Head")]
+EXTRA_NAMES = {n for n, _ in _EXTRA}
 
 
 def _side_name(base: str, side: str) -> str:
     return f"{base}.{side}"
 
 
+def _unity_name(name: str) -> str | None:
+    """Unity's HumanTrait.BoneName for a contract role: a centre bone keeps its name (Root has none),
+    `.L`/`.R` becomes a Left/Right prefix, finger joint 1-3 becomes Proximal/Intermediate/Distal."""
+    if name == "Root":
+        return None
+    if "." not in name:
+        return name
+    base, side = name.split(".")
+    word = "Left" if side == "L" else "Right"
+    if base[:-1] in FINGERS:
+        return f"{word} {base[:-1]} {PHALANX[int(base[-1]) - 1]}"
+    return word + base
+
+
 def contract_bones() -> list[dict]:
-    """The contract, root first: name, parent, unity (HumanTrait.BoneName string), required, finger."""
-    out = [dict(name=n, parent=p, unity=u, required=r, finger=False) for n, p, u, r in _CENTRE]
+    """The contract, root first: name, parent, required (a core bone), finger."""
+    out = [dict(name=n, parent=p, required=r, finger=False) for n, p, r in _CENTRE]
     for side in SIDES:
-        word = "Left" if side == "L" else "Right"
-        for n, p, u, r in _LIMB:
+        for n, p, r in _LIMB:
             parent = p if p in CENTRE_NAMES else _side_name(p, side)
-            out.append(dict(name=_side_name(n, side), parent=parent, unity=word + u, required=r, finger=False))
+            out.append(dict(name=_side_name(n, side), parent=parent, required=r, finger=False))
         for f in FINGERS:
             parent = _side_name("Hand", side)
-            for i, ph in enumerate(PHALANX, 1):
+            for i in range(1, len(PHALANX) + 1):
                 name = _side_name(f"{f}{i}", side)
-                out.append(dict(name=name, parent=parent, unity=f"{word} {f} {ph}", required=False, finger=True))
+                out.append(dict(name=name, parent=parent, required=False, finger=True))
                 parent = name
     return out
 
 
 CONTRACT = contract_bones()
-# roles mapped when the skeleton has them, outside the contract: never required, not in the contract
-# gate, the bone count or missing_optional; they reach retarget_map and Unity's human map
-EXTRA = [dict(name="Jaw", parent="Head", unity="Jaw", required=False, finger=False),
-         dict(name="Eye.L", parent="Head", unity="LeftEye", required=False, finger=False),
-         dict(name="Eye.R", parent="Head", unity="RightEye", required=False, finger=False)]
-EXTRA_NAMES = {b["name"] for b in EXTRA}
-BY_NAME = {b["name"]: b for b in CONTRACT + EXTRA}
+EXTRA = [dict(name=n, parent=p, required=False, finger=False) for n, p in _EXTRA]
 ORDER = [b["name"] for b in CONTRACT + EXTRA]
+# The engine-name table: engine -> {contract role: that engine's name for it}. A role an engine does
+# not name is absent (Unity names no Root). Only engines whose names are checked have a column;
+# --<engine>-out for any other refuses.
+ENGINE_NAMES = {"unity": {n: _unity_name(n) for n in ORDER if _unity_name(n)}}
+# (engine, flag): the derived bone-names/1 files. --unity-out keeps its own shape (unity-human-map/1).
+NAME_OUTS = (("godot", "--godot-out"), ("unreal", "--unreal-out"))
+for _b in CONTRACT + EXTRA:      # the unity column, kept on each bone for the `contract` table
+    _b["unity"] = ENGINE_NAMES["unity"].get(_b["name"])
+del _b
+BY_NAME = {b["name"]: b for b in CONTRACT + EXTRA}
 REQUIRED = [b["name"] for b in CONTRACT if b["required"]]
 FINGER_BONES = [b["name"] for b in CONTRACT if b["finger"]]
+TIERS = {"core": "core", "contract": "contract", "unity": "core"}   # --require; unity: the older name
+
+
+def engine_names(mapped: dict, engine: str) -> list[tuple[str, str, str]]:
+    """(contract role, the engine's name for it, source bone) for each mapped role the engine's
+    column names, in contract order."""
+    names = ENGINE_NAMES[engine]
+    return [(c, names[c], s) for c, s in sorted(mapped.items(), key=lambda kv: ORDER.index(kv[0]))
+            if names.get(c)]
+
+
+def bone_names(report: dict, engine: str) -> dict:
+    """bone-names/1 from a `map` report: each mapped role with the engine's name and the source bone."""
+    return {"schema": "bone-names/1", "tool": "contract_map.py", "engine": engine, "preset": report["preset"],
+            "names": [{"role": c, "engine": e, "bone": s} for c, e, s in engine_names(report["retarget_map"], engine)]}
 
 
 def contract_skeleton(height: float = 1.7) -> dict:
@@ -252,7 +299,9 @@ BUILTIN = builtin_maps()
 # ------------------------------------------------------------------------------- skeleton I/O
 
 class Refused(Exception):
-    pass
+    def __init__(self, message: str, reason: str | None = None):
+        super().__init__(message)
+        self.reason = reason      # a stable token for a refusal a caller may branch on
 
 
 def y_up_to_z_up(v):
@@ -475,8 +524,9 @@ def contract_ancestors(name: str) -> list[str]:
     return out
 
 
-def evaluate(skel: dict, spec: str = "auto", require: str = "unity", min_fingers: int = 0,
+def evaluate(skel: dict, spec: str = "auto", require: str = "core", min_fingers: int = 0,
              arm_angle=(30.0, 60.0)) -> dict:
+    require = TIERS[require]
     bones = skel["bones"]
     names = [b["name"] for b in bones]
     src = {b["name"]: b for b in bones}
@@ -568,9 +618,7 @@ def evaluate(skel: dict, spec: str = "auto", require: str = "unity", min_fingers
     end_like = re.compile(r"(_end|end|_End|End|_nub|Nub|_tip|Site)$")
     extra = [n for n in names if n not in rev]
     extra_bones = [n for n in extra if not end_like.search(n)]
-    human = [{"humanName": BY_NAME[c]["unity"], "boneName": s} for c, s in
-             sorted(mapped.items(), key=lambda kv: ORDER.index(kv[0]))
-             if BY_NAME[c]["unity"]]
+    human = [{"humanName": e, "boneName": s} for c, e, s in engine_names(mapped, "unity")]
     ok = all(g["pass"] is True for g in gates)
     return {"schema": "gate/1", "op": "map", "pass": ok, "preset": role_map["name"], "require": require,
             "mapped": len([c for c in mapped if c not in EXTRA_NAMES]), "contract_bones": len(CONTRACT),
@@ -658,12 +706,20 @@ def cmd_map(args) -> int:
         lo, hi = (float(x) for x in args.arm_angle.split(","))
     except ValueError:
         raise Refused(f"--arm-angle {args.arm_angle!r}: two numbers, low,high degrees (30,60)")
+    name_outs = [(engine, flag, getattr(args, flag[2:].replace("-", "_"))) for engine, flag in NAME_OUTS]
+    for engine, flag, path in name_outs:
+        if path and engine not in ENGINE_NAMES:
+            raise Refused(f"{flag}: the engine-name table has no {engine} column yet (only "
+                          f"{', '.join(ENGINE_NAMES)}); nothing was read or written", reason="engine_names_missing")
     skel = load_skeleton(Path(args.skeleton), args.scale)
     report = evaluate(skel, args.map, args.require, args.min_fingers, (lo, hi))
     report["skeleton"] = args.skeleton
     _write(args.out, report)
     _write(args.unity_out, {"schema": "unity-human-map/1", "preset": report["preset"], "human": report["human"]})
     _write(args.map_out, {"schema": "role-map/1", "name": report["preset"], "bones": report["retarget_map"]})
+    for engine, _, path in name_outs:
+        if path:
+            _write(path, bone_names(report, engine))
     print(json.dumps(report))
     return 0 if report["pass"] is True else 2
 
@@ -687,14 +743,18 @@ def main(argv=None) -> int:
     m = sub.add_parser("map", help="map a skeleton onto the contract and gate it")
     m.add_argument("skeleton")
     m.add_argument("--map", default="auto", help="auto | " + " | ".join(BUILTIN) + " | a role-map JSON file")
-    m.add_argument("--require", choices=("unity", "contract"), default="unity",
-                   help="unity: Unity's 15 required bones; contract: the whole contract and its rest")
+    m.add_argument("--require", choices=tuple(TIERS), default="core",
+                   help="core: the 15 core bones (unity: the older name for core); "
+                        "contract: the whole contract and its rest")
     m.add_argument("--min-fingers", type=int, default=0, help="gate: at least N finger bones mapped")
     m.add_argument("--arm-angle", default="30,60", help="A-pose range, degrees below horizontal")
     m.add_argument("--scale", type=float, default=1.0, help="BVH input only: multiply offsets")
     m.add_argument("--out")
     m.add_argument("--unity-out", help="write the HumanDescription map CharacterHumanoidAvatar reads")
     m.add_argument("--map-out", help="write the resolved role map (contract -> source), for review")
+    for engine, flag in NAME_OUTS:
+        m.add_argument(flag, metavar="NAMES.json",
+                       help=f"write bone-names/1 for {engine}; refused while the table has no {engine} column")
     b = sub.add_parser("bvh", help="a BVH header as skeleton JSON")
     b.add_argument("file")
     b.add_argument("--scale", type=float, default=1.0)
@@ -746,6 +806,8 @@ def main(argv=None) -> int:
         if args.cmd == "map":     # the gate report's refusal: gate/1 with no gates
             out = {"schema": "gate/1", "op": "map", "pass": False, "gates": [], "refused": str(exc),
                    "error": str(exc)}
+        if exc.reason:
+            out["reason"] = exc.reason
         print(json.dumps(out))
         return 1
     return 1
@@ -826,8 +888,11 @@ def selftest() -> int:
 
     contract = contract_skeleton(1.7)
     contract_sample("contract_map", "contract", contract, ".skeleton.json")
-    check("contract has 15 Unity-required bones", len(REQUIRED) == 15)
+    check("contract has 15 core bones", len(REQUIRED) == 15)
     check("contract has 30 finger bones", len(FINGER_BONES) == 30)
+    check("the engine-name table has the unity column only, naming every role but Root",
+          list(ENGINE_NAMES) == ["unity"] and set(ENGINE_NAMES["unity"]) == set(ORDER) - {"Root"}
+          and all(e not in ENGINE_NAMES for e, _ in NAME_OUTS))
     check("Unity finger names say Little, not Pinky",
           any(b["unity"] == "Left Little Distal" for b in CONTRACT) and not any("Pinky" in (b["unity"] or "")
                                                                                  for b in CONTRACT))
@@ -839,8 +904,8 @@ def selftest() -> int:
     contract_sample("contract_map", "full_contract", rep)
 
     no_root = _renamed(contract, {}, drop=("Root",))
-    rep = evaluate(normalise_skeleton(no_root), "contract", "unity")
-    check("no Root passes the unity tier", rep["pass"], [g for g in rep["gates"] if not g["pass"]])
+    rep = evaluate(normalise_skeleton(no_root), "contract", "core")
+    check("no Root passes the core tier", rep["pass"], [g for g in rep["gates"] if not g["pass"]])
     rep = evaluate(normalise_skeleton(no_root), "contract", "contract")
     check("no Root fails the contract tier", not rep["pass"] and "Root" in gate_of(rep, "contract")["missing"])
     check("map: a failed gate/1 report", rep["pass"] is False and "ok" not in rep)
@@ -875,7 +940,7 @@ def selftest() -> int:
         check("BVH header round-trips to Z up in metres", np.allclose(head_l, ref_l, atol=1e-4), [head_l, ref_l])
         check("BVH root carries position channels",
               any("position" in c.lower() for c in sk["bones"][0].get("channels", [])))
-        rep = evaluate(sk, "auto", "unity", 10)
+        rep = evaluate(sk, "auto", "core", 10)
         check("Mixamo BVH auto-picks mixamo and passes", rep["pass"] and rep["preset"] == "mixamo",
               [rep["preset"], [g for g in rep["gates"] if not g["pass"]]])
         check("retarget_map is contract -> source", rep["retarget_map"].get("UpperLeg.L") == "LeftUpLeg"
@@ -889,6 +954,20 @@ def selftest() -> int:
         check("CLI map on a good BVH exits 0", r.returncode == 0, r.stdout[-300:])
         hm = json.loads((tmp / "h.json").read_text())
         check("--unity-out writes unity-human-map/1", hm.get("schema") == "unity-human-map/1" and hm["human"])
+        contract_sample("contract_map", "mixamo", hm, ".unity-human-map.json")
+        check("evaluate: unity is the older name of core", evaluate(sk, "auto", "unity", 10) == rep
+              and rep["require"] == "core")
+        runs = {tier: subprocess.run([sys.executable, script, "map", str(bvh), "--scale", "0.01", "--require", tier,
+                                      "--map-out", str(tmp / f"m_{tier}.json")], capture_output=True, text=True)
+                for tier in ("core", "unity")}
+        check("CLI --require unity is core: exit 0, the same report and role map",
+              runs["core"].returncode == runs["unity"].returncode == 0 and runs["core"].stdout == runs["unity"].stdout
+              and json.loads(runs["core"].stdout)["require"] == "core"
+              and (tmp / "m_core.json").read_bytes() == (tmp / "m_unity.json").read_bytes())
+        rm_out = json.loads((tmp / "m_core.json").read_text())
+        check("--map-out writes role-map/1, contract -> source",
+              rm_out.get("schema") == "role-map/1" and rm_out["bones"].get("LowerLeg.L") == "LeftLeg")
+        contract_sample("contract_map", "mixamo", rm_out, ".role-map.json")
         for case, extra in (("bvh", []), ("bvh_keep_axes", ["--keep-axes"])):
             r = subprocess.run([sys.executable, script, "bvh", str(bvh), "--scale", "0.01", *extra,
                                 "--out", str(tmp / f"{case}.json")], capture_output=True, text=True)
@@ -905,6 +984,21 @@ def selftest() -> int:
                            capture_output=True, text=True)
         out = json.loads(r.stdout)
         check("missing Hips exits 2", r.returncode == 2 and "Hips" in out["missing_required"], r.stdout[-300:])
+
+        # --godot-out / --unreal-out: no column yet, so refused before anything is read or written,
+        # on a skeleton that passes (exit 0) and on one that fails (exit 2) alike
+        for flag, skel_args in (("--godot-out", [str(bvh), "--scale", "0.01"]),
+                                ("--unreal-out", [str(tmp / "nohips.json"), "--map", "mixamo"])):
+            names_out, report_out = tmp / f"{flag[2:]}.json", tmp / f"{flag[2:]}.report.json"
+            r = subprocess.run([sys.executable, script, "map", *skel_args, flag, str(names_out),
+                                "--out", str(report_out)], capture_output=True, text=True)
+            lines = r.stdout.splitlines()
+            ref = json.loads(lines[0]) if len(lines) == 1 else {}
+            check(f"CLI {flag} without its column refuses: exit 1, one gate/1 line, engine_names_missing, "
+                  "nothing written", r.returncode == 1 and ref.get("reason") == "engine_names_missing"
+                  and ref.get("schema") == "gate/1" and ref.get("pass") is False and ref.get("gates") == []
+                  and flag in ref.get("refused", "") and not names_out.exists() and not report_out.exists(),
+                  r.stdout[-300:])
 
         (tmp / "noroot.json").write_text(json.dumps(no_root))
         r = subprocess.run([sys.executable, script, "map", str(tmp / "noroot.json"), "--map", "contract",
@@ -941,7 +1035,7 @@ def selftest() -> int:
     for b in broken["bones"]:
         if b["name"] == "LeftLeg":
             b["parent"] = "RightUpLeg"
-    rep = evaluate(normalise_skeleton(broken), "mixamo", "unity")
+    rep = evaluate(normalise_skeleton(broken), "mixamo", "core")
     check("a leg under the wrong hip fails parent_chain", not gate_of(rep, "parent_chain")["pass"])
 
     # parent chain: a finger under the forearm
@@ -949,14 +1043,14 @@ def selftest() -> int:
     for b in broken["bones"]:
         if b["name"] == "LeftHandIndex2":
             b["parent"] = "LeftForeArm"
-    rep = evaluate(normalise_skeleton(broken), "mixamo", "unity")
+    rep = evaluate(normalise_skeleton(broken), "mixamo", "core")
     check("a finger under the forearm fails parent_chain", not gate_of(rep, "parent_chain")["pass"])
 
     # sides swapped
     swapped = json.loads(json.dumps(contract))
     for b in swapped["bones"]:
         b["head"][0], b["tail"][0] = -b["head"][0], -b["tail"][0]
-    rep = evaluate(normalise_skeleton(swapped), "contract", "unity")
+    rep = evaluate(normalise_skeleton(swapped), "contract", "core")
     check("mirrored .L/.R fails sides", not gate_of(rep, "sides")["pass"])
 
     # Y-up dump declared +Z: the up axis is wrong
@@ -964,22 +1058,22 @@ def selftest() -> int:
     for b in lying["bones"]:
         b["head"] = [b["head"][0], b["head"][2], -b["head"][1]]
         b["tail"] = [b["tail"][0], b["tail"][2], -b["tail"][1]]
-    rep = evaluate(normalise_skeleton(lying), "contract", "unity")
+    rep = evaluate(normalise_skeleton(lying), "contract", "core")
     check("a Y-up skeleton read as Z-up fails axes", not gate_of(rep, "axes")["pass"])
     lying["up"] = "+Y"
-    rep = evaluate(normalise_skeleton(lying), "contract", "unity")
+    rep = evaluate(normalise_skeleton(lying), "contract", "core")
     check("the same skeleton declared +Y passes axes", gate_of(rep, "axes")["pass"])
 
     # duplicate: one source bone for two contract bones
     rm = {"name": "dup", "bones": {"Hand.L": ["Hand.L"], "LowerArm.L": ["Hand.L"]}}
     BUILTIN["_dup"] = rm
-    rep = evaluate(normalise_skeleton(contract), "_dup", "unity")
+    rep = evaluate(normalise_skeleton(contract), "_dup", "core")
     del BUILTIN["_dup"]
     check("a source bone mapped twice fails unique", not gate_of(rep, "unique")["pass"])
 
     # fingers gate
     nof = _renamed(contract, {}, drop=tuple(FINGER_BONES))
-    rep = evaluate(normalise_skeleton(nof), "contract", "unity", 10)
+    rep = evaluate(normalise_skeleton(nof), "contract", "core", 10)
     check("no fingers fails --min-fingers 10", not gate_of(rep, "fingers")["pass"])
 
     # presets: Mixamo, ARP, ARP-UE names auto-detected
@@ -988,7 +1082,7 @@ def selftest() -> int:
         if preset == "mixamo":
             ren = {c: "mixamorig:" + n for c, n in ren.items()}
         drop = ("Root",) if "Root" not in ren else ()
-        rep = evaluate(normalise_skeleton(_renamed(contract, ren, drop=drop)), "auto", "unity", 10)
+        rep = evaluate(normalise_skeleton(_renamed(contract, ren, drop=drop)), "auto", "core", 10)
         check(f"{preset} names auto-detected and pass", rep["pass"] and rep["preset"] == preset,
               [rep["preset"], [g for g in rep["gates"] if not g["pass"]]])
 
@@ -998,6 +1092,7 @@ def selftest() -> int:
     hit = sum(1 for c, n in sug["bones"].items() if ren.get(c) == n)
     check("suggest recovers a UE-style pack's body", all(sug["bones"].get(r) == ren[r] for r in REQUIRED)
           and hit >= 40, {"hit": hit})
+    contract_sample("contract_map", "suggested", sug, ".role-map.json")
     check("names-only skeleton is read", evaluate(normalise_skeleton(
         [{"name": b["name"], "parent": b["parent"]} for b in contract["bones"]]), "contract")["pass"])
     check("all contract names unique", len(cbones) == len(CONTRACT))
@@ -1035,6 +1130,37 @@ def selftest() -> int:
           and {"humanName": "RightEye", "boneName": "c_eye.r"} in re_["human"]
           and "Eye.L" not in rj["retarget_map"] and "Eye.L" not in re_["missing_optional"],
           [re_["mapped"], re_.get("extra_roles"), [g for g in re_["gates"] if not g["pass"]]])
+
+    # bone-names/1: the unity column gives the human map's names in the human map's order
+    doc = bone_names(re_, "unity")
+    check("bone-names/1 from the unity column: role, engine name and source bone, as the human map",
+          doc["schema"] == "bone-names/1" and doc["engine"] == "unity" and doc["preset"] == "arp"
+          and [(n["engine"], n["bone"]) for n in doc["names"]] == [(h["humanName"], h["boneName"]) for h in re_["human"]]
+          and all(n["bone"] == re_["retarget_map"][n["role"]] for n in doc["names"]))
+    contract_sample("contract_map", "arp_face", doc, ".bone-names.json")
+    # the CLI path of --godot-out, through an internal test column injected here only: names that are
+    # no engine's, a role it leaves out (Chest) and the extra roles (Jaw, eyes)
+    test_column = {c: "t_" + c.replace(".", "_") for c in ORDER if c not in ("Root", "Chest")}
+    with tempfile.TemporaryDirectory() as tmp:
+        skel_path, names_path = Path(tmp) / "arp_face.json", Path(tmp) / "names.json"
+        skel_path.write_text(json.dumps({**with_jaw, "bones": with_jaw["bones"] + eyes}))
+        ENGINE_NAMES["godot"] = test_column
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = main(["map", str(skel_path), "--map", "arp", "--godot-out", str(names_path)])
+        finally:
+            del ENGINE_NAMES["godot"]
+        got = json.loads(names_path.read_text()) if names_path.exists() else {}
+    rmap = re_["retarget_map"]
+    want = [c for c in ORDER if c in rmap and c in test_column]
+    names = got.get("names", [])
+    check("--godot-out with a column writes bone-names/1: contract order, unnamed roles left out, extra roles in",
+          code == 0 and got.get("schema") == "bone-names/1" and got.get("engine") == "godot"
+          and got.get("tool") == "contract_map.py" and got.get("preset") == "arp"
+          and [n["role"] for n in names] == want and "Jaw" in want and "Eye.L" in want
+          and "Root" in rmap and "Chest" in rmap and not {"Root", "Chest"} & {n["role"] for n in names}
+          and all(set(n) == {"role", "engine", "bone"} and n["engine"] == test_column[n["role"]]
+                  and n["bone"] == rmap[n["role"]] for n in names), [code, got.get("engine"), len(names)])
 
     failed = [c for c in checks if not c["pass"]]
     print(json.dumps({"selftest": "pass" if not failed else "fail", "checks": len(checks),

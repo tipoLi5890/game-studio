@@ -48,6 +48,6 @@ the finger sideways or backwards means another axis or the opposite sign for tha
 needs its own axis; pose it by hand once and copy its rotations.
 
 In Unity, a hand state that changes during play (relaxed while running, a grip on pickup) is an
-Avatar Mask layer for the hands on the contract skeleton, with one-frame clips of the poses above
-(`blender-retarget` → `reference/humanoid-contract.md` and `unity-rigged-character` → `reference/unity-import.md` for
-the mask and the Humanoid avatar it needs).
+Avatar Mask layer for the hands on the contract skeleton, with one-frame clips of the poses above.
+The contract: `blender-retarget` → `reference/humanoid-contract.md`; the mask and the Humanoid
+avatar it needs: `unity-rigged-character` → `reference/unity-import.md` (`unity-dev` plugin).

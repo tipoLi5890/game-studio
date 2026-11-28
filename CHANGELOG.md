@@ -2,6 +2,121 @@
 
 Versions are each plugin's own, in `plugins/<name>/.claude-plugin/plugin.json`; the plugins release together.
 
+## 0.59.0
+
+`game-assets` is now engine-neutral in what it says as well as in the files it writes, and the
+tools are ready for a second engine plugin. Each asset skill names engine skills in one hand-off
+file, the default 3D budgets move to the asset side, the skeleton contract is the role map with
+each engine's bone names derived from it, and the secondary-motion file names bones by contract
+role. No method, gate limit or default changes, and apart from `secondary/2` every file the Unity
+side reads is written as before. This release ships the mechanism only: the flags for other
+engines exist and refuse.
+
+- **The budget table's home** (`comfyui-asset-generation` → `reference/budgets.md`). The default 3D
+  budget table and its neutral ladder move there from `unity-3d-models`, every pointer takes that
+  arrow form, and `check-registry.py` finds the one table there. `unity-3d-models` →
+  `reference/budgets.md` keeps its name and holds only the Unity-side steps, with no class table.
+  `inspect_glb.py`'s warning for an uncalibrated row and `ModelAudit.cs`'s `no budget given`
+  warning name the new home.
+- **One hand-off file per asset skill.** Each `game-assets` skill gains `reference/engine-handoff.md`
+  with one table: artefact, contract, what the engine does, and the `unity-dev` skill that does it.
+  The `## Hand-off to an engine` section of its `SKILL.md` shrinks to about three lines that point
+  there, and engine skill names leave `SKILL.md`. `blender-retarget`'s `reference/unity-handoff.md`
+  is split: the Blender half is its `reference/engine-handoff.md` (`What survives the export` keeps
+  its heading), and the Unity half — Generic by default, the Humanoid build steps that were
+  `humanoid-contract.md`'s `In Unity` section, the clip settings, the import checks — is
+  `unity-rigged-character` → `reference/blender-handoff.md`.
+- **Stage wording** (`game-character-pipeline`, `humanoid-motion`). S12 is "Engine import", owned
+  by the engine plugin; S0's budget row is owned by `comfyui-asset-generation`, and the engine
+  plugin measures; `humanoid-motion`'s stage 5 is "Engine"; `prereview.py`'s S12 sheet is "the
+  engine screenshot under the game camera". No stage ID changes (S0–S13, S3b, S5).
+- **The skeleton contract** (`blender-retarget` `contract_map.py`). The neutral vocabulary is the
+  contract's bone names (`Hips`, `UpperArm.L`, `Thumb1.L`, `Jaw`, `Eye.L`, ...), and `role-map/1`,
+  contract bone → source bone, is the contract. `role-map/1`, `unity-human-map/1` and the new
+  `bone-names/1` get schemas. `--unity-out` and its `unity-human-map/1` file are byte-identical: a
+  Unity-shaped output derived from the role map. `bone-names/1` is the derived shape for any other
+  engine, `{schema, tool, engine, preset, names: [{role, engine, bone}]}`, from an engine-name table
+  that carries only the Unity column. `--godot-out` and `--unreal-out` are reserved: they exit 1
+  with one line (`engine_names_missing`) and write nothing until their name columns land.
+  `--require` takes `core` (the default, the tier called `unity` before; that name is still
+  accepted) or `contract`, and the map report's `require` reads `core`; the gates are unchanged.
+  `humanoid-contract.md`'s bone table gives each bone its tier, and the Unity names move to its
+  `## Engine names` section.
+- **Export by engine** (`blender-retarget` `brt_arp.py`). The gated FBX stays the pipeline artefact.
+  The `export` op takes an `engine` parameter, default `unity` with the same settings, set in the
+  same order, backed by an `_ENGINE_EXPORT` table that has only the `unity` row; any other value
+  refuses with `engine_unknown` before anything is set, and the result names the engine only when
+  the parameter is given. `pipeline` is unchanged. New test `tests/test_arp_export_engines.py`.
+- **`secondary/2`** (`character-autorig` `secondary_chains.py`). `parent_role`, `a_role` and
+  `b_role` hold the contract role (`Shoulder.L`, `Hips`, `Head`), and the key is left out when the
+  bone has none: no raw-name fallback. `unity-rigged-character` turns a role into its
+  `HumanBodyBones` name (`.L`/`.R` → a `Left`/`Right` prefix, a finger's `1`/`2`/`3` →
+  `Proximal`/`Intermediate`/`Distal`, so `Thumb1.L` → `LeftThumbProximal`, `Eye.L` → `LeftEye`,
+  centre bones unchanged), and reads
+  `secondary/1`, whose roles are `HumanBodyBones` names, for one release with one `WARN` per file.
+  New schema `secondary-2.json`, its roles one enum of the 56 contract bones. `SecondarySpec` gains
+  `TryHumanBone`, `LegacyStamp`, `LegacyWarning`, a `TryParse(json, path, ...)` overload that logs
+  the warning, and a `legacy` field; new EditMode tests read a `secondary/1` file with one warning
+  and map every contract role to its own `HumanBodyBones` value.
+- **`rig2d/1` and `frames/1` keep their majors.** Only description wording changes, with no key,
+  type, enum or required list touched: the pivot is "origin bottom-left, y up; a y-down engine reads
+  1 - y", the arrays are flat "so a typed reader needs no nested arrays", and the reader is an
+  engine plugin, `unity-dev` today. `skeleton/1` is unchanged. `schemas/README.md` documents
+  `role-map/1`, `unity-human-map/1`, `bone-names/1` and `secondary/2`, says "an engine plugin" in
+  its producer → consumer table, and extends the one-release grace to a file stamped with the
+  previous major.
+- **What a plugin is** (`plugins/<name>/KIND`). One line: `assets` for `game-assets`, `engine unity`
+  for `unity-dev`. `tools/plugins.py` reads it into `Plugin.kind` and `Plugin.engine`, so a tool
+  tells the assets plugin from an engine plugin without naming either.
+- **Tools.** `lint-skills.py` takes the plugin it budgets beside each engine plugin from `KIND`
+  (the listing budget stays per plugin and per assets plugin with one engine plugin).
+  `check-consistency.py` checks that an assets `SKILL.md` names engine-plugin skills only in its
+  `## Hand-off to an engine` section, and that an assets reference file tags its first mention of
+  an engine skill or has named the plugin before it. `check-csharp.py` holds its rules over the
+  plugins of `KIND` `engine unity` and counts and skips C# elsewhere. `check-registry.py` finds the
+  budget table in `comfyui-asset-generation`. `check-contracts.py` knows the new stamps and sets
+  `GAME_STUDIO_CONTRACT_OUT` beside `UNITY_DEV_CONTRACT_OUT` (the scripts still read the old name),
+  and its version-token scan reads more file types. New `tools/check-links.py` (`readmes`,
+  `refs`): the four READMEs name every skill and no stale skill-shaped name, every `reference/` and
+  arrow pointer resolves, and no filesystem path crosses a plugin. New `tools/test-third-plugin.py`:
+  it adds the mock engine plugin of `tools/fixtures/third-plugin/` (`KIND` `engine mock`) to a
+  temporary copy of the repository and runs the copy's own tools, each expected to pass, with
+  `check-registry.py` also expected to fail once the mock plugin carries a copy of the budget
+  table; the next plugin needs rows in `run-selftests.py` and `ci.yml` but no change to a tool's
+  logic.
+- **`CONTRIBUTING.md` corrected.** A tool reads `KIND`, not a plugin's name; adding a plugin takes a
+  `KIND` file, every skill named in the four READMEs, `SELFTESTS` rows, usage-probe rows in `ci.yml`
+  and the lockstep version, not only a directory and a marketplace entry; the generated copies
+  include `VERSIONS.md` and `schemas/`; the contract list gains `backends/1` and the new stamps; the
+  grace rule covers the previous major (one release, one `WARN`); the listing budget is per plugin
+  and per assets and engine pair; the budgets live in `comfyui-asset-generation`; the tag and
+  hand-off rules read as the gates enforce them; the marketplace entry carries no version;
+  `check-links.py` and `test-third-plugin.py` join the command list.
+- **The READMEs** (four languages) say that `game-assets` hands off through each skill's
+  `reference/engine-handoff.md` and that S12 is the engine import.
+
+- **Checks.** `lint-skills.py` (listing: `game-assets` 1346, `unity-dev` 6637, the pair 7983 of
+  8000), `check-consistency.py` (5 checks), `check-registry.py` (4 stages), `check-csharp.py` (203
+  files), `check-links.py` (61 skills in each of the four READMEs, no dangling pointer),
+  `check-contracts.py --blender` (44 selftests ran and 5 skipped, 108 handed-off samples and 4 doc
+  examples valid; flags, deps and versions clean) and `test-third-plugin.py` (10 expectations met)
+  pass; the CI usage probe gets exit 1 from all 58 scripts; `claude plugin validate` passes for the
+  marketplace and both plugins. Selftests with Blender: 106 rows, 101 passed, 5 skipped (cv2, torch
+  not installed). `contract_map.py map`, 13 runs over 10 skeletons (the contract, Mixamo as JSON,
+  with a namespace and as a BVH, Auto-Rig Pro with and without its jaw and eyes, its UE names, no
+  hips, no Root, no fingers): `--unity-out` and `--map-out` byte-identical to 0.58.0 with the same
+  exit codes, the `--out` report different only in `require`. `test_arp_pipeline.py` with Auto-Rig Pro 3.78.63 in Blender 5.2.1: 16/16, the
+  `export` op through the add-on's own exporter with the default engine. Unity 6000.4.4f1:
+  `unity-compile-check.sh` finds no `error CS` in its three passes (`unity projects create` hung and
+  was stopped, so the project was the bare-folder fallback); EditMode `UnityDev.SecondaryMotion`
+  15/15, the two new tests included.
+- **Not verified:** PlayMode, and a Unity import of a `secondary/2` file written from a real rig; a
+  Humanoid Avatar built from `--unity-out` in Unity (the file is byte-identical); `unity-web-release`'s
+  `WebOptimizer.cs` (no WebGL module installed); CI on GitHub and Python 3.10; the `export` op's FBX
+  bytes against 0.58.0 (`test_arp_export_engines.py` checks the settings and their order; a
+  0.58.0 export compared byte for byte only within one process, with a stub exporter); a person
+  reading the hand-off tables.
+
 ## 0.58.0
 
 One project file now decides which backend each generation stage uses: the local ComfyUI, a cloud

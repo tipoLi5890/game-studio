@@ -11,24 +11,31 @@ misread the file. Adding an optional key does not need a new version.
 
 | Contract | Schema | Producers | Consumers |
 |---|---|---|---|
-| A frame set's `frames.json` | [`frames-1.json`](frames-1.json) | `codex-visual` `sheet_to_frames.py`, `breathe.py`; `sprite-from-video` `video_loop.py` | `audit_frames.py`, `audit_pixel.py`, `frames_to_anim.py`, `registry_ingest.py`, `unity-2d-sprites` `FramesJsonImporter`, `SheetToAnimationClip`, `SpriteFramesAudit` |
+| A frame set's `frames.json` | [`frames-1.json`](frames-1.json) | `codex-visual` `sheet_to_frames.py`, `breathe.py`; `sprite-from-video` `video_loop.py` | `audit_frames.py`, `audit_pixel.py`, `frames_to_anim.py`, `registry_ingest.py`; an engine plugin (today `unity-dev`: `unity-2d-sprites` `FramesJsonImporter`, `SheetToAnimationClip`, `SpriteFramesAudit`) |
 | A gate script's report | [`gate-1.json`](gate-1.json) | `rig_gate`, `deform_gate`, `mesh_check`, `motion_metrics`, `clip_metrics`, `contact_bake`, `twocam/solve`, the Blender ops (`blender_common` / `bcommon` `report()`), `contract_map map`, `inspect_glb`, `audit_3d_source`, `camera_gate`, `autorig.py all --repeat` (`autorig.stability.json`), `concept_match`, `audit_identity` (report-only) | `autorig.py`, `rig_exam.py bench`, `twocam.py`, `registry_ingest.py`, `contact_sheet.py --require`, `bakeoff_report.py` |
 | A character's parts plan `<c>.parts.json` | [`parts-1.json`](parts-1.json) | `blender-character-rig` `part_math.py plan`; `comfyui-asset-generation` `part_views.py` (its own keys) | `part_views.py`, `assemble_parts.py` |
 | One line of a journey's `timeline.jsonl` | [`timeline-1.json`](timeline-1.json) | `unity-play-harness` `JourneyRecorder.cs` (samples from `GameProbe.ToJson`) | `journey_report.py`, `jump_report.py`, `camera_jitter.py` |
-| A rigged character's `<name>.secondary.json` | [`secondary-1.json`](secondary-1.json) | `character-autorig` `secondary_chains.py` | `unity-rigged-character` `SecondarySpec`, `SecondaryMotionSetup` |
-| A layered 2D character's `rig2d.json` | [`rig2d-1.json`](rig2d-1.json) | `comfyui-asset-generation` `layer_split.py split` | `unity-2d-animation` `AutoRig2D` |
+| A rigged character's `<name>.secondary.json` | [`secondary-2.json`](secondary-2.json); `secondary/1` read for one release ([`secondary-1.json`](secondary-1.json)) | `character-autorig` `secondary_chains.py` | an engine plugin (today `unity-dev`: `unity-rigged-character` `SecondarySpec`, `SecondaryMotionSetup`) |
+| A layered 2D character's `rig2d.json` | [`rig2d-1.json`](rig2d-1.json) | `comfyui-asset-generation` `layer_split.py split` | an engine plugin (today `unity-dev`: `unity-2d-animation` `AutoRig2D`) |
 | The rig exam's files (`NAME.truth.json`, `fault.json`, `exam.json`) | [`exam-1.json`](exam-1.json) | `character-autorig` `rig_exam.py` (`reference`, `faults`, `score`), `rig_exam_blender.py` (`cast`) | `rig_exam.py score`, `bench` |
 | One version's rig readings, `<label>.bench.json` | [`bench-1.json`](bench-1.json) | `character-autorig` `rig_exam.py bench` | `rig_exam.py compare` |
 | A pre-review of one review sheet `NAME.review.json` | [`review-1.json`](review-1.json) | `codex-visual` `prereview.py` (`new`, `answer`, `check`) | `prereview.py check`, `registry_ingest.py` |
 | A rest skeleton (`<fbx>.skeleton.json`, `contract_map.py contract/bvh --out`) | [`skeleton-1.json`](skeleton-1.json) | `blender-retarget` `contract_map.py contract`, `bvh`, `brt_arp.py` `pipeline`/`export`; `humanoid-motion` `twocam/skeleton.py` (`demo_skeleton`) | `contract_map.py map`, `suggest`; `twocam/skeleton.py rig-info` |
+| A role map, contract bone → source bone (`contract_map.py map --map-out`, `suggest --out`, or a person's file) | [`role-map-1.json`](role-map-1.json) | `blender-retarget` `contract_map.py` (`map --map-out`, `suggest`); a person | `contract_map.py map --map`; `character-autorig` `secondary_chains.py`, `deform_gate.py`; `blender-character-rig` `rest_gate.py`, `bcr_rest_bake.py`, `bcr_weight_donor.py`; `humanoid-motion` `twocam/skeleton.py` |
+| Unity's Humanoid map (`contract_map.py map --unity-out`) | [`unity-human-map-1.json`](unity-human-map-1.json) | `blender-retarget` `contract_map.py map --unity-out` | `unity-dev`: `unity-rigged-character` `CharacterHumanoidAvatar` (the `humanMap` of `CharacterImportSettings`) |
+| A rig's bones under one engine's names (`contract_map.py map --godot-out`, `--unreal-out`) | [`bone-names-1.json`](bone-names-1.json) | `blender-retarget` `contract_map.py map`, once that engine's name column is filled (none is yet: both flags refuse) | an engine plugin's importer |
 | One clip's joint positions (`samples.json`, or `.npz` with a JSON `meta`) | [`motion-samples-1.json`](motion-samples-1.json) | `humanoid-motion` `twocam/solve.py --samples-out` (JSON), `contact_bake.py --samples-out` (NPZ) | `blender-retarget` `motion_metrics.py`, `clip_metrics.py`; `contact_bake.py --rig-info`, `--readings` |
 | One generation stage's backend (`backend_config.py resolve STAGE --json`) | [`backends-1.json`](backends-1.json) | `comfyui-asset-generation` `backend_config.py` (`resolve`) | `paint_loop.py`, `part_views.py`, `layer_split.py`, `scene_layers.py`, `portrait_rig.py`, `depth_map.py`, `twocam/film.py`; an agent picking a template or an adapter |
+
+A consumer written as "an engine plugin" is whichever engine plugin imports the file; `unity-dev` is
+today's reader. The asset side writes these files in its own frame and vocabulary, and the engine
+plugin converts on read.
 
 ## frames/1
 
 - **`key_color`** is the declared chroma key that the frames were keyed against: the colour
   picked before generating, in lowercase `#rrggbb`. The fringe and tint checks measure the rim
-  against this colour, on both the Python and the Unity side. `key_painted` is optional and
+  against this colour, on both the Python and the engine side. `key_painted` is optional and
   records the colour the model actually painted. `null` is allowed only when the producer was told
   explicitly that the art was never keyed (native alpha). A reader then skips the fringe check and
   prints that it did. It never treats `null` as a pass.
@@ -41,16 +48,17 @@ misread the file. Adding an optional key does not need a new version.
 - **PPU rule:** `PPU = reference_core_height_px / the character's height in world units`, with one
   PPU for every set of the character. The core height is measured on the written files, so a pixel
   set's upscale factor F (`pixel.block_px`) is already included. For pixel art, choose the world
-  height so that `PPU / block_px` is a whole number: the art-pixel PPU that the tiles and the Pixel
-  Perfect Camera use.
-- **Pivot:** `pivot_norm` `[x, y]` is a fraction of the canvas measured from its bottom-left,
-  which is Unity's own sprite-pivot convention. The importer sets `SpriteAlignment.Custom` with
-  `spritePivot = pivot_norm` on every frame, and the feet then sit at `transform.position`.
-  `pivot` (`bottom-center`, `center` or `foot-center`) is only a coarse statement kept for older
-  readers.
-- **`loop`** is always written, because a typed reader such as `JsonUtility` cannot tell a missing
-  bool from `false`. **`hold_last`** is a bool, default false: true means a one-shot that ends on
-  its last pose and holds it, which implies `loop: false`. It is not a count of frames.
+  height so that `PPU / block_px` is a whole number: the art-pixel PPU that the tiles and a
+  pixel-perfect camera use.
+- **Pivot:** `pivot_norm` `[x, y]` is a fraction of the canvas, origin bottom-left and y up; an
+  engine whose sprite origin is top-left, y down, reads `1 − y`. The importer sets that pivot on
+  every frame, and the feet then sit at the sprite's position (`unity-2d-sprites`:
+  `SpriteAlignment.Custom` with `spritePivot = pivot_norm`). `pivot` (`bottom-center`, `center` or
+  `foot-center`) is only a coarse statement kept for older readers.
+- **`loop`** is always written, because a typed reader, one that fills a fixed class from the file,
+  cannot tell a missing bool from `false`. **`hold_last`** is a bool, default false: true means a
+  one-shot that ends on its last pose and holds it, which implies `loop: false`. It is not a count
+  of frames.
 - **`fps_hint`** sets the clip's frame rate. **`pixel.block_px`** is the integer F. It is present
   only for a pixel set.
 - `register` stays flat, with no object-valued member. `verdict` is the producer's own
@@ -104,15 +112,24 @@ misread the file. Adding an optional key does not need a new version.
   path, then `custom.<k>`, `counts.<k>`, `ready.<k>`, then a top-level field. Every reader carries
   the same pasted `resolve()`, which is kept identical by `tools/shared-blocks`.
 
-## secondary/1
+## secondary/2
 
 - Every bone is named as the FBX exports it. A chain lists `bones` root to tip, each a `cc_` bone;
-  the last is the unweighted tip `cc_<chain>_end.<side>`, since Unity imports no bone tails.
-  `parent` is the exported bone the chain hangs from; `parent_role` is its `HumanBodyBones` name,
-  the fallback on a Humanoid.
+  the last is the unweighted tip `cc_<chain>_end.<side>`, since an FBX carries no bone tails.
+  `parent` is the exported bone the chain hangs from.
+- **Roles are contract roles.** `parent_role`, and a collider's `a_role` and `b_role`, hold the
+  bone's contract role (`Shoulder.L`, `Hips`, `Head`: the bone names of the role-map/1 contract).
+  The key is left out when the bone has no contract role; it never falls back to a raw bone name.
+  A reader uses the role when the name lookup fails, in its engine's own names. In Unity a `.L` or
+  `.R` suffix becomes a `Left` or `Right` prefix, a finger's `1`, `2`, `3` become `Proximal`,
+  `Intermediate`, `Distal` (`Thumb1.L` → `LeftThumbProximal`), `Eye.L` becomes `LeftEye`, and a
+  centre bone keeps its name.
 - Positions are checks, not the source: `joints`, `parent_head` and a sphere's `center` are in
   the skeleton/1 frame (metres, +Z up, facing −Y). A capsule is two bone origins and a radius.
 - `chains: []` is valid: the body has nothing loose, and the rig was left unchanged.
+- **secondary/1** is the previous major: the same file with each role a Unity `HumanBodyBones`
+  name. The Unity reader still reads it for one release, with one `WARN` per file, and the release
+  after removes it. No producer writes it.
 
 ## parts/1
 
@@ -145,25 +162,27 @@ old key. `registry.py ingest` does not: it refuses `ok` at every level (exit 3).
   it is refused (see gate/1).
 - A timeline meta line with `"schema": 1` is read as `timeline/1`.
 
-Only an unstamped file gets this treatment. A file stamped `frames/1`, `gate/1` or
-`timeline/1` that is missing a required key is a producer bug, and the reader fails on it rather
-than warning. A Blender op that reports with zero gates is returning a result, not a gate report:
-it has no `schema` or `pass`, and carries `ok`.
+Only an unstamped file gets this treatment. A file stamped with a contract's previous major gets
+a grace of its own, for one release with one `WARN` per file (today `secondary/1`: see
+secondary/2). A file stamped
+`frames/1`, `gate/1` or `timeline/1` that is missing a required key is a producer bug, and the
+reader fails on it rather than warning. A Blender op that reports with zero gates is returning a
+result, not a gate report: it has no `schema` or `pass`, and carries `ok`.
 
 This reading exists only for files written before the stamps. New files are never written in the
 old dialect.
 
 ## rig2d/1
 
-- **Image pixels, y down**, on the layered file's own canvas; the Unity reader flips y. Arrays are
-  flat (`hx, hy, tx, ty`; `verts` as x, y pairs; `bw` as `i0, w0, i1, w1` per vertex, indices into
-  the part's own `bones`), because `JsonUtility` reads no nested arrays.
+- **Image pixels, y down**, on the layered file's own canvas; a y-up engine's reader flips y. Arrays
+  are flat (`hx, hy, tx, ty`; `verts` as x, y pairs; `bw` as `i0, w0, i1, w1` per vertex, indices
+  into the part's own `bones`), so a typed reader needs no nested arrays.
 - **`layers`** is the layer order, top to bottom, and every name is the PSB layer's name: a renamed
   layer loses its rig, so the auto-rig runs again after any rename.
 - **`view`** is `front` (sides `R`, `L`: the character's own) or `side` (sides `near`, `far`, with
-  `facing` `right` or `left`). **`swaps`** names the layers a Sprite Resolver switches, per
-  category, with one label each: eyes open, half, closed; mouth closed, half, open. The half state is
-  there only when its fill read as one, so a reader takes the labels it finds.
+  `facing` `right` or `left`). **`swaps`** names the layers a reader switches (in Unity, a Sprite
+  Resolver), per category, with one label each: eyes open, half, closed; mouth closed, half, open.
+  The half state is there only when its fill read as one, so a reader takes the labels it finds.
 - **`face`** (optional) is what the head turn and the gaze move, in canvas pixels: `head_w`,
   `max_shift` (the largest shift the split's gate found safe; 0 when the face has no room),
   `parallax` `[{bone, k}]` and `gaze` `[{bone, rx, ry}]`. A parallax bone is translated by
@@ -251,6 +270,22 @@ old dialect.
   `contract_map.py` (it then skips its position gates); `twocam/skeleton.py` refuses a bone without them.
 - `deform` is true for a bone that deforms skin. `brt_arp` sets it from the weights, since the FBX importer
   marks every bone deform.
+
+## role-map/1, unity-human-map/1 and bone-names/1
+
+- **The role map is the contract.** Its vocabulary is the contract's bone names (`Hips`,
+  `UpperArm.L`, `Thumb1.L`, `Jaw`, `Eye.L`, ...: `blender-retarget` → `reference/humanoid-contract.md`).
+  `bones` maps each contract bone to the source rig's bone, or to a list of candidates where the
+  first one present wins; a source name also matches with its namespace stripped.
+- **Engine names are derived from it**, never the other way round. `unity-human-map/1`
+  (`--unity-out`) is the Unity-shaped copy, `{schema, preset, human: [{humanName, boneName}]}`,
+  written byte for byte as before. `bone-names/1` is the one shape for any other engine:
+  `{schema, tool, engine, preset, names: [{role, engine, bone}]}`, with `role` the contract bone,
+  `engine` that engine's bone name and `bone` the source bone, in contract order; a role the engine
+  does not name is left out.
+- **Only the Unity column is filled.** `--godot-out` and `--unreal-out` are reserved: they refuse
+  (exit 1, one line, `engine_names_missing`) and write nothing until their engine's name column is
+  filled.
 
 ## motion-samples/1
 

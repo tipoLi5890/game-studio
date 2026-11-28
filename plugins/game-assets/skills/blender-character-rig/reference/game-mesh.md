@@ -2,8 +2,8 @@
 
 > Part of the `blender-character-rig` skill. Stage S5 of the ship track (skill
 > `game-character-pipeline`): the class's budget is picked first
-> (`unity-3d-models` → `reference/budgets.md`), this file turns the character into a mesh at
-> that budget, and the rig is built once, on that mesh. The preview track rigs the dense
+> (`comfyui-asset-generation` → `reference/budgets.md`), this file turns the character into a
+> mesh at that budget, and the rig is built once, on that mesh. The preview track rigs the dense
 > generated mesh as it is and never ships it.
 
 **Every decimation, retopology and rebake of a mesh that will be skinned happens before
@@ -269,7 +269,7 @@ to QuadriFlow, and `retopo.fallback` says which; the gates are the same either w
 **Blender's Decimate modifier** (Collapse, Triangulate on, Symmetry for a symmetric character) is
 the quick alternative where topology does not deform — a prop on a bone, a hard-surface part.
 Its `ratio` is a fraction of the current **triangles**: `target_tris / triangles`. Which tool for
-which mesh: the table in `unity-3d-models` → `reference/budgets.md`.
+which mesh: the table in `comfyui-asset-generation` → `reference/budgets.md`.
 
 ## The deformation test, and carrying the preview weights
 

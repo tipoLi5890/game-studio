@@ -422,13 +422,13 @@ blender -b --factory-startup -P assemble_parts.py -- ship <c>_parts.glb --eyes <
   the glTF metallic-roughness and occlusion images, or the part's factors) when any part has one.
   `--atlas` 4096 for showcase and PC, 2048 for mobile; default the calibrated budget row's
   `target_tex_px`, else 4096. The FBX carries base colour and normal; Unity imports them at the
-  folder's Max Size: set `maxTextureSize` 4096 in `character-pipeline.json` for a 4096 atlas
-  (`unity-rigged-character` → `reference/textures.md`), or Unity keeps 2048.
+  folder's Max Size: set `maxTextureSize` 4096 in `character-pipeline.json` for a 4096 atlas, or
+  Unity keeps 2048: `unity-rigged-character` (`unity-dev` plugin) → `reference/textures.md`.
 - **UVs.** A face whose corners lie in two UV cells is refused (exit 1: re-unwrap or cut the seam); a
   face wholly in another cell, or a decimated corner just past the edge, comes back into 0..1.
 - **Hair joins by default.** `character-autorig`'s secondary stage finds hair spikes on a fused mesh
-  by the body search, as on the anchor alone, and adds their chains; Unity draws one mesh. So the ship
-  rig runs **without** `--hair`, and H is the full height again (the note above inverts).
+  by the body search, as on the anchor alone, and adds their chains; the engine draws one mesh. So
+  the ship rig runs **without** `--hair`, and H is the full height again (the note above inverts).
   `--separate hair,eyes` keeps those parts as their own objects with the same material, e.g. hair
   bound rigidly by `bind` or eyes bound to the eye bones; each is then one more draw call.
 - **Vertex groups** `part.<part>` stay on the merged mesh in the `.blend`, for a later bind by part.

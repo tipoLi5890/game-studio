@@ -92,7 +92,7 @@ Exit codes: 0 every sequence passes · 1 a hard gate failed · 2 nothing to read
 `--selftest`: 0 every check passed · 1 a check failed.
 
 This is the pipeline measuring its own output. Re-measure the shipped bytes in
-the ENGINE too (`unity-2d-sprites` -> resources/Tests/SpriteFramesAudit.cs): a number
+the ENGINE too (the engine plugin's frame audit, reference/engine-handoff.md): a number
 produced by the tool that wrote the file has a conflict of interest.
 
 Requires Pillow and numpy (codex's imagegen venv has both: ~/.codex/imagegen-venv/bin/python),

@@ -1,0 +1,124 @@
+# Hand-off to an engine — the contract chosen before export, and what crosses it
+
+> Part of the `blender-retarget` skill. How a `brt_*` module is called and what every `run`
+> returns are in `SKILL.md`. Every file below is engine-neutral; the engine plugin today is
+> `unity-dev`, and its import half is
+> `unity-rigged-character` (`unity-dev` plugin) → `reference/blender-handoff.md`. The stage
+> order around both is `game-character-pipeline`'s (S11 export and round trip, S12 engine import).
+
+A retargeted library in Blender is a control rig driving a mesh. An engine needs a runtime
+skeleton, skin on it, and clips keyed on that skeleton. Choose the contract first — which skeleton
+is the runtime one, which file is the animation source, which side owns the hand and prop
+corrections — then export the smallest set that tests it.
+
+## One route: the clips are baked onto the runtime skeleton
+
+The rig exports the deform skeleton and the skin; every clip is baked from the control rig onto
+those deform bones and exported with them. The engine receives clips that already fit the
+character and never retargets them across skeletons. Every correction made in Blender — the rest
+conversion, the wrist, the mapping, the grip — is in every clip; a clip fixed later is re-baked
+and re-exported. Bones outside the humanoid set (a tail, ears) animate as keyed.
+
+Importing the source clip files raw and letting the engine retarget them is not used: the Blender
+corrections are not in those files. Which rig type the engine imports the baked clips as, and what
+its own retargeting would move, is measured on the engine side (the table at the end).
+
+**The other route needs no hand-off from here.** When one pack supplies the motion, the character
+is fitted to the pack's skeleton and the engine plays the purchased files themselves
+(`blender-character-rig` → `reference/fit-to-clip-skeleton.md`). That route is not "importing the
+source clips raw and retargeting in the engine": the skeleton already is the clips' skeleton, so
+nothing is retargeted anywhere. Baking those same clips per character in Blender measured 6.7×
+larger in Unity and carried Blender's reading of late-starting curves
+(`reference/route-bakeoff.md`).
+
+## A control rig is not a runtime skeleton
+
+An Auto-Rig Pro control rig — like any control rig — carries controllers, IK targets, poles and
+mechanism bones beside the deform bones. Exported as it stands, the engine gets hundreds of
+transforms that deform nothing, IK that never evaluates there, and a hierarchy a humanoid mapping
+cannot read.
+
+- Export the deform skeleton only, through the rig's own export path for a humanoid target, and
+  bake the clips onto it. Confirm that exporter's options on the installed version before relying
+  on one; do not carry them over from another rig.
+- Deform-only is right here and wrong for a hand-built rig whose root is non-deform:
+  `blender-character-rig` → `reference/fbx-export.md` keeps `use_armature_deform_only` off for
+  that reason. Either way, check the exported skeleton keeps a single root above the hips.
+- Count the exported bones and read their names. The hips → spine → chest → neck → head chain,
+  and per side the shoulder, upper arm, forearm, hand, thigh, shin and foot, are what a humanoid
+  mapping reads (`reference/humanoid-contract.md`).
+
+## What survives the export
+
+| In Blender | In the FBX | Do instead |
+|---|---|---|
+| a prop parented straight to a hand bone | a child of that bone | expected; confirm in the engine |
+| a prop held by an anchor Empty or a Child Of constraint | the constraint is not written; the Empty arrives as a bare node, and only when empties are exported | parent the prop to the bone for the export, or leave it out and build the socket in the engine |
+| a driver, on a shape key or a bone | nothing | bake it: step through the clip, key the driven value on every frame, remove the driver; or drive the value from game code |
+| bone constraints and IK | sampled into bone keys by the bake | expected; the constraint itself is gone |
+| a shape key, keyed | a BlendShape with a `blendShape.<name>` curve in the clip, only when the exporter writes shape keys | check that option on your exporter version: the stock FBX exporter documents that Apply Modifiers prevents shape keys; then check the engine importer's blend-shape option |
+| a shape held through every clip | — | bake it into the mesh, but only if the open shape is never needed |
+
+A prop is its own mesh, parented at runtime to a hand socket: an empty node — or a socket bone
+exported with the skeleton — under the hand bone, holding the grip offset read in Blender, the
+prop's rest transform relative to that bone. A socket bone in a deform-only export must have its
+**Deform flag on**: the export drops every bone whose flag is off, weighted or not (a socket needs
+the flag, not weights).
+The grip point is the prop's origin, or `brt_grip_local` (a 4x4 in the prop's own space) when the
+origin sits elsewhere: the same point `brt_drift` checks. Swapping, dropping and handing over are
+then game code, not animation.
+
+## Before export
+
+Export the character, the prop, the idle and one action (`GateLatchSwing`) before the library.
+Before any export:
+
+- **The prop stays in the hand across every clip**: `brt_drift`, `drift.max_drift` (position) and
+  `drift.max_rotation` (angle), with `per_action` and `per_action_rotation` naming the clip that
+  slips.
+- **Pack only what is used.** Images no material uses can point at paths that do not exist on this
+  machine, and `pack_all` then fails on them. Remove or report the images without users, then pack
+  the textures the character and the prop use.
+- **The saved .blend passes `brt_audit`** from the host shell: exit 0 on `audit.expect_matches`
+  (an `--expect` that includes `"images_without_users": 0` and `"images_unpacked": 0`) and
+  `audit.props_parented` (`--props`: the anchor's parent and bone, the prop's parent). Exit 1 is a
+  failed gate; exit 2 is refused input, such as an empty `--expect`. Its one `BRT_AUDIT_JSON` line
+  holds the metrics; `actions` counts only the library's registered actions.
+
+All of these read the file as Blender plays it; none reads the FBX.
+
+## Back into Blender
+
+Re-import the exported files and read bone names and parents, scale 1, weights (groups present, at
+most 4 influences, nothing unweighted) and each action's frame range. `blender-character-rig` →
+`reference/fbx-export.md` runs it as snapshot → export → re-import → gate. Then the engine's import
+checks, in a throwaway project first (the table at the end), and only then the whole library.
+
+## What retargeted clips do not know
+
+Retargeting moves a pose from one skeleton to another. It knows nothing of the game.
+
+- **Contact and timing**: when the swing meets the latch, where the latch is, which way the face
+  points. Events and windows in the engine's animation states; the target's position comes from
+  the game.
+- **Reach**: a different body puts the hand somewhere else. Hand IK toward a target is a runtime
+  layer in the engine.
+- **Feet**: no planting on uneven ground. Foot IK and grounding run in the engine.
+- **A second actor**: a two-person clip needs two characters, their relative placement and one
+  shared clock — not two clips played one after the other.
+- **The budget**: a dense generated mesh needs LODs, retopology and rebaked maps for the target
+  platform, and no triangle count fits every game. Retopology or decimation after skinning breaks
+  the weight backups (`reference/weight-repair.md`) and the UV match of the baked maps: plan it
+  once the skeleton and the movement are proven in the engine, before rigging the final asset.
+
+## Hand-off to an engine
+
+| Artefact | Contract | What the engine does | `unity-dev` skill |
+|---|---|---|---|
+| The body FBX: the deform skeleton and its skin, at rest | the humanoid contract (`reference/humanoid-contract.md`); deform bones only, one root above the hips, scale 1, at most 4 influences; read back in Blender first | imports it with a rig type that plays the Blender pose as baked; checks scale, axes and bones against Blender | `unity-rigged-character` → `reference/blender-handoff.md`, `reference/unity-import.md` |
+| The clips, baked onto the deform skeleton | one route for the whole library; in place by default (`reference/clip-sources.md`); each action's name from the call's result | sets each clip's loop, root motion and events; decides who moves the character | `unity-animation` → `reference/root-motion.md`, `reference/events-and-windows.md`; `unity-3d-controller` |
+| The role map and the names derived from it | `role-map/1` (`contract_map.py --map-out`); the Unity column as `unity-human-map/1` (`--unity-out`) | builds a humanoid map from it only when the game needs humanoid features | `unity-rigged-character` → `reference/blender-handoff.md` |
+| A held prop | its own mesh; a socket bone with its Deform flag on, or the grip offset read in Blender; `brt_drift` within tolerance on every clip | keeps it on a hand socket at runtime; swapping and dropping are game code | `unity-rigged-character` → `reference/unity-import.md` |
+| The materials the FBX carries | base colour, normal, metallic and roughness maps, packed in the .blend and carried in the FBX | rebuilds the maps its importer leaves unbound | `unity-rigged-character` → `reference/textures.md` |
+| What the clips do not know: contact, reach, feet | — | events and windows, hand and foot IK, grounding, at runtime | `unity-animation` → `reference/ik-and-rigging.md`; `unity-3d-controller` → `reference/grounding-and-slopes.md` |
+| The library in play | the idle and one action proved before the rest | proves the clips play in the running game | `unity-debug` |

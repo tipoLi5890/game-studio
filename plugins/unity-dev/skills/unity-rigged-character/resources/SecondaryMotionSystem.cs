@@ -4,7 +4,7 @@
 //
 // Put it on the GameObject that holds the Animator (the model, under the prefab's Rig child), not
 // on the gameplay root: lengths and radii are in the model's units and scale with it.
-// SecondaryMotionSetup (Editor) adds it, the chains and the colliders from a secondary/1 file.
+// SecondaryMotionSetup (Editor) adds it, the chains and the colliders from a secondary/2 file.
 //
 // Needs Optimize Game Objects OFF on the model: with it on, the bones are not the transforms
 // that skin the mesh, so writing them moves nothing. It checks Animator.hasTransformHierarchy

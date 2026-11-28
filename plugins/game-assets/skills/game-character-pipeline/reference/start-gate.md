@@ -19,7 +19,7 @@ paid cloud mesh enters only through the upgrade track below, chosen by a person 
 ## 2. The route
 
 The route decides the art (pose, fingers, one piece or many), so it comes before S1. The full
-table, and what each route hands Unity: `reference/routes.md`. In short:
+table, and what each route hands the engine: `reference/routes.md`. In short:
 
 - **A standard adult humanoid** (the default): rigged locally onto the humanoid contract by
   `character-autorig`, clips from `humanoid-motion` or a pack retarget.
@@ -34,8 +34,9 @@ table, and what each route hands Unity: `reference/routes.md`. In short:
 - **One clip pack supplies every motion**: the fit route, the pack's skeleton fitted to the mesh.
 
 Rigging is always local. No cloud rigging service (an image-to-3D service's auto-rig, Mixamo) is a
-route of this pipeline: an FBX from one can still be imported (`unity-rigged-character` →
-`reference/mixamo-route.md`), but it has passed none of S6's gates and is not shipped through them.
+route of this pipeline: an FBX from one can still be imported in Unity,
+`unity-rigged-character` → `reference/mixamo-route.md` (`unity-dev` plugin), but it has passed
+none of S6's gates and is not shipped through them.
 
 ## 3. The track
 
@@ -48,8 +49,8 @@ route of this pipeline: an FBX from one can still be imported (`unity-rigged-cha
 **Preview into ship.** A preview that turns into the shipping character goes back to S0 and S5
 and is rigged again; its rig, weights, wrist correction and grip do not carry over (S5 may borrow
 its weights as a starting point — `blender-character-rig` → `reference/game-mesh.md`). The preview
-track ends in a timed gameplay preview and reel: `unity-game-brief` →
-`reference/preview-before-code.md`.
+track ends in a timed gameplay preview and reel in the engine (in Unity: `unity-game-brief` →
+`reference/preview-before-code.md`).
 
 ## 4. The upgrade track
 
@@ -77,7 +78,7 @@ character and decides to pay for a better mesh.
    mesh, then S11 and S12 as usual. A clip that looks wrong on the new mesh is a skin or mesh
    defect (S10 names the layer), not a reason to re-make the clip.
 6. **The ledger.** `stale` names every record downstream of the old mesh; the new rig, the FBX and
-   the Unity screenshot are recorded and approved again.
+   the engine screenshot are recorded and approved again.
 
 ## 5. The parts tier
 
@@ -115,7 +116,7 @@ joint positions and every clip made for the demo.
 - Tier `fine`: `assemble_parts.py hands` attaches both hands into a folder of its own, then
   `eye_fit.py fit` cuts the painted eyes out and writes `<c>_eyes.glb` (in that order: `hands`
   rewrites `<c>_rig.glb`). S6 adds `--eyes <c>_eyes.glb --facial`: each eyeball is bound to its eye
-  bone (Unity's LeftEye / RightEye) after the hair (`blender-character-rig` →
+  bone (the contract's Eye.L / Eye.R) after the hair (`blender-character-rig` →
   `reference/part-assembly.md` §6–7).
 - The markers measure the rig mesh, which has no hair: the height is the skull top, and spiky
   hair no longer lifts the shoulders and hips.
@@ -126,7 +127,7 @@ joint positions and every clip made for the demo.
 - On the ship track the parts merge into one mesh, one material and one atlas per map before S6
   (`assemble_parts.py ship`: `blender-character-rig` → `reference/part-assembly.md` §8), and that
   mesh is rigged once, hair included, without `--hair`; each part's triangles are checked against
-  its `budget_share` (`unity-3d-models` → `reference/budgets.md`, A character in parts).
+  its `budget_share` (`comfyui-asset-generation` → `reference/budgets.md`, A character in parts).
 
 **From `whole` to `three` later.** The approved anchor stays: make the plan from it, the head
 views and job, S3b on the head, then re-enter at S3c and S6 (a new rig on the same contract).

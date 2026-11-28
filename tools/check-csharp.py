@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Static C# rules the Unity compiler only reports inside a project, or only in a player build.
 
-Every *.cs under a plugin's skills/ is copied into someone's Assets/ folder as shipped, so three mistakes
-cost that person a broken project without any error here:
+Every *.cs under the skills/ of a Unity engine plugin (KIND `engine unity`) is copied into someone's
+Assets/ folder as shipped, so three mistakes cost that person a broken project without any error here
+(C# in any other plugin is not Unity code; it is counted and skipped):
 
   a  A top-level, non-abstract, non-generic class that derives (directly, or through another
      class in these skills) from MonoBehaviour, ScriptableObject or one of their Unity
@@ -219,8 +220,18 @@ def is_test(parsed: dict) -> bool:
     return bool(re.search(r'^\s*using\s+NUnit\.Framework\s*;', parsed['text'], re.M))
 
 
+ENGINE = 'unity'
+
+
+def cs_files(engine_match: bool) -> list:
+    """The *.cs under the skills of the plugins whose engine is (or, False: is not) ENGINE."""
+    return sorted(f for p in plugins.plugins() if (p.engine == ENGINE) == engine_match
+                  for d in p.skill_dirs() for f in d.rglob('*.cs'))
+
+
 def collect() -> dict:
-    return {p: parse(p) for p in sorted(f for d in plugins.skill_dirs() for f in d.rglob('*.cs'))}
+    """{path: parsed} of the C# in Unity engine plugins; the rules hold only there."""
+    return {p: parse(p) for p in cs_files(True)}
 
 
 def global_types(files: dict) -> list:
@@ -356,8 +367,10 @@ def main() -> int:
             print(f'     {e}')
         bad += len(errs)
     ntypes = sum(len(f['types']) for f in files.values())
+    others = cs_files(False)
     print(f'{len(files)} C# files, {ntypes} top-level types, {len(rows)} global; '
-          f'{"all rules hold" if not bad else f"{bad} problem(s)"}')
+          f'{"all rules hold" if not bad else f"{bad} problem(s)"}; '
+          f'skipped {len(others)} .cs file(s) in plugins whose engine is not {ENGINE}')
     return 2 if bad else 0
 
 

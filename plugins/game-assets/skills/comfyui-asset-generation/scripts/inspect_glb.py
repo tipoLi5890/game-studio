@@ -44,8 +44,8 @@ bound that is not a finite number prints as null.
 
 --budgets FILE --class CLASS reads that class's row of the `3D budgets` table
 in FILE (the project's ART_DIRECTION.md: the first table under a heading named
-"3D budgets" whose first column is `class`). The default rows live in skill
-unity-3d-models, reference/budgets.md; a project copies them into its own file,
+"3D budgets" whose first column is `class`). The default rows live in this
+skill's reference/budgets.md; a project copies them into its own file,
 and this script reads no other. FILE without that table: reported only, with a
 warning. A class the table does not list, a numeric cell that is not a plain
 number, or a `calibrated` cell that is neither a YYYY-MM-DD date nor `-`: exit 2.
@@ -384,7 +384,7 @@ def inspect(path: Path, args: argparse.Namespace, budget: dict | None = None,
     calibrated = budget is not None and budget.get("calibrated") is not None
     if budget is not None and not calibrated:
         warnings.append(f"class {cls}: its 3D budgets row is not calibrated, so it is reported, not "
-                        "gated; set its budget (unity-3d-models reference/budgets.md) or pass "
+                        "gated; set its budget (comfyui-asset-generation reference/budgets.md) or pass "
                         "explicit limits")
 
     def from_class(column, flag):

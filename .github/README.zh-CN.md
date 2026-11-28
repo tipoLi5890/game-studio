@@ -27,7 +27,7 @@
 | “跑者的跳跃有时候按了没反应。” | `unity-input` 在 `Update` 里锁存每一次按键，在 `FixedUpdate` 里只消费一次，再用一个 journey 测试证明按一次就只跳一次 |
 | “哨兵隔着墙也能看见跑者。” | `unity-game-ai` 用距离、角度和一次视线射线检测搭出视野锥；一个 journey 证明哨兵看见之后才开始追 |
 | “第三个拾取物刷出来的时候会卡一下。” | `unity-profiling` 以 90 帧为一个窗口对那一刻采样（中位数、p95、最差值），读取工作量和 GC 计数器，并对比改动前后 |
-| “把这张跑者的画稿做成能在 Unity 里跑起来的角色。” | `game-character-pipeline` 先定下质量目标和路线，再把 S0–S13 各阶段——多视图、3D、绑骨、动作、导入——交给各自负责的 skill，每一步都有闸门 |
+| “把这张跑者的画稿做成能在 Unity 里跑起来的角色。” | `game-character-pipeline` 先定下质量目标和路线，再把 S0–S13 各阶段——多视图、3D、绑骨、动作、导入引擎——交给各自负责的 skill，每一步都有闸门 |
 | “给哨兵绑骨，他穿长大衣。” | `character-autorig` 走裙装路线：沿着大衣里的每条腿找到胯下，把大衣的权重分给臀部和两条大腿，深蹲时大衣若在两腿之间撕开，绑骨就判定不通过 |
 | “写代码之前，先让我看看这趟送快递玩起来是什么样。” | `unity-game-brief` 用游戏自己的规则常量生成一段定时的模拟游玩预览，每个音效都记入日志 |
 | “拿这张跑者的静态图给我做个走路循环。” | `sprite-from-video` 让视频模型把这张静态图原地走起来，每一帧都按模型实际画出的那种绿幕颜色来抠像，靠测量找出循环，再输出画布大小一致的逐帧图和 `frames.json` |
@@ -277,7 +277,7 @@ flowchart LR
   skill 负责分派任何玩法、UI、角色或后端需求。
 - **跑的是代码，不是建议**：130 多个 Python 脚本、200 多个 C# 文件和 50 多个模板，直接复制进你的项目，不用照着笔记重敲。
 - **拿出证据**：每个方法最后都有一项你能读懂的检查，比如探针快照、journey 测试、重新导入的 FBX、设备日志。
-- **占用上下文少，各 plugin 自成一体**：`SKILL.md` 只负责路由，深入的内容等情况需要时才加载。skill 之间通过各自的 Scope 段落互相交接，`game-assets` 则在 `Hand-off to an engine` 段落把与引擎无关的文件交给引擎 plugin。两个 plugin 彼此都不是必需的，代码也不会跨 plugin 调用：闸门会拦下。少数绑骨与动作脚本会调用同一个 plugin 内相邻 skill 的脚本，清单见 [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt)，所以那个 plugin 要整个装。
+- **占用上下文少，各 plugin 自成一体**：`SKILL.md` 只负责路由，深入的内容等情况需要时才加载。skill 之间通过各自的 Scope 段落互相交接，`game-assets` 的每个 skill 则通过自己的 `reference/engine-handoff.md`（一张说明什么交到哪里的表）把与引擎无关的文件交给引擎 plugin。两个 plugin 彼此都不是必需的，代码也不会跨 plugin 调用：闸门会拦下。少数绑骨与动作脚本会调用同一个 plugin 内相邻 skill 的脚本，清单见 [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt)，所以那个 plugin 要整个装。
 
 ## Skill 一览
 

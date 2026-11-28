@@ -72,6 +72,7 @@ the item at a stand-in image to turn the cell green.
   decision that rests on numbers (a mesh QA, a preset comparison) goes through
   `contact_sheet.py --require` (`reference/review-sheets.md`).
 - **Not proof of gameplay.** A polished `game_screens` page shows intent, not timing; motion is
-  judged on a preview built from the same images (`unity-game-brief` → `scripts/preview_compose.py`).
+  judged on a preview built from the same images:
+  `unity-game-brief` (`unity-dev` plugin) → `reference/preview-before-code.md`.
 - **Not the manifest.** `manifest.md` and an asset ledger stay the registry; `overview.json` records
   which bytes a page showed, so a ledger may link to it.

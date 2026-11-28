@@ -92,7 +92,7 @@ GPU, not promises; time the first 100 samples and the first epoch on a new machi
 
 Stages 1, 2, 5 and 6 run once per character; 3, 4, 7–10 and 12 once per move, 11 once per move with
 a held prop, 13 once per walk or run.
-After them the back half continues in `reference/pipeline.md` (FBX, Unity, the record); the motion is
+After them the back half continues in `reference/pipeline.md` (FBX, the engine import, the record); the motion is
 already on the character's own skeleton, so no retarget. Every stage prints one JSON summary and
 exits 0 when every step passed, 2 when a gate failed (capture and bake carry on, so the overlay, fit
 and GLB are there to read; `prop` stops at a failed track with the free fit back in place and carries

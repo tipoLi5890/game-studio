@@ -59,6 +59,7 @@ SELFTESTS = [
     ('blender-retarget/scripts/motion_metrics.py', ['--selftest'], ['numpy']),
     ('blender-retarget/scripts/tests/test_arp_clip.py', [], ['bpy', 'numpy']),
     ('blender-retarget/scripts/tests/test_arp_export.py', [], ['bpy', 'numpy']),
+    ('blender-retarget/scripts/tests/test_arp_export_engines.py', [], ['bpy', 'numpy']),
     ('blender-retarget/scripts/tests/test_audit_exit.py', [], ['bpy', 'numpy']),
     ('blender-retarget/scripts/tests/test_blender_common.py', [], ['bpy', 'numpy']),
     ('blender-retarget/scripts/tests/test_drift_rotation.py', [], ['bpy', 'numpy']),

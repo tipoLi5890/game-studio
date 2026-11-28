@@ -81,8 +81,7 @@ These are generation settings — a face target, the remesh resolution that hold
 size — and none of them is a budget. File size is mostly the textures and moves with the input
 more than with the face target. 70000 is the templates' default, not "the character budget", and
 700000 is not "the quality setting": they are rungs of one ladder. What a class of asset may cost
-is its `3D budgets` row, chosen by comparing these presets in the game: `unity-3d-models` →
-`reference/budgets.md`.
+is its `3D budgets` row, chosen by comparing these presets in the game: `reference/budgets.md`.
 
 - **Generate each preset once and compare.** Run time barely depends on the face count — a
   700000-face run takes about as long as a 20000-face one (e.g. 90 s against 80 s on one
@@ -94,7 +93,7 @@ is its `3D budgets` row, chosen by comparing these presets in the game: `unity-3
   workflow's full settings add `--set 196.padding=1 --set 233.bias=0.01 --set 224.resolution=2048`,
   then confirm with `graph_diff.py` that nothing else differs.
 - A character that will be rigged: generate the ladder up to Showcase; the preset that ships is
-  the `character` row's (`unity-3d-models` → `reference/budgets.md`). The visible surface gets
+  the `character` row's (`reference/budgets.md`). The visible surface gets
   half the triangles, and a joint that bends needs them: below Large, look at the joints in an
   extreme pose before accepting a rung, and a rung that deforms badly goes to route B of
   `blender-character-rig` → `reference/game-mesh.md`. A preview rig takes the template's mesh

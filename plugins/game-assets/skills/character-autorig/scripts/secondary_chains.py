@@ -5,8 +5,8 @@ An image-to-3D character is one shell: the hood, the bag, the jacket hem, the sh
 hair spikes are not separate meshes, so there is no cloth to simulate. This finds those regions on
 the bound mesh, adds a short chain of plain `cc_` bones for each (parented to the contract bone it
 hangs from, plus an unweighted tip bone), gives each chain a share of the existing skin weights
-inside its region only, sizes body colliders, and writes `secondary/1` for the Unity spring
-runtime (unity-rigged-character SecondaryMotionSetup). Auto-Rig Pro's exporter keeps any bone
+inside its region only, sizes body colliders, and writes `secondary/2` for an engine's spring
+runtime (unity-dev: unity-rigged-character SecondaryMotionSetup). Auto-Rig Pro's exporter keeps any bone
 named `cc_*` as a deform custom bone with its name and parent, so the rig's bind (and any weight
 repair) is kept: no Match to Rig, no rebind.
 
@@ -126,8 +126,9 @@ Gates (gate/1 report, each failing one makes exit 2):
 With no chain found, no bone is added and nothing is exported: the rig and its FBX stay as they were.
 
 Writes: --save the rig with the chains; --fbx through brt_arp `export` (Unity, humanoid, c_traj
-root) and its <fbx>.skeleton.json; --out secondary/1 (bones as exported, joints and parent_head in
-the skeleton/1 frame); --render before/after pictures. Then, outside Blender: contract_map.py map
+root) and its <fbx>.skeleton.json; --out secondary/2 (bones as exported; parent_role, a_role and b_role
+the contract role, left out for a bone without one; joints and parent_head in the skeleton/1 frame);
+--render before/after pictures. Then, outside Blender: contract_map.py map
 <skeleton> --map arp --require contract (cc_ bones are extras) and deform_gate.py --fbx <fbx> --map
 <contract>, which reads the bones the chains hang from as without them. autorig.py's `secondary`
 stage runs all three.
@@ -208,11 +209,14 @@ OUTER_SIDE = 0.6      # hair, on the outer envelope: skin facing sideways when |
 SPIKE_OUTER = 0.24    # hair: share of a spike's skin on the outer envelope (seen from the head centre) facing sideways;
                       # a crown (a cap, a helmet) is a smooth dome there, its side-facing skin hidden under the rim
 SHORTS_PAIR = 0.03    # shorts hem: both legs find it within this height (x H), or neither leg is a shorts hem
-HUMAN = {"Hips": "Hips", "Spine": "Spine", "Chest": "Chest", "UpperChest": "UpperChest", "Neck": "Neck",
-         "Head": "Head"}
-for _S, _w in (("L", "Left"), ("R", "Right")):
-    for _r in LIMB_ROLES:
-        HUMAN[f"{_r}.{_S}"] = _w + _r
+# the contract roles this script reads (load_roles keeps only these) and writes as parent_role, a_role, b_role
+HUMAN = ("Hips", "Spine", "Chest", "UpperChest", "Neck", "Head") + tuple(
+    f"{_r}.{_S}" for _S in ("L", "R") for _r in LIMB_ROLES)
+
+
+def role_keys(**roles):
+    """Each key with its bone's contract role; a key whose bone has no contract role is left out."""
+    return {k: r for k, r in roles.items() if r in HUMAN}
 
 
 class Refused(Exception):
@@ -1525,7 +1529,7 @@ def size_colliders(body, chains, heads):
             radius = float(np.quantile(d, 0.2))
             if hair:
                 radius = min(radius, min(c["r_root"] for c in hair))
-            cols[name] = dict(name=name, shape="sphere", a=a, a_role=HUMAN.get(ra, ra), center=r6(centre),
+            cols[name] = dict(name=name, shape="sphere", a=a, **role_keys(a_role=ra), center=r6(centre),
                               radius=radius, _A=centre, _B=centre)
             continue
         B = np.asarray(heads[b])
@@ -1535,7 +1539,7 @@ def size_colliders(body, chains, heads):
             continue
         radius = float(np.quantile(d[mid], 0.3))
         inset = 0.1 if name.startswith("UpperLeg") else 0.0
-        cols[name] = dict(name=name, shape="capsule", a=a, b=b, a_role=HUMAN.get(ra, ra), b_role=HUMAN.get(rb, rb),
+        cols[name] = dict(name=name, shape="capsule", a=a, b=b, **role_keys(a_role=ra, b_role=rb),
                           inset=inset, radius=radius, _A=A + (B - A) * inset, _B=B - (B - A) * inset)
     for ch in chains:
         group = list(KINDS[ch["kind"]]["colliders"])
@@ -1602,7 +1606,7 @@ def back_sphere(body, ch, cols, heads, report):
         c = c + np.array([reach - 1e-4, 0.0])
     centre = np.array([J[:, 0].mean(), c[0], c[1]])
     name = "Back" if "Back" not in cols else f"Back.{ch['name']}"
-    cols[name] = dict(name=name, shape="sphere", a=a, a_role=HUMAN.get("UpperChest"), center=r6(centre), radius=R,
+    cols[name] = dict(name=name, shape="sphere", a=a, **role_keys(a_role="UpperChest"), center=r6(centre), radius=R,
                       _A=centre, _B=centre)
     ch["colliders"].append(name)
     report.setdefault("added", []).append([name, ch["name"]])
@@ -1614,7 +1618,7 @@ def secondary_json(name, chains, cols, heads, stats):
         k = KINDS[ch["kind"]]
         out_chains.append({
             "name": ch["name"], "kind": ch["kind"], "parent": ch["parent_bone"],
-            "parent_role": HUMAN.get(ch["parent"], ch["parent"]), "bones": ch["bones"],
+            **role_keys(parent_role=ch["parent"]), "bones": ch["bones"],
             "joints": [r6(j) for j in ch["joints"]],
             "parent_head": r6(heads[ch["parent_bone"]]) if ch["parent_bone"] in heads else None,
             "radius": round(k["radius"] * stats["H"], 4), "stiffness": k["stiffness"], "drag": k["drag"],
@@ -1629,7 +1633,7 @@ def secondary_json(name, chains, cols, heads, stats):
         if d.get("inset") == 0.0:
             del d["inset"]
         out_cols.append(d)
-    return {"schema": "secondary/1", "tool": TOOL,
+    return {"schema": "secondary/2", "tool": TOOL,
             "producer": {"skill": "character-autorig", "script": TOOL},
             "character": name, "units": "m", "up": "+Z", "forward": "-Y",
             "chains": out_chains, "colliders": out_cols}
@@ -2301,9 +2305,20 @@ def selftest(a):
         "shell: no hood, one bag, a hem ring of >= 4, 3 shorts chains per leg, >= 3 hair chains":
             found.get("hood") == [] and len(found.get("bag", [])) == 1 and len(found.get("hem", [])) >= 4
             and len(found.get("shorts_hem", [])) == 6 and len(found.get("hair", [])) >= 3,
-        "shell: secondary/1 written, every chain ends in its tip bone":
-            spec.get("schema") == "secondary/1" and spec["chains"]
+        "shell: secondary/2 written, every chain ends in its tip bone":
+            spec.get("schema") == "secondary/2" and spec["chains"]
             and all(c["bones"][-1].startswith(f"cc_{c['name']}_end.") for c in spec["chains"]),
+        "shell: every chain's parent_role and every collider's a_role/b_role is a contract bone name (a shorts "
+        "chain hangs from UpperLeg.L/R, the left thigh capsule runs UpperLeg.L -> LowerLeg.L, no Left/Right name)":
+            spec.get("chains") and spec.get("colliders")
+            and all(c.get("parent_role") in HUMAN for c in spec["chains"])
+            and all(c.get("a_role") in HUMAN and (c["shape"] == "sphere" or c.get("b_role") in HUMAN)
+                    for c in spec["colliders"])
+            and shorts and all(c["parent_role"] in ("UpperLeg.L", "UpperLeg.R") for c in shorts)
+            and any(c["name"] == "UpperLeg.L" and c["a_role"] == "UpperLeg.L" and c["b_role"] == "LowerLeg.L"
+                    for c in spec["colliders"])
+            and not any(str(v).startswith(("Left", "Right")) for c in spec["chains"] + spec["colliders"]
+                        for k, v in c.items() if k.endswith("_role")),
         "shell: each shorts hem tests both thighs, its own included":
             len(shorts) == 6 and all(sorted(c["colliders"]) == ["UpperLeg.L", "UpperLeg.R"] or
                                      any(d[0] == c["name"] for d in rep["colliders"]["dropped"]) for c in shorts),
@@ -2352,8 +2367,8 @@ def selftest(a):
     out = os.path.join(tmp, "Plain.secondary.json")
     rep, code = run(args("--mesh", body_obj.name, "--map", roles, "--out", out))
     spec = json.load(open(out, encoding="utf-8")) if os.path.exists(out) else {}
-    checks["a plain body: no chain, no bone added, an empty secondary/1, exit 0"] = (
-        code == 0 and rep.get("chains") == [] and spec.get("chains") == []
+    checks["a plain body: no chain, no bone added, an empty secondary/2, exit 0"] = (
+        code == 0 and rep.get("chains") == [] and spec.get("chains") == [] and spec.get("schema") == "secondary/2"
         and not any(b.name.startswith("cc_") for b in body_obj.parent.data.bones)
         and "skipped" in rep.get("export", {}))
     if spec:
@@ -2414,6 +2429,16 @@ def selftest(a):
     checks["hood: a Back sphere on UpperChest, centre in front, every joint below the root outside it by < 1 cm"] = (
         b is not None and hood["colliders"] == ["Back"] and b["center"][1] < 0.095 - 0.5 * b["radius"]
         and all(0 <= g < 0.01 for g in gap))
+    # 7b a bone with no contract role: its role key is left out, never filled with the bone's own name
+    loose = {"name": "tag1", "kind": "strap", "parent": "c_prop", "parent_bone": "c_prop",
+             "bones": ["cc_tag1_01.x", "cc_tag1_end.x"], "joints": [[0.0, 0.1, 1.2], [0.0, 0.12, 1.1]]}
+    caps = {"Hips": {"name": "Hips", "shape": "capsule", "a": "thigh_stretch.l", "b": "c_prop",
+                     **role_keys(a_role="UpperLeg.L", b_role="c_prop"), "radius": 0.1}}
+    doc7 = secondary_json("Courier", [loose], caps, {}, {"H": 1.75, "weighted": {}})
+    checks["a chain or collider bone without a contract role: parent_role / b_role left out, a_role kept, "
+           "secondary/2"] = (
+        doc7["schema"] == "secondary/2" and "parent_role" not in doc7["chains"][0]
+        and doc7["colliders"][0].get("a_role") == "UpperLeg.L" and "b_role" not in doc7["colliders"][0])
     # 8 the bag's border: a smooth fade from outside the bulge into it, not one edge from full share to none
     line = np.c_[np.linspace(0, 0.2, 201), np.zeros(201), np.zeros(201)]
     core = line[:, 0] >= 0.1

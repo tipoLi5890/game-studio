@@ -1,4 +1,4 @@
-# The pipeline — still → canvas → clip → keyed frames → cut → Unity
+# The pipeline — still → canvas → clip → keyed frames → cut → engine
 
 Five stages, each with a gate. The worked example throughout is the courier-run **runner**: one
 approved side-view still on a green key becomes `runner_walk` (a loop) and `runner_launch` (the
@@ -177,11 +177,12 @@ strides, look at the wrap. Exit 3 writes frames with `verdict.ok: false` and nam
 ## 7. Stage 5 — hand off
 
 The frame folder `out/runner_walk/` holds `runner_walk_000.png …` and `frames.json`; the preview
-and report sit beside it, so the folder can be copied under `Assets/` as it is.
+and report sit beside it, so the folder can be copied into the engine project as it is. What each
+engine does with it: `reference/engine-handoff.md`.
 
-- **Unity** — `unity-2d-sprites` → `reference/sprite-animation.md`: copy the folder under
-  `Assets/`. `resources/Editor/FramesJsonImporter.cs` imports the frames from `frames.json`
-  (frames/1): one pivot for every frame from `pivot_norm`, and PPU =
+- **Unity** — `unity-2d-sprites` (`unity-dev` plugin) → `reference/sprite-animation.md`: copy the
+  folder under `Assets/`. `resources/Editor/FramesJsonImporter.cs` imports the frames from
+  `frames.json` (frames/1): one pivot for every frame from `pivot_norm`, and PPU =
   `register.reference_core_height_px` / the character's height in world units, one PPU for every
   set of the character. Then `resources/Editor/SheetToAnimationClip.cs` builds the clip, taking
   `fps_hint`, `loop` and `hold_last` from the same file:

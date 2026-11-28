@@ -57,7 +57,7 @@ jaw_open when deform_gate knows that pose, the markers carry the face and the co
 secondary (last, after the repair; --no-secondary skips it): secondary_chains.py on the rig to take on (the
 passing or kept repair's repair/aN/NAME_arp.blend, else rig/NAME_arp.blend; run alone, the newest autorig.deform.json or
 autorig.all.json says which) with the contract report as --map, writing secondary/NAME_sec.blend, NAME.fbx (the
-brt_arp export), NAME.secondary.json (secondary/1) and NAME.secondary.gate.json; then contract_map.py and
+brt_arp export), NAME.secondary.json (secondary/2) and NAME.secondary.gate.json; then contract_map.py and
 deform_gate.py again on that export (secondary/NAME.contract.json, NAME.deform.json), which deform_gate reads as
 without the chains: the summary's `secondary` block puts both volume readings side by side. A body with nothing
 loose writes an empty chain list and adds no bone; the two re-checks are skipped and the files to take on stay.
@@ -2505,7 +2505,7 @@ elif script in ("assemble_parts.py", "eye_fit.py"):
 elif script == "secondary_chains.py":
     n = int(os.environ.get("FAKE_CHAINS", "2"))
     rep.update(chains=[{"name": f"c{i}"} for i in range(n)], detect={"found": {"hood": ["hood"][:n]}})
-    touch(opt("--out"), json.dumps({"schema": "secondary/1", "chains": []}))
+    touch(opt("--out"), json.dumps({"schema": "secondary/2", "chains": []}))
     if n:
         fbx = opt("--fbx"); touch(fbx); touch(fbx[:-4] + ".skeleton.json", "{}"); touch(opt("--save"))
     touch(opt("--report"), json.dumps(rep))
@@ -3379,7 +3379,7 @@ def selftest() -> int:
               code == 0 and ran == chain + ["inside_repair", "deform_gate.py"] + SEC and r.get("repair", {}).get("result")
               == "passed" and len(att) == 1, code=code, ran=ran, err=r.get("error"))
         sa = trace_argv_all("secondary_chains.py")
-        check("all: secondary opens repair/a1/NAME_arp.blend; the result points at secondary/ and its secondary/1; "
+        check("all: secondary opens repair/a1/NAME_arp.blend; the result points at secondary/ and its secondary/2; "
               "the summary puts both volume readings side by side",
               sa and sa[sa.index("-P") - 1].endswith(os.path.join("repair", "a1", "Runner_arp.blend"))
               and r["result"]["fbx"].endswith(os.path.join("secondary", "Runner.fbx"))
@@ -3556,7 +3556,7 @@ def selftest() -> int:
               and r["result"]["fbx"].endswith(os.path.join("export", "Runner.fbx")), ran=ran)
         code, r, err, ran = real(["all", str(run_dir), str(glb), "--name", "Runner", "--no-smart"], FAKE_DEFORM=clean,
                                  FAKE_CHAINS="0")
-        check("nothing loose: an empty secondary/1, no re-check, the rig's own export is the result, exit 0",
+        check("nothing loose: an empty secondary/2, no re-check, the rig's own export is the result, exit 0",
               code == 0 and ran == [x for x in chain if not x.startswith("arp_smart")] + SEC[:1]
               and r["secondary"]["chains"] == 0 and "volume_loss_max" not in r["secondary"]
               and r["result"]["fbx"].endswith(os.path.join("export", "Runner.fbx"))

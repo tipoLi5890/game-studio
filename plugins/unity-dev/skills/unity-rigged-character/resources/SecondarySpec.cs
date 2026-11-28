@@ -1,7 +1,12 @@
-// SecondarySpec — the secondary/1 hand-off file (<name>.secondary.json, written beside the body FBX
+// SecondarySpec — the secondary/2 hand-off file (<name>.secondary.json, written beside the body FBX
 // by the rig side): the chains of extra cc_ bones, their spring parameters and the body colliders.
 // TryParse reads and checks it; SecondaryMotionSetup (Editor) builds the components from it.
 // Runtime code, no Editor API, so a test or a runtime loader can use it too.
+//
+// Roles (parent_role, a_role, b_role) are contract bone names (Neck, Shoulder.L, Thumb1.R), left out
+// when the bone has none; TryHumanBone turns one into the HumanBodyBones a Humanoid falls back on.
+// A secondary/1 file, whose roles are HumanBodyBones names, still reads for one release: TryParse
+// marks it legacy, and the overload that takes the path logs one [RIGGED-CHAR] WARN for it.
 //
 // A small JSON reader instead of JsonUtility: JsonUtility cannot read the nested `joints` arrays
 // and cannot tell a missing field from a zero (inertia defaults to 1, not 0).
@@ -20,20 +25,78 @@ namespace UnityDev.SecondaryMotion
     [Serializable]
     public sealed class SecondarySpec
     {
-        public const string Stamp = "secondary/1";
+        public const string Stamp = "secondary/2";
+        /// <summary>Read for one release: its roles are HumanBodyBones names, not contract roles.</summary>
+        public const string LegacyStamp = "secondary/1";
 
         public string schema, tool, character;
+        /// <summary>True when the file is secondary/1: roles are HumanBodyBones names.</summary>
+        public bool legacy;
         public SecondaryChainSpec[] chains = new SecondaryChainSpec[0];
         public SecondaryColliderSpec[] colliders = new SecondaryColliderSpec[0];
 
         static readonly string[] Kinds = { "hood", "bag", "hem", "shorts_hem", "hair", "strap", "cloth", "prop" };
 
+        // Contract roles with a HumanBodyBones equivalent (blender-retarget's contract_map.py, Jaw and
+        // the eyes included). Root has none.
+        static readonly string[] CentreRoles = { "Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "Jaw" };
+        static readonly string[] SidedRoles = { "Shoulder", "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot", "Toes", "Eye" };
+        static readonly string[] Fingers = { "Thumb", "Index", "Middle", "Ring", "Little" };
+        static readonly string[] Phalanges = { "Proximal", "Intermediate", "Distal" };
+
         /// <summary>skeleton/1 (x, y, z), +Z up and facing -Y, as Unity model space: (-x, z, -y).</summary>
         public static Vector3 ToUnity(Vector3 skeleton) => new Vector3(-skeleton.x, skeleton.z, -skeleton.y);
 
-        /// <summary>Reads a secondary/1 file. False, with the reason, on a wrong stamp, a chain with
-        /// no bones or no tip, a parameter out of range, or a collider name nobody declares. An empty
-        /// chain list is valid (nothing loose on the body).</summary>
+        /// <summary>The HumanBodyBones a role names, for the Humanoid fallback when a bone name is not
+        /// in the model. secondary/2 (legacy false): a contract role — ".L"/".R" become a Left/Right
+        /// prefix, a finger's 1/2/3 become Proximal/Intermediate/Distal (Thumb1.L is
+        /// LeftThumbProximal), Eye.L is LeftEye, a centre bone keeps its name; Root, a Unity name and
+        /// anything else have none. secondary/1 (legacy true): the role is a HumanBodyBones name.</summary>
+        public static bool TryHumanBone(string role, bool legacy, out HumanBodyBones bone)
+        {
+            bone = HumanBodyBones.LastBone;
+            if (string.IsNullOrEmpty(role)) return false;
+            string name = legacy ? role : HumanName(role);
+            if (name == null) return false;
+            if (!Enum.TryParse(name, out HumanBodyBones hb) || hb == HumanBodyBones.LastBone) return false;
+            bone = hb;
+            return true;
+        }
+
+        /// <summary>A contract role's HumanBodyBones name, or null when it has none.</summary>
+        static string HumanName(string role)
+        {
+            if (Array.IndexOf(CentreRoles, role) >= 0) return role;
+            int dot = role.Length - 2;
+            if (dot < 1 || role[dot] != '.') return null;
+            char sideChar = role[dot + 1];
+            string side = sideChar == 'L' ? "Left" : sideChar == 'R' ? "Right" : null;
+            if (side == null) return null;
+            string limb = role.Substring(0, dot);
+            if (Array.IndexOf(SidedRoles, limb) >= 0) return side + limb;
+            int phalanx = limb[limb.Length - 1] - '1';
+            string finger = limb.Substring(0, limb.Length - 1);
+            if (phalanx < 0 || phalanx >= Phalanges.Length || Array.IndexOf(Fingers, finger) < 0) return null;
+            return side + finger + Phalanges[phalanx];
+        }
+
+        /// <summary>The one line logged for a secondary/1 file.</summary>
+        public static string LegacyWarning(string path) =>
+            "[RIGGED-CHAR] WARN " + path + ": " + LegacyStamp + " is read for this release only (roles as HumanBodyBones " +
+            "names); export it again from the rig side as " + Stamp + ", whose roles are contract bone names";
+
+        /// <summary>TryParse, and for a secondary/1 file one warning naming the path
+        /// (<see cref="LegacyWarning"/>).</summary>
+        public static bool TryParse(string json, string path, out SecondarySpec spec, out string error)
+        {
+            if (!TryParse(json, out spec, out error)) return false;
+            if (spec.legacy) Debug.LogWarning(LegacyWarning(path));
+            return true;
+        }
+
+        /// <summary>Reads a secondary/2 file, or a secondary/1 one (marked legacy). False, with the
+        /// reason, on any other stamp, a chain with no bones or no tip, a parameter out of range, or
+        /// a collider name nobody declares. An empty chain list is valid (nothing loose on the body).</summary>
         public static bool TryParse(string json, out SecondarySpec spec, out string error)
         {
             spec = null;
@@ -48,13 +111,19 @@ namespace UnityDev.SecondaryMotion
                 tool = Str(root, "tool"),
                 character = Str(root, "character"),
             };
-            if (s.schema != Stamp) { error = "schema is \"" + s.schema + "\", not \"" + Stamp + "\""; return false; }
+            if (s.schema != Stamp && s.schema != LegacyStamp)
+            {
+                error = "schema is " + (s.schema == null ? "missing" : "\"" + s.schema + "\"") +
+                        ", not \"" + Stamp + "\" (or \"" + LegacyStamp + "\", read for one release)";
+                return false;
+            }
+            s.legacy = s.schema == LegacyStamp;
             if (string.IsNullOrEmpty(s.character)) { error = "character is missing"; return false; }
             foreach (string key in new[] { "units", "up", "forward" })
             {
                 string want = key == "units" ? "m" : key == "up" ? "+Z" : "-Y";
                 string have = Str(root, key);
-                if (have != null && have != want) { error = key + " is \"" + have + "\", secondary/1 is " + want; return false; }
+                if (have != null && have != want) { error = key + " is \"" + have + "\", " + s.schema + " is " + want; return false; }
             }
 
             var colliderNames = new HashSet<string>();

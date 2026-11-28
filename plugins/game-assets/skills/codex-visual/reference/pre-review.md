@@ -2,7 +2,7 @@
 
 Several stages of a character end with a person looking at pictures: the views, the 8-view mesh
 sheet, the painted turntable, the assembly compare, the game-mesh side-by-side, the markers and
-pose renders, the retarget stills, the Unity screenshot. Before the person looks, the agent
+pose renders, the retarget stills, the engine screenshot. Before the person looks, the agent
 running these skills reads the same sheet and answers a fixed list of yes/no defect questions.
 `scripts/prereview.py` composes the sheets, records the answers as `review/1`
 (`schemas/review-1.json` in the plugin repo) and names the items a person must look at. The
@@ -155,7 +155,7 @@ checklists live only in the script.
 | S5 | `game_mesh.py`'s sheets: `views` (showcase\|game at azimuth 0, 45, 90, 180; textured, clay and wire rows) and `detail` | `front`, `three_quarter`, `side`, `back`; `head`, `hands`, `wire_joints`, `bake_miss` |
 | S6 | `autorig.py`'s sheets: `markers`, `poses` (the `deform_gate.py --render` pictures) and `hands` (the close-up) | `markers_front`, `markers_side`; each pose's name (front) and `<pose>_side`, `fist_hand` or `mitten_hand` |
 | S8 | one clip's rest and wrist stills, beside the source | `rest`, the frames |
-| S12 | the Unity screenshot under the game camera | — |
+| S12 | the engine screenshot under the game camera | — |
 | A2 | a 2D clip's frames in order, after the approved still (`codex-visual` PHASE 3A; run `audit_identity.py` first) | `still`, `first`, `last`, the frame labels |
 | A3 | a layered 2D character's face motion, one sheet a motion, each in time order (below) | `source`, `rest`; `blink_open`, `blink_half`, `blink_closed`; `gaze_left`, `gaze_right`, `gaze_up`, `gaze_down`; `turn_left`, `turn_right`, `turn_up`, `turn_down`; `talk_closed`, `talk_half`, `talk_open`; `hair_start`, `hair_lag`, `hair_over`, `hair_settle` |
 

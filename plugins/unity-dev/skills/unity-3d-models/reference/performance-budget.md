@@ -3,10 +3,10 @@
 ## Performance checklist (in priority order)
 
 1. **Decimate the mesh** — the #1 fix: AI output arrives at a million triangles or more, and
-   what the game can afford is the class's `target_tris` — `reference/budgets.md`. A mesh
-   generated at its target with baked maps is regenerated lower instead —
-   `reference/import-and-decimate.md` step 1. A mesh that will be skinned is brought to its
-   target **before rigging**, never after.
+   what the game can afford is the class's `target_tris` — `comfyui-asset-generation` →
+   `reference/budgets.md`. A mesh generated at its target with baked maps is regenerated lower
+   instead — `reference/import-and-decimate.md` step 1. A mesh that will be skinned is brought
+   to its target **before rigging**, never after.
 2. **Shrink textures** — Max Size = the class's `target_tex_px`, compression on.
 3. **Reduce pool sizes** — pooled objects multiply cost; drop counts that
    over-provision (e.g. spawner's `coinPoolSize`/`obstaclePoolSize`).
@@ -31,6 +31,7 @@
 - **Characters:** an Editor-side Humanoid Avatar comes from an FBX — glTFast does not go
   through Unity's Model Importer and has no Rig tab — so a character goes to
   `unity-rigged-character`, or `blender-character-rig` when the rig is built in Blender. Bring
-  the mesh to the character class's `target_tris` (`reference/budgets.md`) **before** rigging —
-  `blender-character-rig` → `reference/game-mesh.md`: decimating a rigged mesh breaks its skin
-  weights and UVs, and the rig is then built again.
+  the mesh to the character class's `target_tris` (`comfyui-asset-generation` →
+  `reference/budgets.md`) **before** rigging — `blender-character-rig` →
+  `reference/game-mesh.md`: decimating a rigged mesh breaks its skin weights and UVs, and the
+  rig is then built again.

@@ -181,8 +181,8 @@ shoulder readings unchanged.
   (`reference/armature-and-skinning.md`): 156 vertices, intersections p95 2.0%.
 - **Fingers do not deform** when the game camera cannot see them; their weights go to the hand.
 - **At most 4 influences.** Measured with 2 in Unity: new intersections 6.2 → 6.8%, 3.7 → 4.6%,
-  5.5 → 6.4% on three clips, joints unchanged. The game raised its low tier to 4 bones instead
-  (`unity-rigged-character` → `reference/unity-import.md` §3).
+  5.5 → 6.4% on three clips, joints unchanged. The game raised its low tier to 4 bones instead:
+  `unity-rigged-character` (`unity-dev` plugin) → `reference/unity-import.md` §3.
 
 ## What fit does not fix
 
