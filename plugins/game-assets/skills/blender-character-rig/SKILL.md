@@ -120,5 +120,6 @@ lands on a target that stands between the camera and the character.
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
-`reference/engine-handoff.md`. Handed over: the gated character FBX, its prop and LOD levels.
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`, `unreal-dev`)
+imports them: `reference/engine-handoff.md`. Handed over: the gated character FBX, its prop and LOD
+levels.

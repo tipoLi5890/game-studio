@@ -27,7 +27,8 @@ jobs:
 
       # Every shipped script's selftest that this runner can run (stdlib, numpy, Pillow,
       # SciPy, ffmpeg). Rows needing Blender, torch or OpenCV print SKIP; run those locally.
-      # Rows needing Godot print SKIP here and run in the godot job below.
+      # Rows needing Godot print SKIP here and run in the godot job below. The unreal-dev rows
+      # are standard library and run here; no job starts Unreal Engine.
       - name: Script selftests
         run: python3 tools/run-selftests.py
 
@@ -132,6 +133,23 @@ jobs:
               'unity-new-project/scripts/pure_tests.py': [],
               'unity-profiling/scripts/compare_windows.py': [],
               'unity-rigged-character/scripts/fbx_textures.py': [],
+              'unreal-asset-import/scripts/import_plan.py': [],
+              'unreal-automation-tests/scripts/test_report.py': [],
+              'unreal-blueprint-boundary/scripts/bp_surface.py': [],
+              'unreal-compile-loop/scripts/build_run.py': [],
+              'unreal-config-logs/scripts/ini_resolve.py': [],
+              'unreal-config-logs/scripts/log_scan.py': [],
+              'unreal-cpp-reflection/scripts/reflection_lint.py': [],
+              'unreal-editor-python/scripts/editor_run.py': [],
+              'unreal-enhanced-input/scripts/input_lint.py': [],
+              'unreal-gameplay-framework/scripts/framework_check.py': [],
+              'unreal-gas/scripts/gas_check.py': [],
+              'unreal-mcp/scripts/mcp_config_check.py': [],
+              'unreal-modules-build/scripts/module_graph.py': [],
+              'unreal-packaging/scripts/uat_run.py': [],
+              'unreal-project/scripts/project_probe.py': [],
+              'unreal-replication/scripts/rep_lint.py': [],
+              'unreal-rigged-character/scripts/role_map_chains.py': [],
           }
           bad = ran = 0
           for path, mods in SCRIPTS.items():

@@ -4,7 +4,7 @@
 
 <p><b>Claude Code と Codex に慎重な開発者のように仕事をさせ、その一歩一歩を証明させるゲーム開発の skill 集。</b></p>
 
-<p><i>必要なものを選んで入れる plugin に分けています：game-assets（10 の skill）、unity-dev（51 の skill）、godot-dev（28 の skill）。</i></p>
+<p><i>必要なものを選んで入れる plugin に分けています：game-assets（10 の skill）、unity-dev（51 の skill）、godot-dev（28 の skill）、unreal-dev（17 の skill）。</i></p>
 
 <p>
 <a href="../plugins/unity-dev/.claude-plugin/plugin.json"><img alt="バージョン" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Fgame-studio%2Fmain%2Fplugins%2Funity-dev%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
@@ -12,6 +12,7 @@
 <a href="../LICENSE"><img alt="ライセンス：MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 <img alt="Unity 6" src="https://img.shields.io/badge/Unity-6-black?logo=unity">
 <img alt="Godot 4" src="https://img.shields.io/badge/Godot-4-478cbf?logo=godotengine">
+<img alt="Unreal Engine 5" src="https://img.shields.io/badge/Unreal%20Engine-5-313131?logo=unrealengine">
 <img alt="Claude Code · Codex 対応" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-d97757">
 </p>
 
@@ -36,6 +37,8 @@
 | 「Xcode は開かずに、iPhone に入れて」 | `unity-ios-build` がヘッドレスビルドとコンパイルゲートを実行し、Mac にあるもので署名して `devicectl` でインストールし、アプリのコンソールを読みます |
 | 「Godot の実行は 0 で終わった。変更は本当に動いている？」 | `godot-verify` がプロジェクトをヘッドレスでインポートし、すべてのスクリプト・シーン・シェーダーを読み込み、シーンを N フレーム動かして、終了コードではなく Godot のエラー行と自分の sentinel から PASS か FAIL を読みます |
 | 「リグ付きの配達員を、ヒューマノイドの骨格で Godot に入れて」 | `godot-rigged-character` がアセット側のボーン名を BoneMap にしてモデルのインポート設定に書き込み、ヘッドレスで再インポートします。骨格は Godot のヒューマノイドのボーン名で出てきて、インポートのたびに確かめられます |
+| 「Unreal のゲームで、荷物の数の変化がクライアントに一度も届かない」 | `unreal-replication` がエンジンなしでヘッダーとソースを読み、黙って失敗する箇所を名指しします：登録されていないレプリケートプロパティ、`UFUNCTION` でない通知関数、どのクライアントも所有しないゲームステート上の Server RPC |
+| 「この Unreal のエディタスクリプトをヘッドレスで実行して、うまくいったか教えて」 | `unreal-editor-python` がウィンドウなしのエディタを実時間のタイムアウト付きで動かし、終了コードだけではなく、スクリプト自身の sentinel 行とログの `Error` 行から判定を読みます |
 
 ## Plugin 一覧
 
@@ -46,8 +49,11 @@
 | **game-assets**（10 の skill） | エンジンに依存しないアートとキャラクターの作業：コンセプトアートとスプライト、画像からの 3D、テクスチャ、リグとモーションの付いた人型、動画からのモーション、アセット台帳。素のファイル（FBX、`frames.json`、リグのデータ）をエンジン plugin に渡します。 | `game-character-pipeline` | `game-assets@game-studio` |
 | **unity-dev**（51 の skill） | Unity 6。空のプロジェクトから実機で検証したビルドまで：ゲームプレイ、UI、2D と 3D のワールド、量産、仕上げ、出荷、バックエンド。 | `unity-gameplay`、`unity-game-ui`、`unity-live-services` | `unity-dev@game-studio` |
 | **godot-dev**（28 の skill） | Godot 4。空のプロジェクトからエクスポートしたビルドまで：ゲームプレイ、UI、2D と 3D のワールド、`game-assets` が作るアセット、テスト、プロファイリング、エクスポート。Godot が許す範囲でヘッドレスに確かめます。 | `godot-gameplay`、`godot-ui`、`godot-verify` | `godot-dev@game-studio` |
+| **unreal-dev**（17 の skill） | Unreal Engine 5 をコマンドラインから：C++ のリフレクション、モジュールとビルド、ヘッドレスのエディタ Python、ログと設定、オートメーションテスト、パッケージング、スクリプトによるアセットのインポート、ゲームプレイフレームワーク・入力・アビリティ・レプリケーション。エディタの MCP サーバーは、プロジェクトに設定されているときだけ使います。 | `unreal-project` | `unreal-dev@game-studio` |
 
-Unreal と Web ゲーム（three.js、Phaser）向けの plugin も予定しています。
+`unreal-dev` は、エディタの MCP サーバーを通じて起動中のエディタを操作する、Epic 公式の Claude Code 向け Unreal Engine plugin を補うものです。`unreal-dev` が扱うのはファイルに書かれ、ターミナルから動くもので、そのエディタ操作は繰り返しません。`unreal-dev` の中身は、どれも Unreal Engine でコンパイルも実行もされていません。[`VERSIONS.md`](../VERSIONS.md) にあるラインの Epic のドキュメントに沿って書かれ、スクリプトはそれぞれのセルフテストで確かめています。
+
+Web ゲーム（three.js、Phaser）向けの plugin を予定しています。
 
 ## インストール
 
@@ -56,6 +62,7 @@ claude plugin marketplace add tipoLi5890/game-studio
 claude plugin install game-assets@game-studio
 claude plugin install unity-dev@game-studio
 claude plugin install godot-dev@game-studio
+claude plugin install unreal-dev@game-studio
 ```
 
 どれか一つだけでも、いくつ組み合わせても入れられます。
@@ -81,12 +88,12 @@ claude plugin install unity-dev@game-studio     # Unity の skill
 
 ### 必要なもの
 
-- **必須**：Claude Code または Codex、Unity 6 のプロジェクト（`unity-dev` を使うとき）、Godot 4 のプロジェクトと、スクリプトがヘッドレスで動かす Godot の実行ファイル（`godot-dev` を使うとき。標準ビルドを `GODOT_BIN` か `--godot` で指定）、スクリプト用の Python 3.10 以降（画像や音声を読むスクリプトには NumPy と Pillow も）。
+- **必須**：Claude Code または Codex、Unity 6 のプロジェクト（`unity-dev` を使うとき）、Godot 4 のプロジェクトと、スクリプトがヘッドレスで動かす Godot の実行ファイル（`godot-dev` を使うとき。標準ビルドを `GODOT_BIN` か `--godot` で指定）、Unreal Engine 5 の C++ プロジェクト（`unreal-dev` を使うとき。エンジンを起動するスクリプトにはエンジン本体が要り、`UE_ROOT` か `--engine` で指定します。静的なチェックにはどちらも要りません）、スクリプト用の Python 3.10 以降（画像や音声を読むスクリプトには NumPy と Pillow も）。
 - **任意**（`game-assets` のみ）：お使いの Auto-Rig Pro のリリースが対応するバージョンの Blender（詳しくは `character-autorig`）、Auto-Rig Pro（Artell による有料アドオンです。正規ライセンスを [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) または [Superhive](https://superhivemarket.com/products/auto-rig-pro) でお求めください。開発とアップデートの支えになります。オプションの AI ファイルはライセンスに含まれ、1 ライセンスにつき 1 台で使えます）、GPU マシン上のセルフホスト ComfyUI（または段階ごとにクラウド API：fal、Tripo、Meshy、OpenAI。`.game-assets/config.toml` で選びます。`comfyui-asset-generation` → `reference/backends.md`）、2D アート用の `codex` CLI、`mesh-texture-paint` と `comfyui-asset-generation` のパーツ、レイヤー、シーンのスクリプト用の SciPy。
 - **任意**（動画）：動画を書き出すもの（プレビュー、リール、動画からのスプライト）には ffmpeg。
 - **任意**（デバイス）：iOS には Xcode 15 以降を入れた Mac、Android には Android SDK。
 
-`unity-dev` にも `godot-dev` にも、アセットパイプラインや動画のツールはどれも要りません。スマートフォン向けのビルドに要るのは、そのプラットフォームがもともと求めるものだけです。
+`unity-dev`、`godot-dev`、`unreal-dev` のどれにも、アセットパイプラインや動画のツールは要りません。スマートフォン向けのビルドに要るのは、そのプラットフォームがもともと求めるものだけです。
 
 ## 実際の動き
 
@@ -275,15 +282,15 @@ flowchart LR
     E -->|合格| F["完了（証拠付き）"]
 ```
 
-- **言葉から正しい手順にたどり着きます**。各 skill は平易な言葉で書いた症状の表から始まり、五つの「まずここから」の skill が、ゲームプレイ（Unity でも Godot でも）・UI・キャラクター・バックエンドの依頼を振り分けます。
-- **助言ではなく、コードを動かします**。180 を超える Python スクリプト、200 を超える C# ファイル、40 を超える GDScript ファイル、70 を超えるテンプレートを、メモを打ち直す代わりにプロジェクトへコピーして使います。
+- **言葉から正しい手順にたどり着きます**。各 skill は平易な言葉で書いた症状の表から始まり、六つの「まずここから」の skill が、ゲームプレイ（Unity でも Godot でも）・Unreal・UI・キャラクター・バックエンドの依頼を振り分けます。
+- **助言ではなく、コードを動かします**。200 を超える Python スクリプト、200 を超える C# ファイル、40 を超える GDScript ファイル、40 を超える C++ ファイル、130 を超えるテンプレートを、メモを打ち直す代わりにプロジェクトへコピーして使います。
 - **証明します**。手順の最後には、読んで確かめられるチェックがあります：probe スナップショット、journey test、再インポートした FBX、端末のログ、エラー行で判定するヘッドレスの Godot 実行。
 - **コンテキストが軽く、plugin ごとに自己完結しています**。`SKILL.md` は振り分けるだけで、詳しい内容は状況が必要とするときに読み込まれます。skill 同士は Scope の節を通じて互いに引き継ぎ、`game-assets` の各 skill は、エンジンに依存しないファイルを自分の `reference/engine-handoff.md`（何をどこへ渡すかの表一つ）を通じてエンジン plugin に渡します。どの plugin もほかの plugin を必要とせず、コードが plugin をまたぐこともありません。ゲートがそれを禁じています。リグとモーションの一部のスクリプトは同じ plugin の隣の skill のスクリプトを呼び出します。一覧は [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt) にあり、その plugin は丸ごとインストールしてください。
 
 ## Skill 一覧
 
 > [!TIP]
-> どこから始めればよいか迷ったら、Unity のゲームプレイの依頼には `unity-gameplay`、Godot なら `godot-gameplay`、Unity の UI の依頼には `unity-game-ui`、画像からリグ付きキャラクターを作るなら `game-character-pipeline`、バックエンド・オンライン・収益化の依頼には `unity-live-services` を使ってください。
+> どこから始めればよいか迷ったら、Unity のゲームプレイの依頼には `unity-gameplay`、Godot なら `godot-gameplay`、Unreal の依頼には `unreal-project`、Unity の UI の依頼には `unity-game-ui`、画像からリグ付きキャラクターを作るなら `game-character-pipeline`、バックエンド・オンライン・収益化の依頼には `unity-live-services` を使ってください。
 
 ### game-assets
 
@@ -535,6 +542,67 @@ Godot 4 の開発。空のプロジェクトからエクスポートしたビル
 | [`godot-testing`](../plugins/godot-dev/skills/godot-testing/SKILL.md) | アドオンなしでヘッドレスに走る GDScript の単体テスト。エラーはそれぞれのテストに紐づけ、CI 向けの終了コードを返す |
 | [`godot-profiling`](../plugins/godot-dev/skills/godot-profiling/SKILL.md) | 遅いフレームが何をしているかを、変更の前後で比べるモニターの窓で |
 | [`godot-export`](../plugins/godot-dev/skills/godot-export/SKILL.md) | エクスポートプリセットを確かめ、`.pck` をヘッドレスで作って実行する。デスクトップ、Web、モバイルのビルドはテンプレートで |
+
+</details>
+
+### unreal-dev
+
+Unreal Engine 5 の開発をコマンドラインから：C++、モジュールとビルド、ヘッドレスのエディタ実行、テスト、パッケージング、アセットのインポート、ゲームプレイのシステム。
+
+<details>
+<summary><b>全ステージ共通 —— プロジェクト、ビルド、ログ</b>：まずプロジェクトを読み、ターミナルからコンパイルし、エディタをヘッドレスで動かし、書き出したものを読む</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`unreal-project`](../plugins/unreal-dev/skills/unreal-project/SKILL.md) | Unreal の依頼は**まずここから**。`.uproject`、エンジン、モジュール、プラグイン、ターゲットを読み、エディタの MCP をファイルから見つけて、作業を振り分ける |
+| [`unreal-mcp`](../plugins/unreal-dev/skills/unreal-mcp/SKILL.md) | プロジェクトの横にエディタの MCP が設定されているとき。MCP かコマンドラインかを選び、最初の呼び出しは読み取りだけにし、MCP での編集はどれもビルド、テスト、ログで確かめる |
+| [`unreal-compile-loop`](../plugins/unreal-dev/skills/unreal-compile-loop/SKILL.md) | ターミナルからタイムアウト付きで C++ をビルドし、ビルドツールの出力から最初の本当のエラーを読む。Live Coding か、エディタを閉じての再ビルド |
+| [`unreal-editor-python`](../plugins/unreal-dev/skills/unreal-editor-python/SKILL.md) | エディタをコマンドラインのツールとして。Python スクリプトとコマンドレットをタイムアウト付きでヘッドレスに動かし、sentinel 行とログで判定する |
+| [`unreal-config-logs`](../plugins/unreal-dev/skills/unreal-config-logs/SKILL.md) | 実行の前に ini の重なりとコンソール変数を lint して追い、実行の後にログとクラッシュのフォルダーを走査する |
+
+</details>
+
+<details>
+<summary><b>コンセプト —— C++ とコードのモデル</b>：リフレクション、モジュールとターゲット、C++ と Blueprint の境目</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`unreal-cpp-reflection`](../plugins/unreal-dev/skills/unreal-cpp-reflection/SKILL.md) | `UCLASS`、`UPROPERTY`、`UFUNCTION` とその指定子、オブジェクトの生成とガベージコレクション。ヘッダーの lint 付き |
+| [`unreal-modules-build`](../plugins/unreal-dev/skills/unreal-modules-build/SKILL.md) | Build.cs、Target.cs、`.uplugin` をビルドの前にテキストとして確かめる。未解決の外部シンボルを、足りないモジュールまでたどる |
+| [`unreal-blueprint-boundary`](../plugins/unreal-dev/skills/unreal-blueprint-boundary/SKILL.md) | C++ が持つものと、Blueprint の子クラスが調整するもの。ネイティブイベントと実装可能イベント、データアセット、ソフト参照 |
+
+</details>
+
+<details>
+<summary><b>ゲームプレイ</b>：フレームワークのクラス、入力、アビリティ、レプリケーション</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`unreal-gameplay-framework`](../plugins/unreal-dev/skills/unreal-gameplay-framework/SKILL.md) | GameMode、GameState、PlayerController、PlayerState、Character とサブシステム。どの状態がどこに住むか、スポーンの流れ |
+| [`unreal-enhanced-input`](../plugins/unreal-dev/skills/unreal-enhanced-input/SKILL.md) | Input Action、Mapping Context、C++ でのバインド。押しても何も起きないキー |
+| [`unreal-gas`](../plugins/unreal-dev/skills/unreal-gas/SKILL.md) | Gameplay Ability System。コンポーネントのオーナーとアバター、アトリビュートセット、アビリティ、エフェクト、タグ |
+| [`unreal-replication`](../plugins/unreal-dev/skills/unreal-replication/SKILL.md) | レプリケートするプロパティ、RPC と所有、関連性と Iris。黙って失敗するものを見つける lint 付き |
+
+</details>
+
+<details>
+<summary><b>量産 —— アセットとアニメーション</b>：スクリプトでのインポート、リグ付きキャラクター、アニメーションインスタンス</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`unreal-asset-import`](../plugins/unreal-dev/skills/unreal-asset-import/SKILL.md) | メッシュ、テクスチャ、アニメーションをエディタのスクリプトでインポートする。先に予算の行と照らしたプランから |
+| [`unreal-rigged-character`](../plugins/unreal-dev/skills/unreal-rigged-character/SKILL.md) | `game-assets` のリグ付き人型を一つの骨格に。ロールマップからの IK Rig のチェーン、IK Retargeter、一括リターゲット、小道具のソケット |
+| [`unreal-animation`](../plugins/unreal-dev/skills/unreal-animation/SKILL.md) | Animation Blueprint の下で動く C++ のアニメーションインスタンス。モンタージュ、通知と通知ステート、ルートモーション |
+
+</details>
+
+<details>
+<summary><b>仕上げと出荷</b>：オートメーションテスト、パッケージング</summary>
+
+| Skill | 使うとき |
+|---|---|
+| [`unreal-automation-tests`](../plugins/unreal-dev/skills/unreal-automation-tests/SKILL.md) | オートメーションテストとスペックをコマンドラインから動かし、JSON レポートを判定として読む |
+| [`unreal-packaging`](../plugins/unreal-dev/skills/unreal-packaging/SKILL.md) | タイムアウト付きの `RunUAT BuildCookRun`。ビルド、クック、ステージ、パッケージを、そのログと書き出したもので判定する |
 
 </details>
 

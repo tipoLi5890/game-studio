@@ -1,0 +1,12 @@
+{
+  "name": "unreal-dev",
+  "version": "0.61.0",
+  "description": "Unreal Engine 5 development from the command line: seventeen load-by-situation skills for C++ reflection, modules and builds, headless editor Python, automation tests, packaging, asset import and gameplay systems, using the editor's MCP server when one is set up. Start here: unreal-project.",
+  "author": {
+    "name": "Li, ching yu",
+    "email": "tipo5890Li@gmail.com"
+  },
+  "homepage": "https://github.com/tipoLi5890/game-studio",
+  "license": "MIT",
+  "skills": "./skills/"
+}

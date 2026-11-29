@@ -27,7 +27,7 @@ instead of by role) or the mode (an arm baked onto FK controls and played in IK)
 | A prop that must stay on the hand bone in every clip | `brt_drift`, [Pipeline](#pipeline) step 9; `reference/modules.md` |
 | The quality target first; which layer is wrong (geometry, skinning, animation, material), a fixed grip, stop rules, the failure log | `reference/defect-triage-and-stop.md` |
 | The humanoid contract: bone set, role maps, engine names, `contract_map.py` (maps a skeleton onto it and gates it, before clips go on) | `reference/humanoid-contract.md`; `scripts/contract_map.py` |
-| Handing the library to an engine: which skeleton, which clips, what survives the FBX, the GLB for Godot (`brt_arp` `engine: "godot"`), the checks before export and back in Blender | `reference/engine-handoff.md` |
+| Handing the library to an engine: which skeleton, which clips, what survives the FBX, the GLB for Godot and the FBX for Unreal (`brt_arp` `engine: "godot"`, `"unreal"`), the checks before export and back in Blender | `reference/engine-handoff.md` |
 | A worked example: a T-pose stock clip and a pack clip onto the runner | `reference/worked-example.md` |
 | The parameters of one module | its docstring, `scripts/brt_*.py` |
 | A module changed: its tests, on synthetic rigs and stub Auto-Rig Pro operators, headless in Blender | `scripts/tests/`, each run as its docstring says |
@@ -103,6 +103,6 @@ In order. A row is done when its gates pass or, where it says picture, when some
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
-`reference/engine-handoff.md`. Handed over: the body FBX (a GLB for Godot) on the humanoid contract,
-the clips baked onto it, the role map and each held prop.
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`, `unreal-dev`)
+imports them: `reference/engine-handoff.md`. Handed over: the body FBX (a GLB for Godot) on the
+humanoid contract, the clips baked onto it, the role map and each held prop.

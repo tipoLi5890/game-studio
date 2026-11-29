@@ -17,7 +17,7 @@ so every clip made for any contract character plays on it.
 | The request or symptom | Read |
 |---|---|
 | "Auto-rig this character", "rig this character": the default route, one command | [The stages](#the-stages), `scripts/autorig.py` |
-| "Auto-Rig Pro without the UI": the `pipeline` op step by step (append, reference bones, Match, bind, the add-on's humanoid FBX for Unity or GLB for Godot), export settings, the read-back skeleton, refusals | `reference/arp-pipeline.md` |
+| "Auto-Rig Pro without the UI": the `pipeline` op step by step (append, reference bones, Match, bind, the add-on's humanoid FBX for Unity or Unreal, or GLB for Godot), export settings, the read-back skeleton, refusals | `reference/arp-pipeline.md` |
 | Is the mesh riggable — "arms fused to the body", legs one tube, a double shell; what mesh_check and deform_gate measure | `reference/gates.md` |
 | "How good is the rig", a change scored: known joints, faults, bench/compare | `reference/rig-exam.md` |
 | "Use Auto-Rig Pro's AI", gloved or closed fingers, face bones, hair pushing a marker out of its window: the `smart` stage, options, gates, fallbacks | `reference/arp-ai.md` |
@@ -145,5 +145,6 @@ A cloud mesh comes back to stage 1 and the same local stages, on the same contra
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
-`reference/engine-handoff.md`. Handed over: the rig's FBX and `NAME.secondary.json` (`secondary/2`).
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`, `unreal-dev`)
+imports them: `reference/engine-handoff.md`. Handed over: the rig's FBX and `NAME.secondary.json`
+(`secondary/2`).

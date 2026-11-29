@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/secondary-2.json",
   "title": "secondary/2 — a rigged character's secondary-motion chains and body colliders",
-  "description": "Written beside the character's exported model file (<name>.secondary.json) by character-autorig secondary_chains.py; read by an engine plugin's spring setup (unity-dev: unity-rigged-character SecondaryMotionSetup). Every bone is named as it is in the exported model file; every role is a contract bone name (blender-retarget's humanoid contract), which the engine side maps to its own names. Positions are optional rest-pose checks in the skeleton/1 frame (metres, +Z up, facing -Y); the engine side anchors everything on bones. An empty chain list is valid: the body has nothing loose.",
+  "description": "Written beside the character's exported model file (<name>.secondary.json) by character-autorig secondary_chains.py; read by an engine plugin's spring setup (unity-dev: unity-rigged-character SecondaryMotionSetup; godot-dev: godot-rigged-character secondary_springs.gd; unreal-dev: unreal-rigged-character role_map_chains.py, which checks it against the skeleton and plans one node per chain). Every bone is named as it is in the exported model file; every role is a contract bone name (blender-retarget's humanoid contract), which the engine side maps to its own names. Positions are optional rest-pose checks in the skeleton/1 frame (metres, +Z up, facing -Y); the engine side anchors everything on bones. An empty chain list is valid: the body has nothing loose.",
   "type": "object",
   "required": [
     "schema",

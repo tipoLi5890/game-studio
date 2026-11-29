@@ -188,6 +188,23 @@ SELFTESTS = [
     ('unity-play-harness/scripts/journey_report.py', ['selftest'], ['stdlib']),
     ('unity-profiling/scripts/compare_windows.py', ['selftest'], ['stdlib']),
     ('unity-rigged-character/scripts/fbx_textures.py', ['--selftest'], ['stdlib']),
+    ('unreal-asset-import/scripts/import_plan.py', ['--selftest'], ['stdlib']),
+    ('unreal-automation-tests/scripts/test_report.py', ['--selftest'], ['stdlib']),
+    ('unreal-blueprint-boundary/scripts/bp_surface.py', ['--selftest'], ['stdlib']),
+    ('unreal-compile-loop/scripts/build_run.py', ['--selftest'], ['stdlib']),
+    ('unreal-config-logs/scripts/ini_resolve.py', ['--selftest'], ['stdlib']),
+    ('unreal-config-logs/scripts/log_scan.py', ['--selftest'], ['stdlib']),
+    ('unreal-cpp-reflection/scripts/reflection_lint.py', ['--selftest'], ['stdlib']),
+    ('unreal-editor-python/scripts/editor_run.py', ['--selftest'], ['stdlib']),
+    ('unreal-enhanced-input/scripts/input_lint.py', ['--selftest'], ['stdlib']),
+    ('unreal-gameplay-framework/scripts/framework_check.py', ['--selftest'], ['stdlib']),
+    ('unreal-gas/scripts/gas_check.py', ['--selftest'], ['stdlib']),
+    ('unreal-mcp/scripts/mcp_config_check.py', ['--selftest'], ['stdlib']),
+    ('unreal-modules-build/scripts/module_graph.py', ['--selftest'], ['stdlib']),
+    ('unreal-packaging/scripts/uat_run.py', ['--selftest'], ['stdlib']),
+    ('unreal-project/scripts/project_probe.py', ['--selftest'], ['stdlib']),
+    ('unreal-replication/scripts/rep_lint.py', ['--selftest'], ['stdlib']),
+    ('unreal-rigged-character/scripts/role_map_chains.py', ['--selftest'], ['stdlib']),
 ]
 
 MODULES = {'numpy': 'numpy', 'pillow': 'PIL', 'scipy': 'scipy', 'cv2': 'cv2', 'torch': 'torch'}

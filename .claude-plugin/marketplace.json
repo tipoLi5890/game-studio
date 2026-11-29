@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "game-studio",
-  "description": "A game studio as plugins: engine-neutral asset generation, rigging and motion (game-assets), Unity 6 development (unity-dev) and Godot 4 development (godot-dev), each a set of load-by-situation skills.",
+  "description": "A game studio as plugins: engine-neutral asset generation, rigging and motion (game-assets), Unity 6 development (unity-dev), Godot 4 development (godot-dev) and Unreal Engine 5 development (unreal-dev), each a set of load-by-situation skills.",
   "owner": {
     "name": "Li, ching yu",
     "email": "tipo5890Li@gmail.com"
@@ -40,6 +40,18 @@
       },
       "category": "development",
       "source": "./plugins/godot-dev",
+      "homepage": "https://github.com/tipoLi5890/game-studio",
+      "license": "MIT"
+    },
+    {
+      "name": "unreal-dev",
+      "description": "Unreal Engine 5 development from the command line: seventeen load-by-situation skills for C++ reflection, modules and builds, headless editor Python, automation tests, packaging, asset import and gameplay systems, using the editor's MCP server when one is set up. Start here: unreal-project.",
+      "author": {
+        "name": "Li, ching yu",
+        "email": "tipo5890Li@gmail.com"
+      },
+      "category": "development",
+      "source": "./plugins/unreal-dev",
       "homepage": "https://github.com/tipoLi5890/game-studio",
       "license": "MIT"
     }

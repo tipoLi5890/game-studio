@@ -2,6 +2,153 @@
 
 Versions are each plugin's own, in `plugins/<name>/.claude-plugin/plugin.json`; the plugins release together.
 
+## 0.61.0
+
+A fourth plugin, `unreal-dev`, brings Unreal Engine 5 development from the command line to the
+marketplace: 17 load-by-situation skills for C++ reflection, modules and builds, headless editor
+Python, config and logs, automation tests, packaging, scripted asset import and the gameplay
+framework, input, abilities and replication. It complements Epic's official Claude Code plugin,
+which operates a live editor through the editor's MCP server, and repeats none of that editor
+operation: it works from files and a terminal, and uses the editor's MCP server only when a project
+has one set up. Its Unreal names come from Epic's documentation for the 5.8 line, Epic's Python API
+reference and the official plugin's README, and its scripts are checked by their own selftests. The
+asset side hands
+off to it as it does to the other engine plugins: `brt_arp.py` exports the rig as the add-on's FBX in
+its Unreal mode, and every `game-assets` hand-off table gains an `unreal-dev` column. `unity-dev`'s
+and `godot-dev`'s skills are unchanged, and no Unity or Godot method, gate limit or default changes.
+
+- **`unreal-dev`** (`plugins/unreal-dev`, `KIND` `engine unreal`). Its skills, by the README's
+  groups: every change — `unreal-project` (start here: `project_probe.py` reads the descriptor,
+  modules, Build.cs and Target.cs files, plugins, the MCP files and the engine's `Build.version`;
+  `templates/CourierRun.uproject`), `unreal-mcp` (`mcp_config_check.py`: `.mcp.json`, the editor's
+  MCP ini section and the descriptor's plugins agree; files only, no connection), `unreal-compile-loop`
+  (`build_run.py`: the build script under a timeout, the first errors read from its output),
+  `unreal-editor-python` (`editor_run.py`: the editor headless under a wall-clock timeout that kills
+  the process group, judged by the log, the sentinel and the `--out` JSON;
+  `courier_asset_report.py`, `RouteAuditCommandlet`), `unreal-config-logs` (`log_scan.py`;
+  `ini_resolve.py lint` and `resolve`); concept — `unreal-cpp-reflection` (`reflection_lint.py`),
+  `unreal-modules-build` (`module_graph.py check` and `classify`), `unreal-blueprint-boundary`
+  (`bp_surface.py`); gameplay — `unreal-gameplay-framework` (`framework_check.py`),
+  `unreal-enhanced-input` (`input_lint.py`), `unreal-gas` (`gas_check.py`), `unreal-replication`
+  (`rep_lint.py`); assets — `unreal-asset-import` (`import_plan.py`: the plan and the budget check
+  with no engine; `import_static_meshes.py`, `import_skeletal_mesh.py`), `unreal-rigged-character`
+  (`role_map_chains.py`: an IK Rig chain plan from `role-map/1` and `skeleton/1`, with optional
+  `bone-names/1` and `secondary/2`; `build_ik_rig.py`, `build_retargeter.py`), `unreal-animation`
+  (the anim instance and notify templates); shipping — `unreal-automation-tests` (`test_report.py`:
+  the JSON report under `-ReportExportPath` and the automation log lines as the verdict),
+  `unreal-packaging` (`uat_run.py`: `RunUAT BuildCookRun` under a timeout, judged by its exit code,
+  its log and the output it was meant to write). Seventeen Python scripts, standard library only:
+  exit 0 pass, 2 a failing verdict, 3 nothing could be checked, 1 usage; each has a selftest on
+  fixtures it writes, and the three that start an engine tool take `--engine` or `UE_ROOT` (never a
+  guessed path) and drive a fake tool in their selftests. An editor script prints
+  `UNREAL_DEV_DONE <tool> ...` or `UNREAL_DEV_FAIL <tool> <reason>` as its last line and writes its
+  result to `UNREAL_DEV_OUT`; a run with no sentinel is UNVERIFIED, never a pass. The skills ship 58
+  template files in the courier-run setting (45 `.h`/`.cpp`, 5 `Build.cs`/`Target.cs`, 5 editor
+  Python scripts, one `.ini` fragment, one `.uproject`, one `.uplugin`) that call only public API and
+  depend on no other skill's files, and 58 reference files.
+- **Sourcing.** The Unreal API names, macros, specifiers, modules, command-line flags, commandlets,
+  console commands, ini sections and keys in the skills come from pages that were fetched: Epic's
+  manual and C++ API reference pinned to the released line (`?application_version=5.8`), Epic's
+  Python API reference, and the official plugin's README; a few spellings are derived from two
+  sourced facts, and Not verified lists them. Nothing is copied from the engine's source or Epic's
+  pages; the examples are this plugin's own. The skills name no engine version in prose, and
+  `unreal-project` → `reference/api-lookup.md` gives the method to look a name up for the engine in
+  use. One line of `unreal-project`'s `SKILL.md` says none of it has run in Unreal. The editor MCP
+  is Experimental, so `unreal-mcp` writes only the released line's behaviour; the official plugin's
+  skill shares its name, and the docs name the two apart.
+- **The FBX for Unreal** (`blender-retarget` `brt_arp.py`). `_ENGINE_EXPORT` gains an `unreal` row:
+  the add-on's FBX exporter in its Unreal mode, humanoid, the master trajectory `c_traj` as the root
+  keeping its own track (the add-on's *Root Motion* off), *Rename for UE*, *UE4* and its IK bones
+  off, *Mannequin Axes* on, centimetres (`units_x100` True), and the library bake of the GLB's row
+  with each take named as its action alone (*Only Action Name*). The mode adds each hand's four
+  finger metacarpals, which `contract_map.py`'s parent chain passes. After the export
+  `strip_fbx_paths` overwrites each absolute path in the file that names a folder (the saved .blend's,
+  an embedded texture's) in place with a relative path of the same length; `export.paths_removed`
+  names the fields and `export.clips` lists the file's takes, read from its take records. The file is
+  read back with Blender's FBX importer into `<stem>.unreal.skeleton.json`, so one stem's Unity FBX,
+  Godot GLB and Unreal FBX keep three skeleton files. `export` and `pipeline` take `engine: "unreal"`
+  with `fbx`; the `unity` and `godot` rows and their settings are as before. `contract_map.py` is
+  unchanged: `--unreal-out` still refuses with `engine_names_missing`, since no primary page gives the
+  engine's mannequin bone table, and the Unreal side builds its IK Rig's chains on the source bone
+  names `role-map/1` lists. `blender-retarget` → `reference/engine-handoff.md` and `character-autorig`
+  → `reference/arp-pipeline.md` gain *The FBX for Unreal*; `tests/test_arp_export_engines.py` covers
+  the row against stub exporters and the path rewrite on hand-built 32-bit and 64-bit binary FBX
+  files, and `test_arp_pipeline.py` gains `unreal library takes` with the real add-on.
+- **Hand-off tables.** Each `game-assets` `reference/engine-handoff.md` gains an `unreal-dev` skill
+  column, the skill named as an arrow to its reference file where one file does the work
+  (`unreal-asset-import` → `reference/fbx-options.md`, `reference/budget-check.md`;
+  `unreal-rigged-character` → `reference/role-map-to-ik-rig.md`, `reference/sockets.md`,
+  `reference/secondary-motion.md`; `unreal-animation` → `reference/montages.md`), and a 2D row says
+  there is no 2D receiver; a cell says so where the Unreal side has no method of its own (a frame
+  window per rung, a rebuilt PBR map, a LOD method, a layered blend, IK and grounding, a check that a
+  clip plays in the game). The asset `SKILL.md` hand-off sections name
+  three engine plugins.
+- **Schemas.** No shape changes. The descriptions of `secondary/2`, `bone-names/1`, `skeleton/1` and
+  `role-map/1` and `schemas/README.md`'s producer → consumer table add the `unreal-dev` readers
+  (`role_map_chains.py`, `import_plan.py`), and `skeleton/1` names the `.glb.skeleton.json` and
+  `.unreal.skeleton.json` files.
+- **Tools.** No tool's logic changes for a fourth plugin. `run-selftests.py` gains 17 `unreal-` rows,
+  all `stdlib`. Two new shared blocks: `tools/shared-blocks/unreal_log_markers.py` (the log marker
+  parser, in `log_scan.py`, `editor_run.py`, `test_report.py` and `uat_run.py`) and
+  `unreal_log_judge.py` (the verdict rule, in `log_scan.py` and `editor_run.py`).
+- **CI.** The usage probe gains the 17 `unreal-dev` scripts; the `unreal-` rows run in the main job
+  on Python 3.10 and 3.12; no job downloads or starts Unreal Engine.
+- **`VERSIONS.md`** gains an Unreal Engine section: 5.8 the released line (hotfixes 5.8.1 to 5.8.4
+  listed), 5.9 Preview 2, the editor's embedded Python 3.11.8, the Experimental editor MCP and Epic's
+  plugin, each with its source.
+- **`CONTRIBUTING.md`**: four plugins; an *Unreal files* rule (every name from Epic's documentation,
+  nothing copied, templates that stand alone, engine runs judged by their log and sentinel, `stdlib`
+  rows); the CI paragraph says no job starts Unreal.
+- **The READMEs** (four languages) name `unreal-dev` and its 17 skills in five groups, its install
+  line and requirements, and say once that it complements Epic's official plugin and has not been
+  run in Unreal; web games stay planned.
+- **Routing evals**: nine Unreal cases in `evals/routing/` (`unreal-start-project`,
+  `unreal-link-error`, `unreal-headless-python`, `unreal-replication-onrep`,
+  `unreal-key-does-nothing`, `unreal-automation-ci`, `unreal-rig-retarget`, `unreal-mcp-edits`,
+  `unreal-package-shipping`).
+
+- **Checks.** `lint-skills.py` (106 skills in 4 plugins; listing: `game-assets` 1346, `unity-dev`
+  6637, `godot-dev` 4633, `unreal-dev` 3191; the largest pair, `game-assets` with `unity-dev`, 7983
+  of 8000), `check-consistency.py` (5 checks, the two new shared blocks among them),
+  `check-registry.py` (4 stages), `check-csharp.py` (203 files; the 6 `.cs` of `godot-dev` and
+  `unreal-dev` skipped), `check-links.py` (106 skills in each of the four READMEs, no dangling
+  pointer), `check-contracts.py --blender` (46 selftests ran and 5 skipped, 113 handed-off samples and
+  5 doc examples valid; flags, deps and versions clean), `test-third-plugin.py` (10 expectations met) and `godot-check.sh` (55 files from 23 skills) pass; the CI usage probe
+  gets exit 1 from all 102 scripts, and from the 17 `unreal-dev` ones under Python 3.10 too;
+  `claude plugin validate` passes for the marketplace and the four plugins; a second
+  `sync-codex-manifests.py` changes nothing. Selftests with Blender 5.2.1 and Godot 4.7.2 on macOS:
+  156 rows, 151 passed, 5 skipped (cv2, torch not installed), the Godot canary, the 33 `godot-` rows
+  and the 17 `unreal-` rows among them; the 17 `unreal-` rows pass under Python 3.10 too.
+  `test_arp_pipeline.py` with Auto-Rig Pro 3.78.63 in Blender 5.2.1: 18/18, `unreal library takes`
+  among them (four takes under the actions' names and lengths, the vault's travel on `c_traj`, no
+  machine path left in the FBX). One chain on that Unreal FBX: `contract_map.py --require contract`
+  (53 mapped, 30 fingers; `--unreal-out` refuses with `engine_names_missing`), `role_map_chains.py`
+  (PASS, 21 chains) and `import_plan.py` (the FBX planned as skeletal from its
+  `<stem>.unreal.skeleton.json`, 59 bones). A name check over the 150 files of `unreal-dev` finds no
+  Unreal-shaped name missing from the sourced facts. Routing with `claude plugin eval`, each plugin
+  alone: the nine `game-assets` cases 9/9 and the nine Unreal cases 9/9.
+- **Not verified:** nothing in `unreal-dev` has been compiled or run in Unreal Engine: no C++
+  template has been through the header tool, the build tool or a compiler (their include sets and
+  module dependencies are read from the API pages only), no `Build.cs` or `Target.cs` has been read
+  by the build tool, no `.uproject`, `.uplugin` or `.ini` fragment loaded, and no editor script run
+  in an editor (`courier_asset_report.py` ran only against a stand-in `unreal` module); no headless
+  editor run, commandlet, automation run, `BuildCookRun` or cook; the editor MCP (Experimental) never
+  answered a call. What no fetched page states is left out or said generically: how `-run=` names a
+  custom commandlet, the Mac editor binary and build script names, the log line layout (so
+  `log_scan.py`'s markers are a heuristic) and the build tool's (its error classifiers are tested on
+  hand-written logs only), whether the FBX import keeps bone names with dots (`spine_01.x`,
+  `hand.l`), which `secondary/2` numbers match which AnimDynamics settings, and what the IK Rig and
+  retargeter Python calls do beyond their API pages, and whether one skeletal import brings in every
+  take of a multi-take FBX. Some spellings are derived from two sourced facts and written on no page:
+  `[/Script/Engine.InputSettings]` (the section rule and the class's config specifier),
+  `Saved/Config/WindowsEditor` and `LinuxEditor`, `Engine/Binaries/Win64/UnrealEditor-Cmd.exe`,
+  `Linux` as a build-tool platform name, `bEnableToolSearch` as a key of the MCP settings' ini
+  section, the `CoreGlobals.h` include, and the Clang and Apple linker messages the error
+  classifiers match (only the MSVC ones are sourced). The Windows
+  process-group kill on a timeout has not run; the Unreal FBX has not been imported into Unreal;
+  GitHub CI has not run; Unity
+  not run (no Unity C# changed), and Godot only through the selftests and `godot-check.sh`.
+
 ## 0.60.0
 
 A third plugin, `godot-dev`, brings Godot 4 development to the marketplace: 28 load-by-situation

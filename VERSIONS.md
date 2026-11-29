@@ -42,6 +42,22 @@ prose ("the engine in use") and point here; `tools/godot-check.sh`, the godot ro
 |---|---|---|---|---|
 | Godot Engine | 4.7.2-stable, the standard build (GDScript; not the .NET build). Its `--version` prints `4.7.2.stable.official.ed1daf0bf`. CI downloads the release's `Godot_v4.7.2-stable_linux.x86_64.zip` and checks its SHA-256 (`cadd3204…29e4`, in full in `.github/workflows/ci.yml`) before it runs; no export templates or add-ons are downloaded. Licence: MIT | — | [godotengine/godot release 4.7.2-stable](https://github.com/godotengine/godot/releases/tag/4.7.2-stable) (published 2026-08-18); the local binary's `--version` | 2026-11-29 |
 
+## Unreal Engine
+
+The engine line whose documentation `unreal-dev` is written against. Its skills name no engine
+version in prose ("the engine in use") and point here. Nothing in `unreal-dev` has been compiled or
+run in Unreal Engine: the names, flags and settings it carries come from Epic's documentation pages
+on this line, Epic's Python API reference and the official plugin's README (a few spellings are
+derived from two of those facts), and no CI job starts the engine. Its scripts run on the standard library and need no engine for their selftests.
+
+| Fact | Value | Token | Source | Checked |
+|---|---|---|---|---|
+| Unreal Engine, the released line | 5.8, announced released 2026-06-17 in Epic's forum announcements; hotfixes 5.8.1 to 5.8.4 listed in the same thread. The manual and API pages were read pinned to this line (`?application_version=5.8`) | — | [Unreal Engine 5.8 Released](https://forums.unrealengine.com/t/2729274) | 2026-11-29 |
+| Unreal Engine, the preview line | 5.9 Preview 2 (2026-11-09), the final release announced for 2027. Preview behaviour is not written into a skill as current behaviour | — | [5.9 Preview 2](https://forums.unrealengine.com/t/2852840), [5.9 Preview release notes](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-release-notes) (last updated 2026-11-19) | 2026-11-29 |
+| The editor's embedded Python | 3.11.8, embedded by the Python Editor Script Plugin: the editor scripts under `unreal-dev`'s `templates/` run on it; the standalone scripts under `scripts/` need Python 3.10 or newer | — | [Scripting the Unreal Editor using Python](https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python?application_version=5.8) | 2026-11-29 |
+| The editor's MCP server (Unreal MCP) | An Experimental feature on 5.8: plugins Unreal MCP (`ModelContextProtocol`) and All Toolsets, default endpoint `http://127.0.0.1:8000/mcp`. `unreal-mcp` writes only the released line's behaviour | — | [Unreal MCP in Unreal Editor](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-mcp-in-unreal-editor?application_version=5.8) | 2026-11-29 |
+| Epic's Claude Code plugin | `unreal-engine-skills-for-claude-code`, MIT, in Anthropic's `claude-plugins-official` marketplace; one skill, which drives a live editor through its MCP server. `unreal-dev` complements it and repeats none of its editor operation | — | [EpicGames/unreal-engine-skills-for-claude-code-plugin](https://github.com/EpicGames/unreal-engine-skills-for-claude-code-plugin) | 2026-11-29 |
+
 ## Packages
 
 Registry facts come from the package's own entry in the Unity registry (`https://packages.unity.com/<id>`):

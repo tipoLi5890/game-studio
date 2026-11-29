@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tipoLi5890/game-studio/main/schemas/secondary-2.json",
+  "title": "secondary/2 — a rigged character's secondary-motion chains and body colliders",
+  "description": "Written beside the character's exported model file (<name>.secondary.json) by character-autorig secondary_chains.py; read by an engine plugin's spring setup (unity-dev: unity-rigged-character SecondaryMotionSetup; godot-dev: godot-rigged-character secondary_springs.gd; unreal-dev: unreal-rigged-character role_map_chains.py, which checks it against the skeleton and plans one node per chain). Every bone is named as it is in the exported model file; every role is a contract bone name (blender-retarget's humanoid contract), which the engine side maps to its own names. Positions are optional rest-pose checks in the skeleton/1 frame (metres, +Z up, facing -Y); the engine side anchors everything on bones. An empty chain list is valid: the body has nothing loose.",
+  "type": "object",
+  "required": [
+    "schema",
+    "tool",
+    "character",
+    "chains",
+    "colliders"
+  ],
+  "properties": {
+    "schema": {
+      "const": "secondary/2"
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 1
+    },
+    "producer": {
+      "type": "object",
+      "required": [
+        "skill",
+        "script"
+      ],
+      "properties": {
+        "skill": {
+          "type": "string"
+        },
+        "script": {
+          "type": "string"
+        }
+      }
+    },
+    "character": {
+      "type": "string",
+      "minLength": 1,
+      "description": "the exported model file's base name"
+    },
+    "units": {
+      "const": "m"
+    },
+    "up": {
+      "const": "+Z"
+    },
+    "forward": {
+      "const": "-Y"
+    },
+    "chains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "parent",
+          "bones",
+          "stiffness",
+          "drag",
+          "gravity",
+          "max_angle_deg",
+          "radius"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "kind": {
+            "enum": [
+              "hood",
+              "bag",
+              "hem",
+              "shorts_hem",
+              "hair",
+              "strap",
+              "cloth",
+              "prop"
+            ]
+          },
+          "parent": {
+            "type": "string",
+            "description": "the exported bone the chain hangs from (kinematic)"
+          },
+          "parent_role": {
+            "$ref": "#/$defs/role",
+            "description": "the contract role of the parent bone, when it has one"
+          },
+          "bones": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "string",
+              "pattern": "^cc_"
+            },
+            "description": "root to tip; the last is the unweighted tip bone (cc_<name>_end.<side>)"
+          },
+          "joints": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "description": "optional: each bone's rest head, skeleton/1 frame; a check, never the source of truth"
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0,
+            "description": "particle collision radius, m"
+          },
+          "stiffness": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "pull back to the animated pose per 1/60 s"
+          },
+          "drag": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "velocity lost per 1/60 s"
+          },
+          "gravity": {
+            "type": "number",
+            "minimum": 0,
+            "description": "multiple of world gravity"
+          },
+          "wind": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
+          "inertia": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "default": 1,
+            "description": "1 = the chain lags the character's whole-body motion fully; lower follows it more"
+          },
+          "max_angle_deg": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 180
+          },
+          "colliders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "collider names this chain tests; default all"
+          },
+          "weighted_vertices": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "parent_head": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "optional: the parent bone's rest head, skeleton/1 frame; the engine's axis/scale self-check against its bindpose"
+          }
+        }
+      }
+    },
+    "colliders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "shape",
+          "a",
+          "radius"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "shape": {
+            "enum": [
+              "sphere",
+              "capsule"
+            ]
+          },
+          "a": {
+            "type": "string",
+            "description": "bone whose origin is the sphere centre or capsule end A"
+          },
+          "b": {
+            "type": "string",
+            "description": "capsule: bone whose origin is end B"
+          },
+          "a_role": {
+            "$ref": "#/$defs/role",
+            "description": "the contract role of bone a, when it has one"
+          },
+          "b_role": {
+            "$ref": "#/$defs/role",
+            "description": "the contract role of bone b, when it has one"
+          },
+          "inset": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5,
+            "default": 0,
+            "description": "capsule: fraction trimmed off each end"
+          },
+          "center": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "sphere only, optional: rest centre in the skeleton/1 frame when it is not a bone origin (the head)"
+          },
+          "radius": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "role": {
+      "description": "a contract bone name (blender-retarget's humanoid contract, its extra roles included); the key is left out when the bone has no contract role",
+      "enum": [
+        "Root",
+        "Hips",
+        "Spine",
+        "Chest",
+        "UpperChest",
+        "Neck",
+        "Head",
+        "Shoulder.L",
+        "UpperArm.L",
+        "LowerArm.L",
+        "Hand.L",
+        "UpperLeg.L",
+        "LowerLeg.L",
+        "Foot.L",
+        "Toes.L",
+        "Thumb1.L",
+        "Thumb2.L",
+        "Thumb3.L",
+        "Index1.L",
+        "Index2.L",
+        "Index3.L",
+        "Middle1.L",
+        "Middle2.L",
+        "Middle3.L",
+        "Ring1.L",
+        "Ring2.L",
+        "Ring3.L",
+        "Little1.L",
+        "Little2.L",
+        "Little3.L",
+        "Shoulder.R",
+        "UpperArm.R",
+        "LowerArm.R",
+        "Hand.R",
+        "UpperLeg.R",
+        "LowerLeg.R",
+        "Foot.R",
+        "Toes.R",
+        "Thumb1.R",
+        "Thumb2.R",
+        "Thumb3.R",
+        "Index1.R",
+        "Index2.R",
+        "Index3.R",
+        "Middle1.R",
+        "Middle2.R",
+        "Middle3.R",
+        "Ring1.R",
+        "Ring2.R",
+        "Ring3.R",
+        "Little1.R",
+        "Little2.R",
+        "Little3.R",
+        "Jaw",
+        "Eye.L",
+        "Eye.R"
+      ]
+    }
+  }
+}

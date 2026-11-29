@@ -1,6 +1,6 @@
 {
   "name": "game-assets",
-  "version": "0.60.0",
+  "version": "0.61.0",
   "description": "AI and Blender asset generation for games: concept art and sprites, a rigged character from an image, humanoid motion, mesh textures, sprites from video and an asset registry, as engine-neutral files handed to an engine plugin. Start here: game-character-pipeline for a rigged character from an image.",
   "author": {
     "name": "Li, ching yu",

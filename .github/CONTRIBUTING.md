@@ -17,10 +17,11 @@ plugins/<name>/LICENSE, THIRD_PARTY_NOTICES.md, VERSIONS.md, schemas/   generate
 schemas/ evals/ tools/ VERSIONS.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md   shared, at the root
 ```
 
-Today there are three plugins: `game-assets` (`KIND` `assets`: engine-neutral art, character and
-motion work), `unity-dev` (`KIND` `engine unity`: everything that lives in a Unity project) and
-`godot-dev` (`KIND` `engine godot`: everything that lives in a Godot project). Each installs and
-works on its own.
+Today there are four plugins: `game-assets` (`KIND` `assets`: engine-neutral art, character and
+motion work), `unity-dev` (`KIND` `engine unity`: everything that lives in a Unity project),
+`godot-dev` (`KIND` `engine godot`: everything that lives in a Godot project) and `unreal-dev`
+(`KIND` `engine unreal`: what lives in an Unreal project's files and runs from a terminal). Each
+installs and works on its own.
 
 - **Skill names are unique across the whole repo.** A tool fails on a duplicate. Tools address a
   file as `<skill>/<path>` and find the plugin through [`tools/plugins.py`](../tools/plugins.py)
@@ -35,7 +36,7 @@ works on its own.
   `` `skill` → `reference/x.md` ``, which the gates resolve in any plugin of the marketplace.
 - **A hand-off to an engine has one home.** An assets skill's `SKILL.md` reaches engine-plugin
   skills only through its `## Hand-off to an engine` section: about three lines saying the outputs
-  are engine-neutral files that an engine plugin (`unity-dev`, `godot-dev`) imports, and pointing at the skill's
+  are engine-neutral files that an engine plugin (`unity-dev`, `godot-dev`, `unreal-dev`) imports, and pointing at the skill's
   `reference/engine-handoff.md`. That file names the engine skills, in one table (artefact,
   contract, what the engine does, one column per engine plugin). In an assets reference file the first
   mention of an engine plugin's skill carries the plugin's tag (`unity-rigged-character`
@@ -47,7 +48,7 @@ works on its own.
   `reference/budgets.md`: the default class rows and the generation preset ladder, which every other
   file points at (`check-registry.py` fails on a copy). An engine plugin keeps only how it places
   the rungs in its game and checks an imported folder against a row.
-- **Adding a plugin** (an engine plugin for Unreal, say) changes no tool's logic, but it is more
+- **Adding a plugin** (an engine plugin for web games, say) changes no tool's logic, but it is more
   than a directory and a marketplace entry, and it adds rows to `run-selftests.py` and `ci.yml`:
   - `plugins/<name>/skills/` with its skills, `plugins/<name>/.claude-plugin/plugin.json` at the
     version every other plugin carries (they release in lockstep), and `plugins/<name>/KIND`;
@@ -77,6 +78,25 @@ works on its own.
   what it opens). A selftest that needs Godot reads the binary from `GODOT_BIN` (or `--godot PATH`),
   exits 3 without one and gets a `godot` row in `SELFTESTS`. The engine version lives in
   [`VERSIONS.md`](../VERSIONS.md), not in a skill's prose.
+- **Unreal files** (`unreal-dev`). A skill ships C++ (`.h`, `.cpp`), the C# rules files
+  (`<Name>.Build.cs`, `<Name>.Target.cs`), `.ini` fragments, `.uproject` and `.uplugin` descriptors
+  and editor Python under `templates/`. No gate compiles or loads them: nothing here runs Unreal
+  Engine, in CI or locally, and `check-csharp.py` reads only the Unity plugin's C#. So every Unreal
+  name a file carries (a type, member, macro, specifier, module, command-line flag, commandlet,
+  console command, ini section or key, Python API name) comes from Epic's documentation for the
+  engine line in [`VERSIONS.md`](../VERSIONS.md) (the manual, the C++ and Python API reference) or
+  the official plugin's README, and is looked up there again before it changes (the method:
+  `unreal-project` → `reference/api-lookup.md`). Nothing is copied from the engine's source or from
+  Epic's pages: examples are written fresh, in the courier-run setting, and only call public API. A
+  template depends on no file of another skill and carries no path into the repository; keep it the
+  smallest code that shows the method, so a reader can see that it is right. A script that starts
+  the engine takes `--engine PATH` or `UE_ROOT` (never a guessed path), runs it under a wall-clock
+  timeout, and judges the run by its log and the `UNREAL_DEV_DONE` / `UNREAL_DEV_FAIL` line an
+  editor script prints last, never by exit 0 alone; its selftest drives a fake tool it writes, so
+  every `unreal-dev` row in `SELFTESTS` is `stdlib`. Log markers are parsed by the
+  `unreal_log_markers` and `unreal_log_judge` shared blocks. A skill names no engine version in
+  prose ("the engine in use"), and the one statement that nothing in the plugin has run in Unreal
+  stays in `unreal-project`'s `SKILL.md`, the README and the CHANGELOG.
 
 ## Working on this repo
 
@@ -103,6 +123,8 @@ before a release, Blender ones with `python3 tools/run-selftests.py --blender /p
 A separate `godot` job downloads the official Linux build of the Godot release in
 [`VERSIONS.md`](../VERSIONS.md), checks its SHA-256, and runs `godot-check.sh` and the godot rows
 (`run-selftests.py --only godot-`); rows that need Blender and Godot run only locally, with both flags.
+The `unreal-dev` rows need only the standard library and run in the main job; no job starts Unreal
+Engine.
 Before a release, also compile the shipped C# in a scratch Unity project with
 `tools/unity-compile-check.sh` (one Editor at a time).
 

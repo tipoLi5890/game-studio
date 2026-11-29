@@ -8,8 +8,8 @@
 
 `brt_arp.run({"op": "pipeline", ...})` takes a normalised mesh and an `arp_markers.py` result and
 leaves an Auto-Rig Pro rig bound to the mesh, the add-on's FBX for Unity (or with `engine: "godot"`
-its GLB for Godot, [below](#the-glb-for-godot)), and the file's skeleton as JSON for the contract
-check. It needs no window: the AI ran before, in stage `smart`, and reaches the pipeline
+its GLB for Godot, [below](#the-glb-for-godot); with `engine: "unreal"` its FBX for Unreal,
+[below](#the-fbx-for-unreal)), and the file's skeleton as JSON for the contract check. It needs no window: the AI ran before, in stage `smart`, and reaches the pipeline
 only through the markers file's `arp_refs`, `ref_rolls` and `facial`.
 
 ```python
@@ -24,7 +24,7 @@ r = brt_arp.run({"op": "pipeline", "mesh": "Runner", "markers": "rig/runner.mark
 - **Probe.** `brt_arp.run({"op": "probe"})` lists the operators the installed add-on registers;
   the pipeline needs `arp.append_arp`, `arp.show_limb_params`, `arp.match_to_rig`,
   `arp.bind_to_rig` and `arp.arp_export_fbx_panel` (`arp.arp_export_gltf_panel` instead with
-  `engine: "godot"`), and refuses with `operator_missing` naming any that is absent; markers with
+  `engine: "godot"`; the FBX one with `engine: "unreal"` too), and refuses with `operator_missing` naming any that is absent; markers with
   ear references need `arp.add_limb` too.
 - **The Blender version.** The add-on lists support up to Blender 5.2. On a newer Blender, run
   `blender -b --python <skill>/scripts/tests/test_arp_pipeline.py` (no `--factory-startup`) once:
@@ -48,9 +48,9 @@ r = brt_arp.run({"op": "pipeline", "mesh": "Runner", "markers": "rig/runner.mark
 | 5 | Match to Rig | `arp.bone_count` > 0 |
 | 6 | Bind, Voxelized, resolution 7, the other settings as `bind` (scene settings set for the call, put back) | |
 | 7 | Every vertex limited to `max_influences` (4) deform weights and normalised over deform bones | `arp.vertices_without_group` == 0 |
-| 8 | Export with the add-on's FBX exporter: engine Unity, rig type Humanoid, the master trajectory exported, Units ×100 as the add-on's default, and for a rig with a face its Full Facial on (otherwise the exporter folds the secondary face weights onto `head.x` and the jaw, over 4 influences) (scene settings set for the call, put back). With `engine: "godot"` its glTF exporter instead: engine Godot, the same rig type, root and Full Facial, *Rename for Godot* off, glTF Units ×100 off, every action of the file baked as its own clip from frame 0; the GLB then rewritten without the scene's path settings and each clip's `brt_source_file` (`export.extras_removed`), its clips listed in `export.clips` | `arp.export_written` |
+| 8 | Export with the add-on's FBX exporter: engine Unity, rig type Humanoid, the master trajectory exported, Units ×100 as the add-on's default, and for a rig with a face its Full Facial on (otherwise the exporter folds the secondary face weights onto `head.x` and the jaw, over 4 influences) (scene settings set for the call, put back). With `engine: "godot"` its glTF exporter instead: engine Godot, the same rig type, root and Full Facial, *Rename for Godot* off, glTF Units ×100 off, every action of the file baked as its own clip from frame 0; the GLB then rewritten without the scene's path settings and each clip's `brt_source_file` (`export.extras_removed`), its clips listed in `export.clips`. With `engine: "unreal"` the FBX exporter in its Unreal mode: the same rig type, root, Units ×100 and Full Facial, *Rename for UE*, the add-on's IK bones and its Root Motion off, every action of the file one take of its name; the FBX's absolute paths then overwritten in place (`export.paths_removed`), its takes listed in `export.clips` | `arp.export_written` |
 | 9 | Import the file again (a GLB with Blender's glTF importer, its scene extras not copied onto the scene), read its skeleton and skin, take the import back | `arp.export_armatures` == 1, `arp.export_unweighted` == 0, `arp.export_max_influences` ≤ 4 |
-| 10 | Write `<stem>.skeleton.json` (`<stem>.glb.skeleton.json` for a GLB; or `skeleton_out`) | — |
+| 10 | Write `<stem>.skeleton.json` (`<stem>.glb.skeleton.json` for a GLB, `<stem>.unreal.skeleton.json` for the Unreal FBX; or `skeleton_out`) | — |
 
 The result has `refs`, `bone_count`, `deform_bone_count`, `bind`, `export`, `reimport` (armature
 scale, per-mesh vertex counts, unweighted, max influences), `skeleton`, and `next`: the contract
@@ -68,8 +68,9 @@ pipeline sets it.
 ## What the export holds
 
 Names under engine Unity are the add-on's own, not its *Rename for UE* names; that is
-`contract_map.py`'s `arp` preset. Under engine Godot with *Rename for Godot* off, as the pipeline
-sets it, they are the same names:
+`contract_map.py`'s `arp` preset. Under engine Godot with *Rename for Godot* off, and under engine
+Unreal with *Rename for UE* off, as the pipeline sets them, they are the same names (Unreal adds the
+finger metacarpals):
 
 | Contract | Exported | Contract | Exported |
 |---|---|---|---|
@@ -97,7 +98,8 @@ with the armature at scale 0.01; positions in the skeleton JSON are in metres ei
 the engine once, on the first character: the imported model's root reads scale 1 and the character
 stands at its authored height (per engine: `reference/engine-handoff.md`). If it reads 100 or
 0.01, rerun with `units_x100: False` and keep that for every character of the project. The GLB
-for Godot is written in metres (`units_x100` False by default there).
+for Godot is written in metres (`units_x100` False by default there), the FBX for Unreal in
+centimetres like the Unity one.
 
 ## The contract check
 
@@ -145,6 +147,26 @@ then export the bound rig, or the chained one, again with `engine: "godot"`. Aft
 `secondary_chains.py`, check that the GLB's skeleton file lists every chain bone
 `NAME.secondary.json` names. What else crosses, and what Godot makes of the file:
 `blender-retarget` → `reference/engine-handoff.md`.
+
+## The FBX for Unreal
+
+```python
+r = brt_arp.run({"op": "pipeline", "mesh": "Runner", "markers": "rig/runner.markers.json",
+                 "engine": "unreal", "fbx": "export/unreal/Runner.fbx"})
+brt_arp.run({"op": "export", "armature": "RunnerRig", "engine": "unreal", "fbx": "export/unreal/Runner.fbx"})
+```
+
+`engine: "unreal"` runs the same steps with the add-on's FBX exporter in its Unreal mode (step 8):
+the add-on's names (*Rename for UE* off), its IK bones off, `c_traj` the root with its own track,
+centimetres (Units ×100), every action of the file one take of its name. The mode also exports each
+hand's four finger metacarpals (`c_index1_base.l` …, between `hand.l` and `c_index1.l`), which the
+contract check walks past. The skeleton file is `export/unreal/Runner.unreal.skeleton.json`, and the
+contract check is the command above on it, with no names file: `contract_map.py` has no Unreal
+column, and the engine side builds its IK Rig's chains on the source names of `role-map/1`
+(`--map-out`). Write the Unreal FBX to a path of its own: the Unity export writes `fbx` too. The
+later stages read the Unity FBX, as for the GLB: gate it, then export the bound rig, or the chained
+one, again with `engine: "unreal"`. What else crosses: `blender-retarget` →
+`reference/engine-handoff.md`, The FBX for Unreal.
 
 ## A hand's weight on the skin beside it: `autorig.py arp`
 

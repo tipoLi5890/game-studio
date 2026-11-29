@@ -4,7 +4,7 @@
 
 <p><b>Game-development skills that make Claude Code and Codex work like a careful developer — and prove each step.</b></p>
 
-<p><i>Split into plugins you install by need: game-assets (10 skills), unity-dev (51) and godot-dev (28).</i></p>
+<p><i>Split into plugins you install by need: game-assets (10 skills), unity-dev (51), godot-dev (28) and unreal-dev (17).</i></p>
 
 <p>
 <a href="plugins/unity-dev/.claude-plugin/plugin.json"><img alt="version" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Fgame-studio%2Fmain%2Fplugins%2Funity-dev%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
@@ -12,6 +12,7 @@
 <a href="LICENSE"><img alt="licence: MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 <img alt="Unity 6" src="https://img.shields.io/badge/Unity-6-black?logo=unity">
 <img alt="Godot 4" src="https://img.shields.io/badge/Godot-4-478cbf?logo=godotengine">
+<img alt="Unreal Engine 5" src="https://img.shields.io/badge/Unreal%20Engine-5-313131?logo=unrealengine">
 <img alt="works with Claude Code · Codex" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-d97757">
 </p>
 
@@ -36,6 +37,8 @@
 | "Put it on my iPhone — without opening Xcode." | `unity-ios-build` runs a headless build, a compile gate, signing with what your Mac holds, a `devicectl` install, and reads the app's console |
 | "My Godot run exits 0 — did the change actually work?" | `godot-verify` imports the project headless, loads every script, scene and shader, runs the scenes for N frames, and reads PASS or FAIL from Godot's error lines and its own sentinel, never from the exit code |
 | "Bring the rigged courier into Godot on the humanoid skeleton." | `godot-rigged-character` turns the asset side's bone names into a BoneMap, writes it into the model's import settings and re-imports headless: the skeleton comes out with Godot's humanoid bone names, checked on every import |
+| "The client never sees the parcel count change in my Unreal game." | `unreal-replication` reads the headers and sources with no engine and names what fails silently: a replicated property never registered, a notify that is not a `UFUNCTION`, a Server RPC on the game state, which no client owns |
+| "Run this Unreal editor script headless and tell me whether it worked." | `unreal-editor-python` runs the editor with no window under a wall-clock timeout and reads the verdict from the script's own sentinel line and the log's `Error` lines, never from the exit code alone |
 
 ## Plugins
 
@@ -46,8 +49,15 @@ Install what you need; each plugin works on its own.
 | **game-assets** (10 skills) | Engine-neutral art and character work: concept art and sprites, 3D from an image, textures, a rigged and animated humanoid, motion from video, an asset ledger. It hands plain files (FBX, `frames.json`, rig data) to an engine plugin. | `game-character-pipeline` | `game-assets@game-studio` |
 | **unity-dev** (51 skills) | Unity 6, from an empty project to a verified build on a real phone: gameplay, UI, 2D and 3D worlds, production, polish, shipping, backend. | `unity-gameplay`, `unity-game-ui`, `unity-live-services` | `unity-dev@game-studio` |
 | **godot-dev** (28 skills) | Godot 4, from an empty project to an exported build: gameplay, UI, 2D and 3D worlds, the assets `game-assets` makes, tests, profiling and export, each checked headless where Godot allows it. | `godot-gameplay`, `godot-ui`, `godot-verify` | `godot-dev@game-studio` |
+| **unreal-dev** (17 skills) | Unreal Engine 5 from the command line: C++ reflection, modules and builds, headless editor Python, logs and config, automation tests, packaging, scripted asset import and the gameplay framework, input, abilities and replication. It uses the editor's MCP server only when a project has one set up. | `unreal-project` | `unreal-dev@game-studio` |
 
-Plugins for Unreal and web games (three.js, Phaser) are planned.
+`unreal-dev` complements Epic's official Unreal Engine plugin for Claude Code, which operates a
+live editor through the editor's MCP server; `unreal-dev` covers what lives in files and runs from
+a terminal, and repeats none of that editor operation. Nothing in `unreal-dev` has been compiled or
+run in Unreal Engine: it is written against Epic's documentation for the line in
+[`VERSIONS.md`](VERSIONS.md), and its scripts are checked by their own selftests.
+
+A plugin for web games (three.js, Phaser) is planned.
 
 ## Install
 
@@ -56,6 +66,7 @@ claude plugin marketplace add tipoLi5890/game-studio
 claude plugin install game-assets@game-studio
 claude plugin install unity-dev@game-studio
 claude plugin install godot-dev@game-studio
+claude plugin install unreal-dev@game-studio
 ```
 
 Install any of them, on its own or beside the others.
@@ -83,7 +94,9 @@ Removing the old `unity-dev` marketplace also uninstalls the old `unity-dev@unit
 ### Requirements
 
 - **Required:** Claude Code or Codex; a Unity 6 project for `unity-dev`; for `godot-dev`, a Godot 4 project and the Godot
-  binary its scripts run headless (the standard build, found through `GODOT_BIN` or `--godot`); Python 3.10 or newer for the scripts, with
+  binary its scripts run headless (the standard build, found through `GODOT_BIN` or `--godot`); for `unreal-dev`, an Unreal
+  Engine 5 C++ project, and the engine (found through `UE_ROOT` or `--engine`) for the scripts that start it, while its
+  static checks need neither; Python 3.10 or newer for the scripts, with
   NumPy and Pillow for the ones that read images or audio.
 - **Optional, for `game-assets` only:** Blender, in a version your Auto-Rig Pro
   release supports (`character-autorig` explains); Auto-Rig Pro, a paid add-on by Artell: please
@@ -97,7 +110,7 @@ Removing the old `unity-dev` marketplace also uninstalls the old `unity-dev@unit
 - **Optional, for video:** ffmpeg, for anything that writes one (previews, reels, sprites from video).
 - **Optional, for devices:** a Mac with Xcode 15 or newer for iOS; the Android SDK for Android.
 
-`unity-dev` and `godot-dev` need none of the asset-pipeline or video tools; a phone build needs only what
+`unity-dev`, `godot-dev` and `unreal-dev` need none of the asset-pipeline or video tools; a phone build needs only what
 that platform already asks for.
 
 ## See it work
@@ -313,9 +326,9 @@ flowchart LR
 ```
 
 - **Lands on the right method from your words.** Each skill opens with a table of symptoms in
-  plain language, and five start-here skills route any gameplay request (in Unity or Godot) and any UI, character or
-  backend request.
-- **Runs code, not advice.** 180+ Python scripts, 200+ C# files, 40+ GDScript files and 70+ templates you copy into
+  plain language, and six start-here skills route any gameplay request (in Unity or Godot), any Unreal request and any
+  UI, character or backend request.
+- **Runs code, not advice.** 200+ Python scripts, 200+ C# files, 40+ GDScript files, 40+ C++ files and 130+ templates you copy into
   your project instead of retyping notes.
 - **Proves it.** Methods end in a check you can read: a probe snapshot, a journey test, a re-imported FBX,
   a device log, a headless Godot run judged by its error lines.
@@ -331,7 +344,7 @@ flowchart LR
 
 > [!TIP]
 > Not sure where to start? Use `unity-gameplay` for any gameplay request in Unity and
-> `godot-gameplay` for any in Godot, `unity-game-ui` for any Unity UI request,
+> `godot-gameplay` for any in Godot, `unreal-project` for any Unreal request, `unity-game-ui` for any Unity UI request,
 > `game-character-pipeline` for a rigged character made from an image, and `unity-live-services`
 > for any backend, online or monetisation request.
 
@@ -585,6 +598,67 @@ Godot 4 development, from an empty project to an exported build, each step check
 | [`godot-testing`](plugins/godot-dev/skills/godot-testing/SKILL.md) | GDScript unit tests headless with no add-on, each error pinned to its test, exit codes for CI |
 | [`godot-profiling`](plugins/godot-dev/skills/godot-profiling/SKILL.md) | What a slow frame is doing, as monitor windows compared before and after a change |
 | [`godot-export`](plugins/godot-dev/skills/godot-export/SKILL.md) | Export presets checked and a `.pck` packed and run headless; desktop, web and mobile builds with templates |
+
+</details>
+
+### unreal-dev
+
+Unreal Engine 5 development from the command line: C++, modules and builds, headless editor runs, tests, packaging, asset import and the gameplay systems.
+
+<details>
+<summary><b>Every change — project, build & logs</b> — read the project first, compile from a terminal, run the editor headless, read what it wrote</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`unreal-project`](plugins/unreal-dev/skills/unreal-project/SKILL.md) | **Start here** for any Unreal request: it reads the `.uproject`, engine, modules, plugins and targets, detects an editor MCP from files and routes the work |
+| [`unreal-mcp`](plugins/unreal-dev/skills/unreal-mcp/SKILL.md) | An editor MCP set up beside the project: MCP or command line, a read-only first call, every MCP edit checked with a build, tests and the log |
+| [`unreal-compile-loop`](plugins/unreal-dev/skills/unreal-compile-loop/SKILL.md) | C++ built from a terminal under a timeout, the first real error read from the build tool's output; Live Coding or a closed-editor rebuild |
+| [`unreal-editor-python`](plugins/unreal-dev/skills/unreal-editor-python/SKILL.md) | The editor as a command-line tool: Python scripts and commandlets run headless under a timeout, judged by a sentinel line and the log |
+| [`unreal-config-logs`](plugins/unreal-dev/skills/unreal-config-logs/SKILL.md) | The ini stack and console variables linted and traced before a run; the log and the crash folders scanned after it |
+
+</details>
+
+<details>
+<summary><b>Concept — C++ and the code model</b> — reflection, modules and targets, the line between C++ and Blueprint</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`unreal-cpp-reflection`](plugins/unreal-dev/skills/unreal-cpp-reflection/SKILL.md) | `UCLASS`, `UPROPERTY`, `UFUNCTION` and their specifiers, object creation and garbage collection, with a header lint |
+| [`unreal-modules-build`](plugins/unreal-dev/skills/unreal-modules-build/SKILL.md) | Build.cs, Target.cs and `.uplugin` files checked as text before a build; an unresolved external traced to its missing module |
+| [`unreal-blueprint-boundary`](plugins/unreal-dev/skills/unreal-blueprint-boundary/SKILL.md) | What C++ owns and what a Blueprint child tunes: native and implementable events, data assets, soft references |
+
+</details>
+
+<details>
+<summary><b>Gameplay</b> — the framework classes, input, abilities, replication</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`unreal-gameplay-framework`](plugins/unreal-dev/skills/unreal-gameplay-framework/SKILL.md) | GameMode, GameState, PlayerController, PlayerState, Character and subsystems: where each piece of state lives, the spawn flow |
+| [`unreal-enhanced-input`](plugins/unreal-dev/skills/unreal-enhanced-input/SKILL.md) | Input actions, mapping contexts and C++ bindings, and a key that does nothing |
+| [`unreal-gas`](plugins/unreal-dev/skills/unreal-gas/SKILL.md) | The Gameplay Ability System: the component's owner and avatar, attribute sets, abilities, effects and tags |
+| [`unreal-replication`](plugins/unreal-dev/skills/unreal-replication/SKILL.md) | Replicated properties, RPCs and ownership, relevancy and Iris, with a lint for what fails silently |
+
+</details>
+
+<details>
+<summary><b>Production — assets & animation</b> — scripted import, the rigged character, anim instances</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`unreal-asset-import`](plugins/unreal-dev/skills/unreal-asset-import/SKILL.md) | Meshes, textures and animation imported by an editor script, from a plan checked against a budget row first |
+| [`unreal-rigged-character`](plugins/unreal-dev/skills/unreal-rigged-character/SKILL.md) | A rigged humanoid from `game-assets` on one skeleton: IK Rig chains from the role map, an IK Retargeter, batch retargets, sockets for props |
+| [`unreal-animation`](plugins/unreal-dev/skills/unreal-animation/SKILL.md) | An anim instance in C++ under the Animation Blueprint: montages, notifies and notify states, root motion |
+
+</details>
+
+<details>
+<summary><b>Polish & shipping</b> — automation tests, packaging</summary>
+
+| Skill | Use it when |
+|---|---|
+| [`unreal-automation-tests`](plugins/unreal-dev/skills/unreal-automation-tests/SKILL.md) | Automation tests and specs run from the command line, the JSON report read as the verdict |
+| [`unreal-packaging`](plugins/unreal-dev/skills/unreal-packaging/SKILL.md) | `RunUAT BuildCookRun` under a timeout: build, cook, stage and package, judged by its log and the output it wrote |
 
 </details>
 

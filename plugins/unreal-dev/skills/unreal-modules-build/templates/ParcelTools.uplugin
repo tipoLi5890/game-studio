@@ -1,0 +1,16 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Parcel Tools",
+	"Description": "Parcel helpers for the CourierRun project.",
+	"Category": "CourierRun",
+	"CanContainContent": true,
+	"Modules": [
+		{
+			"Name": "ParcelTools",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

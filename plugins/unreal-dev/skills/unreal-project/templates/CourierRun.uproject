@@ -1,0 +1,24 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "{{ENGINE_ASSOCIATION}}",
+	"Category": "",
+	"Description": "A courier delivers parcels across the rooftops.",
+	"Modules": [
+		{
+			"Name": "CourierRun",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CourierRunEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ParcelTools",
+			"Enabled": true
+		}
+	]
+}

@@ -15,20 +15,20 @@ misread the file. Adding an optional key does not need a new version.
 | A gate script's report | [`gate-1.json`](gate-1.json) | `rig_gate`, `deform_gate`, `mesh_check`, `motion_metrics`, `clip_metrics`, `contact_bake`, `twocam/solve`, the Blender ops (`blender_common` / `bcommon` `report()`), `contract_map map`, `inspect_glb`, `audit_3d_source`, `camera_gate`, `autorig.py all --repeat` (`autorig.stability.json`), `concept_match`, `audit_identity` (report-only) | `autorig.py`, `rig_exam.py bench`, `twocam.py`, `registry_ingest.py`, `contact_sheet.py --require`, `bakeoff_report.py` |
 | A character's parts plan `<c>.parts.json` | [`parts-1.json`](parts-1.json) | `blender-character-rig` `part_math.py plan`; `comfyui-asset-generation` `part_views.py` (its own keys) | `part_views.py`, `assemble_parts.py` |
 | One line of a journey's `timeline.jsonl` | [`timeline-1.json`](timeline-1.json) | `unity-play-harness` `JourneyRecorder.cs` (samples from `GameProbe.ToJson`); `godot-play-harness` `journey_recorder.gd` (samples from `game_probe.gd`) | `journey_report.py`, `jump_report.py`, `camera_jitter.py`; `godot-play-harness` `timeline_report.py` |
-| A rigged character's `<name>.secondary.json` | [`secondary-2.json`](secondary-2.json); `secondary/1` read for one release ([`secondary-1.json`](secondary-1.json)) | `character-autorig` `secondary_chains.py` | an engine plugin (`unity-dev`: `unity-rigged-character` `SecondarySpec`, `SecondaryMotionSetup`; `godot-dev`: `godot-rigged-character` `secondary_springs.gd`) |
+| A rigged character's `<name>.secondary.json` | [`secondary-2.json`](secondary-2.json); `secondary/1` read for one release ([`secondary-1.json`](secondary-1.json)) | `character-autorig` `secondary_chains.py` | an engine plugin (`unity-dev`: `unity-rigged-character` `SecondarySpec`, `SecondaryMotionSetup`; `godot-dev`: `godot-rigged-character` `secondary_springs.gd`; `unreal-dev`: `unreal-rigged-character` `role_map_chains.py`) |
 | A layered 2D character's `rig2d.json` | [`rig2d-1.json`](rig2d-1.json) | `comfyui-asset-generation` `layer_split.py split` | an engine plugin (`unity-dev`: `unity-2d-animation` `AutoRig2D`; `godot-dev`: `godot-2d-rig` `rig2d_to_scene.py`) |
 | The rig exam's files (`NAME.truth.json`, `fault.json`, `exam.json`) | [`exam-1.json`](exam-1.json) | `character-autorig` `rig_exam.py` (`reference`, `faults`, `score`), `rig_exam_blender.py` (`cast`) | `rig_exam.py score`, `bench` |
 | One version's rig readings, `<label>.bench.json` | [`bench-1.json`](bench-1.json) | `character-autorig` `rig_exam.py bench` | `rig_exam.py compare` |
 | A pre-review of one review sheet `NAME.review.json` | [`review-1.json`](review-1.json) | `codex-visual` `prereview.py` (`new`, `answer`, `check`) | `prereview.py check`, `registry_ingest.py` |
-| A rest skeleton (`<fbx>.skeleton.json`, `contract_map.py contract/bvh --out`) | [`skeleton-1.json`](skeleton-1.json) | `blender-retarget` `contract_map.py contract`, `bvh`, `brt_arp.py` `pipeline`/`export`; `humanoid-motion` `twocam/skeleton.py` (`demo_skeleton`) | `contract_map.py map`, `suggest`; `twocam/skeleton.py rig-info` |
-| A role map, contract bone → source bone (`contract_map.py map --map-out`, `suggest --out`, or a person's file) | [`role-map-1.json`](role-map-1.json) | `blender-retarget` `contract_map.py` (`map --map-out`, `suggest`); a person | `contract_map.py map --map`; `character-autorig` `secondary_chains.py`, `deform_gate.py`; `blender-character-rig` `rest_gate.py`, `bcr_rest_bake.py`, `bcr_weight_donor.py`; `humanoid-motion` `twocam/skeleton.py` |
+| A rest skeleton (`<fbx>.skeleton.json`, `contract_map.py contract/bvh --out`) | [`skeleton-1.json`](skeleton-1.json) | `blender-retarget` `contract_map.py contract`, `bvh`, `brt_arp.py` `pipeline`/`export`; `humanoid-motion` `twocam/skeleton.py` (`demo_skeleton`) | `contract_map.py map`, `suggest`; `twocam/skeleton.py rig-info`; `unreal-dev`: `unreal-rigged-character` `role_map_chains.py`, `unreal-asset-import` `import_plan.py` |
+| A role map, contract bone → source bone (`contract_map.py map --map-out`, `suggest --out`, or a person's file) | [`role-map-1.json`](role-map-1.json) | `blender-retarget` `contract_map.py` (`map --map-out`, `suggest`); a person | `contract_map.py map --map`; `character-autorig` `secondary_chains.py`, `deform_gate.py`; `blender-character-rig` `rest_gate.py`, `bcr_rest_bake.py`, `bcr_weight_donor.py`; `humanoid-motion` `twocam/skeleton.py`; `unreal-dev`: `unreal-rigged-character` `role_map_chains.py` |
 | Unity's Humanoid map (`contract_map.py map --unity-out`) | [`unity-human-map-1.json`](unity-human-map-1.json) | `blender-retarget` `contract_map.py map --unity-out` | `unity-dev`: `unity-rigged-character` `CharacterHumanoidAvatar` (the `humanMap` of `CharacterImportSettings`) |
-| A rig's bones under one engine's names (`contract_map.py map --godot-out`, `--unreal-out`) | [`bone-names-1.json`](bone-names-1.json) | `blender-retarget` `contract_map.py map --godot-out` (`--unreal-out` refuses: its column is not filled) | `godot-dev`: `godot-rigged-character` `bone_map.py` |
+| A rig's bones under one engine's names (`contract_map.py map --godot-out`, `--unreal-out`) | [`bone-names-1.json`](bone-names-1.json) | `blender-retarget` `contract_map.py map --godot-out` (`--unreal-out` refuses: its column is not filled) | `godot-dev`: `godot-rigged-character` `bone_map.py`; `unreal-dev`: `unreal-rigged-character` `role_map_chains.py` (optional, engine `unreal`) |
 | One clip's joint positions (`samples.json`, or `.npz` with a JSON `meta`) | [`motion-samples-1.json`](motion-samples-1.json) | `humanoid-motion` `twocam/solve.py --samples-out` (JSON), `contact_bake.py --samples-out` (NPZ) | `blender-retarget` `motion_metrics.py`, `clip_metrics.py`; `contact_bake.py --rig-info`, `--readings` |
 | One generation stage's backend (`backend_config.py resolve STAGE --json`) | [`backends-1.json`](backends-1.json) | `comfyui-asset-generation` `backend_config.py` (`resolve`) | `paint_loop.py`, `part_views.py`, `layer_split.py`, `scene_layers.py`, `portrait_rig.py`, `depth_map.py`, `twocam/film.py`; an agent picking a template or an adapter |
 
-A consumer written as "an engine plugin" is whichever engine plugin imports the file: `unity-dev`
-and `godot-dev` today. The asset side writes these files in its own frame and vocabulary, and the engine
+A consumer written as "an engine plugin" is whichever engine plugin imports the file: `unity-dev`,
+`godot-dev` and `unreal-dev` today. The asset side writes these files in its own frame and vocabulary, and the engine
 plugin converts on read.
 
 ## frames/1
@@ -293,7 +293,9 @@ old dialect.
 - **The Unity and Godot columns are filled.** `--godot-out` writes `bone-names/1` with `engine`
   `godot`, the `engine` names being `SkeletonProfileHumanoid` bones (`Hips`, `LeftUpperArm`,
   `LeftThumbMetacarpal`, ...), one per contract bone. `--unreal-out` is reserved: it refuses (exit
-  1, one line, `engine_names_missing`) and writes nothing until its column is filled.
+  1, one line, `engine_names_missing`) and writes nothing until its column is filled;
+  `unreal-rigged-character`'s `role_map_chains.py` reads `role-map/1` instead, and a `bone-names/1`
+  file with `engine` `unreal` only when one is given.
 
 ## motion-samples/1
 

@@ -107,9 +107,9 @@ review sheet composer), `mesh-texture-paint` (the texture repainted), `blender-r
 
 ## Hand-off to an engine
 
-Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`) imports them:
-`reference/engine-handoff.md`.
-Handed over: audio, video, GLBs with their inspect JSON, layered PSB/PSD with `rig2d.json`.
+Outputs here are engine-neutral files. An engine plugin (`unity-dev`, `godot-dev`, `unreal-dev`)
+imports them: `reference/engine-handoff.md`. Handed over: audio, video, GLBs with their inspect
+JSON, layered PSB/PSD with `rig2d.json`.
 
 ## Boundaries
 

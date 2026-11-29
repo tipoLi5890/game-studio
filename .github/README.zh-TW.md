@@ -4,7 +4,7 @@
 
 <p><b>一組遊戲開發 skill，讓 Claude Code 和 Codex 像謹慎的開發者一樣做事，而且每一步都拿得出證明。</b></p>
 
-<p><i>依需求安裝的 plugin：game-assets（10 個 skill）、unity-dev（51 個 skill）與 godot-dev（28 個 skill）。</i></p>
+<p><i>依需求安裝的 plugin：game-assets（10 個 skill）、unity-dev（51 個 skill）、godot-dev（28 個 skill）與 unreal-dev（17 個 skill）。</i></p>
 
 <p>
 <a href="../plugins/unity-dev/.claude-plugin/plugin.json"><img alt="版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FtipoLi5890%2Fgame-studio%2Fmain%2Fplugins%2Funity-dev%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue"></a>
@@ -12,6 +12,7 @@
 <a href="../LICENSE"><img alt="授權：MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 <img alt="Unity 6" src="https://img.shields.io/badge/Unity-6-black?logo=unity">
 <img alt="Godot 4" src="https://img.shields.io/badge/Godot-4-478cbf?logo=godotengine">
+<img alt="Unreal Engine 5" src="https://img.shields.io/badge/Unreal%20Engine-5-313131?logo=unrealengine">
 <img alt="支援 Claude Code · Codex" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-d97757">
 </p>
 
@@ -36,6 +37,8 @@
 | 「幫我裝到 iPhone 上，不要開 Xcode。」 | `unity-ios-build` 跑 headless 建置、過編譯閘門、用你這台 Mac 上現有的簽章資料簽章、以 `devicectl` 安裝，並讀取 App 的 console |
 | 「我的 Godot 執行 exit code 是 0——改動到底有沒有生效？」 | `godot-verify` 用 headless 匯入專案，載入每支腳本、每個場景和 shader，把場景跑 N 幀，再依 Godot 的錯誤行和它自己的 sentinel 判定 PASS 或 FAIL，從不看 exit code |
 | 「把綁好骨的快遞員放進 Godot，用人形骨架。」 | `godot-rigged-character` 把資產端的骨頭名稱轉成 BoneMap，寫進模型的匯入設定，再用 headless 重新匯入：骨架帶著 Godot 人形骨頭的名稱出來，每次匯入都會檢查 |
+| 「我的 Unreal 遊戲裡，客戶端永遠看不到包裹數的變化。」 | `unreal-replication` 不需要引擎就讀標頭檔和原始碼，指出那些靜默失敗的地方：從沒註冊過的複製屬性、不是 `UFUNCTION` 的通知函式、放在沒有任何客戶端擁有的 GameState 上的 Server RPC |
+| 「用 headless 跑這支 Unreal 編輯器腳本，告訴我成功了沒。」 | `unreal-editor-python` 在牆鐘逾時之內以無視窗方式執行編輯器，依腳本自己的 sentinel 行和 log 裡的 `Error` 行判定結果，從不只看 exit code |
 
 ## Plugin 一覽
 
@@ -46,8 +49,11 @@
 | **game-assets**（10 個 skill） | 與引擎無關的美術與角色工作：概念圖與 sprite、從圖片生成 3D、貼圖、綁骨並帶動作的人形角色、從影片解算動作、資產帳本。它把純檔案（FBX、`frames.json`、骨架資料）交給引擎 plugin。 | `game-character-pipeline` | `game-assets@game-studio` |
 | **unity-dev**（51 個 skill） | Unity 6，從空專案一路到真機上驗證過的建置：gameplay、UI、2D 與 3D 世界、量產、打磨、出貨、後端。 | `unity-gameplay`、`unity-game-ui`、`unity-live-services` | `unity-dev@game-studio` |
 | **godot-dev**（28 個 skill） | Godot 4，從空專案一路到匯出的建置：gameplay、UI、2D 與 3D 世界、`game-assets` 做出的資產、測試、效能分析與匯出，只要 Godot 允許都用 headless 檢查。 | `godot-gameplay`、`godot-ui`、`godot-verify` | `godot-dev@game-studio` |
+| **unreal-dev**（17 個 skill） | 從命令列開發 Unreal Engine 5：C++ 反射、模組與建置、headless 的編輯器 Python、log 與設定、自動化測試、打包、用腳本匯入資產，以及 gameplay 框架、輸入、能力與網路複製。只有專案裡設定了編輯器的 MCP 伺服器時才會用到它。 | `unreal-project` | `unreal-dev@game-studio` |
 
-Unreal 與網頁遊戲（three.js、Phaser）的 plugin 已在規劃中。
+`unreal-dev` 是 Epic 官方 Claude Code 版 Unreal Engine plugin 的補充：官方 plugin 透過編輯器的 MCP 伺服器操作執行中的編輯器，`unreal-dev` 負責寫在檔案裡、能從終端機執行的部分，不重複那些編輯器操作。`unreal-dev` 裡的任何內容都沒有在 Unreal Engine 中編譯或執行過：它依照 [`VERSIONS.md`](../VERSIONS.md) 所列版本線的 Epic 文件寫成，腳本由各自的 selftest 檢查。
+
+網頁遊戲（three.js、Phaser）的 plugin 已在規劃中。
 
 ## 安裝
 
@@ -56,6 +62,7 @@ claude plugin marketplace add tipoLi5890/game-studio
 claude plugin install game-assets@game-studio
 claude plugin install unity-dev@game-studio
 claude plugin install godot-dev@game-studio
+claude plugin install unreal-dev@game-studio
 ```
 
 可以只裝其中一個，也可以任意組合著裝。
@@ -81,12 +88,12 @@ claude plugin install unity-dev@game-studio     # Unity 的 skill
 
 ### 需求
 
-- **必要**：Claude Code 或 Codex；一個 Unity 6 專案（用 `unity-dev` 時）；一個 Godot 4 專案，以及腳本用 headless 執行的 Godot 執行檔（用 `godot-dev` 時；標準版，透過 `GODOT_BIN` 或 `--godot` 指定）；執行腳本需要 Python 3.10 以上，讀取圖片或音訊的腳本另需 NumPy 與 Pillow。
+- **必要**：Claude Code 或 Codex；一個 Unity 6 專案（用 `unity-dev` 時）；一個 Godot 4 專案，以及腳本用 headless 執行的 Godot 執行檔（用 `godot-dev` 時；標準版，透過 `GODOT_BIN` 或 `--godot` 指定）；一個 Unreal Engine 5 的 C++ 專案（用 `unreal-dev` 時；會啟動引擎的腳本需要引擎本身，透過 `UE_ROOT` 或 `--engine` 指定，靜態檢查兩者都不需要）；執行腳本需要 Python 3.10 以上，讀取圖片或音訊的腳本另需 NumPy 與 Pillow。
 - **選用，只有 `game-assets` 需要**：Blender，版本須是你那一版 Auto-Rig Pro 支援的（`character-autorig` 有說明）；Auto-Rig Pro，作者 Artell 的付費 add-on：請在 [Gumroad](https://artell.gumroad.com/l/auto-rig-pro) 或 [Superhive](https://superhivemarket.com/products/auto-rig-pro) 購買正版授權，這也支持它的開發與後續更新；選用的 AI 檔隨授權提供，一份授權限一台裝置；在 GPU 機器上自架的 ComfyUI（或依階段改用雲端 API：fal、Tripo、Meshy、OpenAI，在 `.game-assets/config.toml` 中選擇，見 `comfyui-asset-generation` → `reference/backends.md`）；做 2D 美術用的 `codex` CLI；SciPy，`mesh-texture-paint` 和 `comfyui-asset-generation` 的部件、拆層與場景腳本都需要。
 - **選用，影片用**：ffmpeg，凡是要輸出影片的都需要（預覽、reel、由影片做成的 sprite）。
 - **選用，裝置用**：iOS 需要一台裝有 Xcode 15 以上的 Mac；Android 需要 Android SDK。
 
-`unity-dev` 和 `godot-dev` 都不需要任何資產管線或影片工具；手機建置只需要該平台本來就要求的東西。
+`unity-dev`、`godot-dev` 和 `unreal-dev` 都不需要任何資產管線或影片工具；手機建置只需要該平台本來就要求的東西。
 
 ## 實際效果
 
@@ -275,15 +282,15 @@ flowchart LR
     E -->|通過| F["完成，附上證明"]
 ```
 
-- **從你的描述找到對的方法**。每個 skill 開頭都是一張用白話寫成的症狀表，另有五個「從這裡開始」的 skill 負責分派任何 gameplay（Unity 或 Godot）、UI、角色或後端需求。
-- **執行的是程式碼，不是建議**。180+ 支 Python 腳本、200+ 個 C# 檔案、40+ 個 GDScript 檔案和 70+ 份範本，直接複製進你的專案，不用照著筆記重打。
+- **從你的描述找到對的方法**。每個 skill 開頭都是一張用白話寫成的症狀表，另有六個「從這裡開始」的 skill 負責分派任何 gameplay（Unity 或 Godot）、Unreal、UI、角色或後端需求。
+- **執行的是程式碼，不是建議**。200+ 支 Python 腳本、200+ 個 C# 檔案、40+ 個 GDScript 檔案、40+ 個 C++ 檔案和 130+ 份範本，直接複製進你的專案，不用照著筆記重打。
 - **拿得出證明**。每套方法都以一項你看得到的檢查收尾：probe 快照、journey test、重新匯入的 FBX、裝置 log，以及依錯誤行判定的 headless Godot 執行。
 - **少佔上下文，各 plugin 自成一體**。`SKILL.md` 只負責分派；深入的內容等情境需要時才載入。skill 之間透過各自的 Scope 段落互相交接，`game-assets` 的每個 skill 則透過自己的 `reference/engine-handoff.md`（一張說明什麼交到哪裡的表）把與引擎無關的檔案交給引擎 plugin。任何 plugin 都不需要其他 plugin，程式碼也不會跨 plugin 呼叫：閘門會擋下。少數綁骨與動作腳本會呼叫同一個 plugin 內相鄰 skill 的腳本，清單見 [`tools/cross-skill-deps.txt`](../tools/cross-skill-deps.txt)，所以那個 plugin 要整個裝。
 
 ## Skill 一覽
 
 > [!TIP]
-> 不知道從哪裡開始？Unity 的 gameplay 需求用 `unity-gameplay`，Godot 的用 `godot-gameplay`，Unity 的 UI 需求用 `unity-game-ui`，要從圖片做出綁骨角色就用 `game-character-pipeline`，任何後端、連線或商業化需求用 `unity-live-services`。
+> 不知道從哪裡開始？Unity 的 gameplay 需求用 `unity-gameplay`，Godot 的用 `godot-gameplay`，任何 Unreal 需求用 `unreal-project`，Unity 的 UI 需求用 `unity-game-ui`，要從圖片做出綁骨角色就用 `game-character-pipeline`，任何後端、連線或商業化需求用 `unity-live-services`。
 
 ### game-assets
 
@@ -535,6 +542,67 @@ Godot 4 開發，從空專案到匯出的建置，只要 Godot 允許，每一�
 | [`godot-testing`](../plugins/godot-dev/skills/godot-testing/SKILL.md) | 不裝外掛、用 headless 跑的 GDScript 單元測試，每個錯誤都對到它的測試，exit code 直接給 CI 用 |
 | [`godot-profiling`](../plugins/godot-dev/skills/godot-profiling/SKILL.md) | 用改動前後對照的監視器時間窗，看慢下來的那一幀在做什麼 |
 | [`godot-export`](../plugins/godot-dev/skills/godot-export/SKILL.md) | 檢查匯出預設，用 headless 打包並執行一個 `.pck`；桌面、網頁與行動裝置的建置需要匯出範本 |
+
+</details>
+
+### unreal-dev
+
+從命令列開發 Unreal Engine 5：C++、模組與建置、headless 的編輯器執行、測試、打包、資產匯入和 gameplay 系統。
+
+<details>
+<summary><b>每個階段——專案、建置與 log</b>：先讀專案，在終端機裡編譯，用 headless 執行編輯器，讀它寫下的東西</summary>
+
+| Skill | 什麼時候用 |
+|---|---|
+| [`unreal-project`](../plugins/unreal-dev/skills/unreal-project/SKILL.md) | 任何 Unreal 需求都**從這裡開始**：讀 `.uproject`、引擎、模組、plugin 和目標，從檔案裡發現編輯器的 MCP，再分派工作 |
+| [`unreal-mcp`](../plugins/unreal-dev/skills/unreal-mcp/SKILL.md) | 專案旁邊設定了編輯器的 MCP：選 MCP 還是命令列，第一次呼叫只讀不寫，每次 MCP 修改都用建置、測試和 log 檢查 |
+| [`unreal-compile-loop`](../plugins/unreal-dev/skills/unreal-compile-loop/SKILL.md) | 在終端機裡帶逾時建置 C++，從建置工具的輸出讀出第一個真正的錯誤；Live Coding，或關掉編輯器重新建置 |
+| [`unreal-editor-python`](../plugins/unreal-dev/skills/unreal-editor-python/SKILL.md) | 把編輯器當成命令列工具：帶逾時用 headless 執行 Python 腳本和 commandlet，依 sentinel 行和 log 判定 |
+| [`unreal-config-logs`](../plugins/unreal-dev/skills/unreal-config-logs/SKILL.md) | 執行前對 ini 的層疊和主控台變數做 lint 並追蹤，執行後掃描 log 和當機資料夾 |
+
+</details>
+
+<details>
+<summary><b>概念——C++ 與程式碼模型</b>：反射、模組與目標、C++ 和 Blueprint 的分界</summary>
+
+| Skill | 什麼時候用 |
+|---|---|
+| [`unreal-cpp-reflection`](../plugins/unreal-dev/skills/unreal-cpp-reflection/SKILL.md) | `UCLASS`、`UPROPERTY`、`UFUNCTION` 及其指定子，物件建立與垃圾回收，附帶標頭檔 lint |
+| [`unreal-modules-build`](../plugins/unreal-dev/skills/unreal-modules-build/SKILL.md) | 建置之前把 Build.cs、Target.cs 和 `.uplugin` 當作文字檢查；把無法解析的外部符號追到缺少的模組 |
+| [`unreal-blueprint-boundary`](../plugins/unreal-dev/skills/unreal-blueprint-boundary/SKILL.md) | C++ 負責什麼、Blueprint 子類別調整什麼：原生事件與可實作事件、資料資產、軟參照 |
+
+</details>
+
+<details>
+<summary><b>Gameplay</b>：框架類別、輸入、能力、網路複製</summary>
+
+| Skill | 什麼時候用 |
+|---|---|
+| [`unreal-gameplay-framework`](../plugins/unreal-dev/skills/unreal-gameplay-framework/SKILL.md) | GameMode、GameState、PlayerController、PlayerState、Character 和子系統：每份狀態放在哪裡，生成流程 |
+| [`unreal-enhanced-input`](../plugins/unreal-dev/skills/unreal-enhanced-input/SKILL.md) | Input Action、Mapping Context 和 C++ 綁定，以及按了沒反應的鍵 |
+| [`unreal-gas`](../plugins/unreal-dev/skills/unreal-gas/SKILL.md) | Gameplay Ability System：元件的 owner 與 avatar、屬性集、能力、效果和標籤 |
+| [`unreal-replication`](../plugins/unreal-dev/skills/unreal-replication/SKILL.md) | 複製屬性、RPC 與所有權、相關性與 Iris，附帶找出靜默失敗的 lint |
+
+</details>
+
+<details>
+<summary><b>量產——資產與動畫</b>：腳本匯入、綁骨角色、動畫實例</summary>
+
+| Skill | 什麼時候用 |
+|---|---|
+| [`unreal-asset-import`](../plugins/unreal-dev/skills/unreal-asset-import/SKILL.md) | 用編輯器腳本匯入網格、貼圖和動畫，依據一份先對照預算列檢查過的匯入計畫 |
+| [`unreal-rigged-character`](../plugins/unreal-dev/skills/unreal-rigged-character/SKILL.md) | 把 `game-assets` 的綁骨人形放到同一副骨架上：由角色對應產生 IK Rig 鏈、IK Retargeter、批次重定向、道具插槽 |
+| [`unreal-animation`](../plugins/unreal-dev/skills/unreal-animation/SKILL.md) | Animation Blueprint 底下用 C++ 寫的動畫實例：Montage、通知與通知狀態、根運動 |
+
+</details>
+
+<details>
+<summary><b>打磨與出貨</b>：自動化測試、打包</summary>
+
+| Skill | 什麼時候用 |
+|---|---|
+| [`unreal-automation-tests`](../plugins/unreal-dev/skills/unreal-automation-tests/SKILL.md) | 在命令列執行自動化測試與 spec，把 JSON 報告當作判定結果來讀 |
+| [`unreal-packaging`](../plugins/unreal-dev/skills/unreal-packaging/SKILL.md) | 帶逾時執行 `RunUAT BuildCookRun`：建置、烘焙、暫存和打包，依 log 和它寫出的產出判定 |
 
 </details>
 

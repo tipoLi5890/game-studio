@@ -1,11 +1,12 @@
 # Hand-off to an engine — the contract chosen before export, and what crosses it
 
 > Part of the `blender-retarget` skill. How a `brt_*` module is called and what every `run`
-> returns are in `SKILL.md`. Every file below is engine-neutral; the engine plugins are `unity-dev`
-> and `godot-dev`. Unity's import half is
+> returns are in `SKILL.md`. Every file below is engine-neutral; the engine plugins are `unity-dev`,
+> `godot-dev` and `unreal-dev`. Unity's import half is
 > `unity-rigged-character` (`unity-dev` plugin) → `reference/blender-handoff.md`, Godot's
-> `godot-rigged-character` (`godot-dev` plugin). The stage
-> order around both is `game-character-pipeline`'s (S11 export and round trip, S12 engine import).
+> `godot-rigged-character` (`godot-dev` plugin), Unreal's `unreal-rigged-character`
+> (`unreal-dev` plugin). The stage
+> order around all three is `game-character-pipeline`'s (S11 export and round trip, S12 engine import).
 
 A retargeted library in Blender is a control rig driving a mesh. An engine needs a runtime
 skeleton, skin on it, and clips keyed on that skeleton. Choose the contract first — which skeleton
@@ -95,6 +96,55 @@ binary glTF through the add-on's own glTF exporter, then reads it back with Blen
   present, every other bone under its own name, the mesh still bound, the clips' tracks on the
   profile names (`%GeneralSkeleton:LeftUpperArm`). How is `godot-rigged-character`'s.
 
+## The FBX for Unreal
+
+`brt_arp` op `pipeline` or `export` with `engine: "unreal"` and `fbx` writes the rig through the
+add-on's FBX exporter in its Unreal mode, then reads it back with Blender's FBX importer.
+
+- **The add-on's names.** Its *Rename for UE* is off: the FBX keeps the names the Unity FBX has, the
+  ones contract_map's `arp` preset reads, so `next` is `contract_map.py map
+  <stem>.unreal.skeleton.json --map arp --require contract --min-fingers 30`. The mode adds each
+  hand's four finger metacarpals (`c_index1_base.l` …), which the parent chain passes between the
+  hand and the first finger joint. The add-on's *UE4* option is off, and so are its IK bones
+  (`ik_foot_root` and the others): each would be a root beside `c_traj`.
+- **No engine names file.** contract_map has no Unreal column: `--unreal-out` refuses, exit 1 with
+  `engine_names_missing`, and writes nothing (`reference/humanoid-contract.md`). In the engine the
+  retarget goes through an IK Rig instead: `unreal-rigged-character` →
+  `reference/role-map-to-ik-rig.md` turns `role-map/1` (`contract_map.py --map-out`) into a chain
+  plan with no engine and builds the IK Rig's retarget chains on the source bone names it lists,
+  and an IK Retargeter maps them onto the target's chains. The target's bone names are read from
+  the target asset, never from a table here.
+- **Centimetres.** The add-on's *Units x100* is on (`units_x100` True, as for Unity): the file is in
+  centimetres, the unit the engine's FBX import converts a scene to (*Convert Scene Unit*). The
+  read-back armature object sits at scale 0.01, and its skeleton file is in metres like the others.
+- **The root.** The master trajectory `c_traj` is the exported root bone (the contract's `Root`,
+  non-deform) and keeps its own track: an action that keys `c_traj` (a vault's travel) carries that
+  travel on it. The add-on's *Root Motion*, which moves that track onto the armature object, is off.
+  The engine takes root motion from the skeleton's root bone when a sequence has *Enable Root
+  Motion* on: read which bone the imported skeleton's root is before relying on it.
+- **Mannequin Axes** is on, the add-on's own value for this mode (it orients the bones' axes for the
+  engine's mannequin); contract_map's gates read heads.
+- **Its own skeleton file.** The read-back writes `<stem>.unreal.skeleton.json`, so one stem's Unity
+  FBX, Godot GLB and Unreal FBX keep three skeleton files. The Unity and Unreal exports both write
+  the file `fbx` names: give the Unreal FBX a path of its own (`export/unreal/Runner.fbx`).
+- **One take per action.** The bake is the GLB's (Only Active off, bake type Actions, the first slot,
+  each action's frame range, one file, no actions list or name filter, all put back after), and each
+  take is named as its action alone (the add-on's *Only Action Name*; its default puts the rig's name
+  first), over the action's own frames from 0. `export.clips` lists the FBX's takes, `{name:
+  seconds}`, read from the file's take records: check that list against the library before the
+  engine imports it.
+- **Machine paths.** The FBX exporter writes the saved .blend's absolute path into the file's scene
+  info and each embedded texture's absolute path into its texture and video records. The export
+  overwrites every absolute path that names a folder in place with a relative path of the same
+  length (the path under the FBX's folder, else the file name, led by `./` segments), so each record
+  keeps its length and offset; `export.paths_removed` names the fields
+  (`SceneInfo.Original|ApplicationNativeFile`, `Texture.FileName`, `Video.Filename`, `Video.Path`).
+  The read-back runs on the rewritten file. The Unity export does not rewrite its file.
+- **In Unreal**: importing the skinned mesh and its takes onto one skeleton is
+  `unreal-asset-import` → `reference/fbx-options.md`; the IK Rig from `role-map/1` and the
+  retargeter `unreal-rigged-character` → `reference/role-map-to-ik-rig.md`; root motion and
+  montages `unreal-animation` → `reference/montages.md`.
+
 ## What survives the export
 
 The rows are the FBX's; check a GLB's props, shape keys and materials in the engine the same way
@@ -163,12 +213,12 @@ Retargeting moves a pose from one skeleton to another. It knows nothing of the g
 
 ## Hand-off to an engine
 
-| Artefact | Contract | What the engine does | `unity-dev` skill | `godot-dev` skill |
-|---|---|---|---|---|
-| The body file: the deform skeleton and its skin, at rest; an FBX for Unity, a GLB for Godot (`engine: "godot"`) | the humanoid contract (`reference/humanoid-contract.md`); deform bones only, one root above the hips, scale 1, at most 4 influences; read back in Blender first | imports it with a rig type that plays the Blender pose as baked; checks scale, axes and bones against Blender | `unity-rigged-character` → `reference/blender-handoff.md`, `reference/unity-import.md` | `godot-rigged-character` → `reference/retarget.md` |
-| The clips, baked onto the deform skeleton | one route for the whole library; in place by default (`reference/clip-sources.md`); each action's name from the call's result | sets each clip's loop, root motion and events; decides who moves the character | `unity-animation` → `reference/root-motion.md`, `reference/events-and-windows.md`; `unity-3d-controller` | `godot-animation` → `reference/trees.md`; `godot-3d-controller` |
-| The role map and the names derived from it | `role-map/1` (`contract_map.py --map-out`); the Unity column as `unity-human-map/1` (`--unity-out`); the Godot column as `bone-names/1` (`--godot-out`) | builds a humanoid map from it only when the game needs humanoid features; in Godot, a `BoneMap` that retargets the skeleton to the humanoid profile | `unity-rigged-character` → `reference/blender-handoff.md` | `godot-rigged-character` → `reference/retarget.md` |
-| A held prop | its own mesh; a socket bone with its Deform flag on, or the grip offset read in Blender; `brt_drift` within tolerance on every clip | keeps it on a hand socket at runtime; swapping and dropping are game code | `unity-rigged-character` → `reference/unity-import.md` | `godot-rigged-character` → `reference/retarget.md` |
-| The materials the file carries | base colour, normal, metallic and roughness maps, packed in the .blend and carried in the export | rebuilds the maps its importer leaves unbound | `unity-rigged-character` → `reference/textures.md` | `godot-3d-models` → `reference/import-settings.md` |
-| What the clips do not know: contact, reach, feet | — | events and windows, hand and foot IK, grounding, at runtime | `unity-animation` → `reference/ik-and-rigging.md`; `unity-3d-controller` → `reference/grounding-and-slopes.md` | `godot-animation` → `reference/root-motion.md`; `godot-3d-controller` |
-| The library in play | the idle and one action proved before the rest | proves the clips play in the running game | `unity-debug` | `godot-verify` |
+| Artefact | Contract | What the engine does | `unity-dev` skill | `godot-dev` skill | `unreal-dev` skill |
+|---|---|---|---|---|---|
+| The body file: the deform skeleton and its skin, at rest; an FBX for Unity, a GLB for Godot (`engine: "godot"`), an FBX for Unreal (`engine: "unreal"`) | the humanoid contract (`reference/humanoid-contract.md`); deform bones only, one root above the hips, scale 1, at most 4 influences; read back in Blender first | imports it with a rig type that plays the Blender pose as baked; checks scale, axes and bones against Blender | `unity-rigged-character` → `reference/blender-handoff.md`, `reference/unity-import.md` | `godot-rigged-character` → `reference/retarget.md` | `unreal-asset-import` → `reference/fbx-options.md`; `unreal-rigged-character` → `reference/role-map-to-ik-rig.md` |
+| The clips, baked onto the deform skeleton | one route for the whole library; in place by default (`reference/clip-sources.md`); each action's name from the call's result | sets each clip's loop, root motion and events; decides who moves the character | `unity-animation` → `reference/root-motion.md`, `reference/events-and-windows.md`; `unity-3d-controller` | `godot-animation` → `reference/trees.md`; `godot-3d-controller` | `unreal-animation` → `reference/montages.md`, `reference/notifies.md` |
+| The role map and the names derived from it | `role-map/1` (`contract_map.py --map-out`); the Unity column as `unity-human-map/1` (`--unity-out`); the Godot column as `bone-names/1` (`--godot-out`); no Unreal column (`--unreal-out` refuses) | builds a humanoid map from it only when the game needs humanoid features; in Godot, a `BoneMap` that retargets the skeleton to the humanoid profile; in Unreal, IK Rig chains on the source bone names it lists | `unity-rigged-character` → `reference/blender-handoff.md` | `godot-rigged-character` → `reference/retarget.md` | `unreal-rigged-character` → `reference/role-map-to-ik-rig.md` |
+| A held prop | its own mesh; a socket bone with its Deform flag on, or the grip offset read in Blender; `brt_drift` within tolerance on every clip | keeps it on a hand socket at runtime; swapping and dropping are game code | `unity-rigged-character` → `reference/unity-import.md` | `godot-rigged-character` → `reference/retarget.md` | `unreal-rigged-character` → `reference/sockets.md` |
+| The materials the file carries | base colour, normal, metallic and roughness maps, packed in the .blend and carried in the export | rebuilds the maps its importer leaves unbound | `unity-rigged-character` → `reference/textures.md` | `godot-3d-models` → `reference/import-settings.md` | `unreal-asset-import` → `reference/fbx-options.md` (materials and textures at import; no map rebuild) |
+| What the clips do not know: contact, reach, feet | — | events and windows, hand and foot IK, grounding, at runtime | `unity-animation` → `reference/ik-and-rigging.md`; `unity-3d-controller` → `reference/grounding-and-slopes.md` | `godot-animation` → `reference/root-motion.md`; `godot-3d-controller` | `unreal-animation` → `reference/notifies.md` (events and windows; no IK or grounding method) |
+| The library in play | the idle and one action proved before the rest | proves the clips play in the running game | `unity-debug` | `godot-verify` | `unreal-automation-tests` (tests in the editor; no check that a clip plays) |

@@ -25,6 +25,12 @@ runner's controls and stamped with an absolute brt_source_file, `export` with en
 holds exactly those three clips under their names, each as long as its action from 0 (within half a
 frame) as `export.clips` lists them, the wave moving the left arm and not the right, no export or
 source path left in the file, and the rig's active action as before.
+Then the same library for Unreal: a fourth action of 33 frames moving c_traj, a texture from a file
+on the runner and the .blend saved, `export` with engine unreal: the FBX holds exactly four takes under
+the actions' names, each as long as its action (within half a frame) as `export.clips` lists them and
+Blender's FBX importer reads them back, the vault's travel on c_traj, no machine path left in the
+file, `<stem>.unreal.skeleton.json` passing the contract tier with 30 fingers and c_traj as Root,
+and the rig's active action as before.
 """
 import math
 import json
@@ -192,6 +198,44 @@ def library_action(rig, name, keys):
     return action
 
 
+def fbx_actions(path) -> dict:
+    """{take: (frames, metres c_traj travels)} as Blender's FBX importer reads the file; the import is
+    taken back. A take arrives as the action `<armature object>|<take>`."""
+    sub = B.C.Tracker()
+    try:
+        bpy.ops.import_scene.fbx(filepath=path)
+        arm = next(o for o in sub.new("objects") if o.type == 'ARMATURE')
+        out = {}
+        for action in sub.new("actions"):
+            curves = [fc for layer in action.layers for strip in layer.strips for bag in strip.channelbags
+                      for fc in bag.fcurves] if hasattr(action, "layers") else list(action.fcurves)
+            travel = max((max(k.co[1] for k in fc.keyframe_points) - min(k.co[1] for k in fc.keyframe_points)
+                          for fc in curves if fc.data_path == 'pose.bones["c_traj"].location' and fc.keyframe_points),
+                         default=0.0)
+            out[action.name.partition("|")[2]] = (action.frame_range[1] - action.frame_range[0],
+                                                  travel * arm.scale[0])
+        return out
+    finally:
+        sub.rollback()
+
+
+def textured(mesh):
+    """A material on `mesh` whose base colour is an image saved in TMP/tex, so the export embeds a file."""
+    os.makedirs(os.path.join(TMP, "tex"), exist_ok=True)
+    img = bpy.data.images.new("courier_albedo", 8, 8)
+    img.filepath_raw = os.path.join(TMP, "tex", "courier_albedo.png")
+    img.file_format = 'PNG'
+    img.save()
+    mat = bpy.data.materials.new("CourierSuit")
+    mat.use_nodes = True
+    tree = mat.node_tree
+    bsdf = next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) or tree.nodes.new("ShaderNodeBsdfPrincipled")
+    node = tree.nodes.new("ShaderNodeTexImage")
+    node.image = img
+    tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+    mesh.data.materials.append(mat)
+
+
 def contract(skeleton, *extra):
     report = os.path.join(TMP, os.path.basename(skeleton) + ".map.json")
     proc = subprocess.run([sys.executable, CONTRACT_MAP, "map", skeleton, "--map", "arp", "--out", report,
@@ -209,7 +253,7 @@ if not probe["addon_present"]:
     for name in ("pipeline on the runner", "contract tier", "deform gate on the export", "export op",
                  "two spine bones", "facial references", "given rolls", "ref_rolls for an unplaced bone",
                  "influences not limited", "unknown reference bone", "markers missing a bone",
-                 "rig name taken", "godot library clips"):
+                 "rig name taken", "godot library clips", "unreal library takes"):
         print(f"SKIP {name}: Auto-Rig Pro is not enabled in this Blender")
 else:
     print(f"Auto-Rig Pro {probe['version']} as {probe['module']}, Blender {'.'.join(map(str, bpy.app.version))}")
@@ -324,6 +368,37 @@ else:
              and os.path.realpath(TMP).encode() not in data and rig_a.animation_data.action == wave,
              [g for g in rg.get("gates", []) if not g["pass"]] or rg.get("reason")
              or {n: (round(d * fps, 2), sorted(m)) for n, (d, m) in clips.items()})
+        # the same library for Unreal, with a fourth action moving c_traj; a texture from a file and the
+        # .blend saved, so the exporter has machine paths to write
+        lengths = dict(lengths, courier_vault=33)
+        vault = library_action(rig_a, "courier_vault", {"c_hand_ik.l": ("ik_fk_switch", 0.0),
+                                                        "c_traj": ("location", [(0, (0, 0, 0)), (33, (0, -1.5, 0))])})
+        textured(body)
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(TMP, "runner_library.blend"))
+        os.makedirs(os.path.join(TMP, "unreal"), exist_ok=True)
+        ue_fbx = os.path.join(TMP, "unreal", "runner_a.fbx")
+        ru = B.run({"op": "export", "armature": rig_a.name, "engine": "unreal", "fbx": ue_fbx})
+        takes = fbx_actions(ue_fbx) if os.path.exists(ue_fbx) else {}
+        ue_data = open(ue_fbx, "rb").read() if os.path.exists(ue_fbx) else b""
+        code, rep, _ = contract(ru["skeleton"], "--require", "contract", "--min-fingers", "30") \
+            if ru.get("skeleton") else (None, {}, None)
+        listed = ru.get("export", {}).get("clips", {})
+        print("unreal takes:", json.dumps({n: [round(f, 2), round(t, 3)] for n, (f, t) in takes.items()}),
+              json.dumps(listed), json.dumps(ru.get("export", {}).get("paths_removed")))
+        case("unreal library takes: four takes under the actions' names, each as long as its action, as listed "
+             "and as Blender reads them back, the vault's travel on c_traj, no machine path in the file, its own "
+             "skeleton file on the contract tier, the active action kept",
+             passed(ru) and sorted(takes) == sorted(lengths) == sorted(listed)
+             and all(abs(takes[n][0] - f) <= 0.5 and abs(listed[n] - f / fps) <= 0.5 / fps for n, f in lengths.items())
+             and abs(takes["courier_vault"][1] - 1.5) < 0.01 and takes["courier_idle"][1] < 1e-4
+             and {"SceneInfo.Original|ApplicationNativeFile", "Texture.FileName"}
+             <= set(ru["export"].get("paths_removed", []))
+             and not any(t.encode() in ue_data for t in (TMP, os.path.realpath(TMP), os.path.expanduser("~")))
+             and ru["skeleton"] == os.path.join(TMP, "unreal", "runner_a.unreal.skeleton.json")
+             and code == 0 and rep.get("mapped") == 53 and rep.get("fingers_mapped") == 30
+             and rep["retarget_map"].get("Root") == "c_traj" and rig_a.animation_data.action == vault,
+             [g for g in ru.get("gates", []) if not g["pass"]] or ru.get("reason")
+             or (takes, listed, code, ru.get("export", {}).get("paths_removed")))
     else:
         case("godot library clips: the runner's rig exists", False, r.get("reason"))
 

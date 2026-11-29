@@ -58,7 +58,7 @@ never fail a gate. So are secondary-motion chain bones, `cc_<chain>_<NN>` with a
 
 The role map is the contract; an engine's bone names are derived from it, one column per engine
 (`ENGINE_NAMES` in `contract_map.py`): Unity's `HumanTrait.BoneName` and Godot's
-`SkeletonProfileHumanoid`. Unreal has no column yet.
+`SkeletonProfileHumanoid`. Unreal has no column (below).
 
 | Contract | Unity `HumanTrait.BoneName` | Godot `SkeletonProfileHumanoid` |
 |---|---|---|
@@ -94,8 +94,11 @@ bones and both shoulders, so a skeleton that passes `--require core` without `Sh
 as profile bone (`engine`) → skeleton bone (`bone`) it is a `BoneMap` over the humanoid profile
 (`BoneMap.set_skeleton_bone_name`), which `godot-rigged-character` (`godot-dev` plugin) builds.
 
-Another engine's names would come the same way (`--unreal-out`); until its column is filled the
-flag refuses, exit 1 with `engine_names_missing`, and writes nothing.
+**Unreal.** No column: no table of the engine's mannequin bones ships here, so `--unreal-out`
+refuses, exit 1 with `engine_names_missing`, and writes nothing. The Unreal side retargets through
+IK Rig chains built on the source bone names this role map lists (`--map-out`, `role-map/1`), and
+reads a target skeleton's bone names from the target asset (`reference/engine-handoff.md`, The FBX
+for Unreal).
 
 ## Role maps
 
@@ -134,7 +137,8 @@ it. Some skeletons carry four joints per finger, the first at the palm (a metaca
 dumping the skeleton and checking that its head is nearer the wrist than the knuckles.
 
 **Auto-Rig Pro.** `arp` is the humanoid export without *Rename for UE*, the shape `blender-retarget`
-→ `brt_arp` produces, as the FBX for Unity and as the GLB for Godot alike; `arp-ue` is the same
+→ `brt_arp` produces, as the FBX for Unity, the GLB for Godot and the FBX for Unreal alike (the
+Unreal one adds the finger metacarpals, which the parent chain passes); `arp-ue` is the same
 export with *Rename for UE* on (`root` exists only when the master trajectory is exported). Both
 columns follow the add-on's rename code. For Godot `brt_arp` turns the add-on's *Rename for Godot*
 off: it renames the body bones to the profile's names, but a face's bones come out as `c_jawbone`

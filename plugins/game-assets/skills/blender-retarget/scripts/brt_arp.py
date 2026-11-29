@@ -26,6 +26,7 @@ it needs is missing.
                  "fbx": "//export/runner.fbx"})
     brt_arp.run({"op": "export", "armature": "RunnerRig", "fbx": "//export/runner.fbx"})
     brt_arp.run({"op": "export", "armature": "RunnerRig", "engine": "godot", "glb": "//export/runner.glb"})
+    brt_arp.run({"op": "export", "armature": "RunnerRig", "engine": "unreal", "fbx": "//export/unreal/runner.fbx"})
     brt_arp.run({"op": "retarget", "armature": "RunnerRig", "dry_run": True,
                  "map": {"c_root_master.x": "Hips", "c_arm_fk.l": "LeftArm", "c_forearm_fk.l": "LeftForeArm"},
                  "exclude": ["LeftHand", "RightHand"], "family": "courier-pack",
@@ -131,13 +132,14 @@ pipeline  one call from a prepared mesh to a skeleton JSON, no window (`blender 
           face references reach this op through the markers. `mesh`, `markers`
           (an arp_markers.py result from the character-autorig skill, or its path), `fbx` (the
           file the export writes; `glb` with engine godot); optional `engine` ("unity", the
-          default, or "godot": as for `export`), `armature` (default "<mesh>Rig"; an existing
+          default, "godot" or "unreal": as for `export`), `armature` (default "<mesh>Rig"; an existing
           object of that name refuses with rig_exists), `preset` ("human"), `spine_count`
           (the add-on's Count, which includes its root: 4 = three spine bones; default the
           markers' arp_spine_count), the bind keys and `option_names` as for `bind`,
           `max_influences` (4) and `limit_influences` (True), `units_x100` (True, the add-on's
-          default for Unity; False for godot: the glTF in metres), `skeleton_out` (default
-          <stem>.skeleton.json beside the FBX, <stem>.glb.skeleton.json beside the GLB). Refuses, changing nothing, an engine with no row
+          default for Unity and Unreal; False for godot: the glTF in metres), `skeleton_out` (default
+          <stem>.skeleton.json beside the FBX, <stem>.glb.skeleton.json beside the GLB,
+          <stem>.unreal.skeleton.json beside an Unreal FBX). Refuses, changing nothing, an engine with no row
           (engine_unknown, first), a mesh with an Armature modifier (already_bound), one whose scale or
           rotation is not applied (transform_not_applied), markers without arp_refs or a
           required reference bone, a `ref_rolls` entry that is not a number for a bone arp_refs
@@ -204,6 +206,22 @@ export    the pipeline's export and read-back again, for a rig it bound whose we
               <stem>.glb.skeleton.json (its tails are that importer's guess: glTF stores none;
               contract_map's gates read heads). `next` adds contract_map's --godot-out, which
               names Godot's profile bones.
+            "unreal": the add-on's FBX exporter in its Unreal mode, humanoid, c_traj root keeping
+              its own track (the add-on's Root Motion off, which would move it onto the armature
+              object), Rename for UE off (the FBX keeps the add-on's names, which contract_map's arp
+              preset reads; contract_map has no unreal names column, so `next` adds no names
+              flag), its UE4 option off, its IK bones off (each would add a root beside c_traj),
+              Mannequin Axes on, Units x100 (`units_x100` True: centimetres); the library bake as
+              godot's (Actions, Only Active off, the first slot, each action's own frame range, one
+              file, no actions list or name filter), each take named as its action alone (Only
+              Action Name): each action of the file keyed on bones becomes one take of its name,
+              its own frames from 0. The mode adds each hand's four finger metacarpals
+              (c_index1_base.l, ...), which contract_map's parent chain passes. Writes `fbx`, then
+              overwrites each absolute path in it that names a folder (the .blend's, an embedded
+              texture's) in place with a relative path of the same length (strip_fbx_paths);
+              `export.paths_removed` names the fields, `export.clips` {take: seconds} the FBX's
+              takes. Read back with Blender's FBX importer into <stem>.unreal.skeleton.json. The
+              Unity and Unreal rows both write `fbx`: give each its own path.
           Full Facial for a rig with a face, the same skeleton/1 file and the same record licence
           as `pipeline`. Refuses engine_unknown (an engine with no row),
           operator_missing (no exporter of that row), export_path_missing, not_bound (no mesh holds a
@@ -1407,22 +1425,40 @@ _GODOT_SCENE = {"arp_engine_type": 'GODOT', "arp_export_rig_type": 'HUMANOID', "
                 "arp_bake_only_active_slot": True, "arp_frame_range_type": 'FULL',
                 "arp_ge_gltf_anim_start_zero": True, "arp_export_use_actlist": False,
                 "arp_export_name_string": "", "arp_export_separate_fbx": False, "arp_ge_gltf_format": 'GLB'}
+# the same FBX exporter in its Unreal mode. Rename for UE off: the FBX keeps the add-on's names, which
+# contract_map's arp preset reads (bone-names/1 has no unreal column). Its UE4 option off. Its IK bones
+# off: each of their parents would be a root beside c_traj. Mannequin Axes on, the add-on's own value for
+# this mode. Root Motion off: c_traj keeps its own track (on, the add-on moves it onto the armature
+# object). The library bake as Godot's, each take named as its action alone (Only Action Name; the
+# default prefixes the rig's name); an FBX take keeps its own frames from 0.
+_UNREAL_SCENE = {"arp_engine_type": 'UNREAL', "arp_export_rig_type": 'HUMANOID', "arp_ge_master_traj": True,
+                 "arp_rename_for_ue": False, "arp_ue4": False, "arp_ue_ik": False, "arp_mannequin_axes": True,
+                 "arp_ue_root_motion": False,
+                 "arp_bake_anim": True, "arp_bake_type": 'ACTIONS', "arp_bake_only_active": False,
+                 "arp_bake_only_active_slot": True, "arp_frame_range_type": 'FULL',
+                 "arp_export_use_actlist": False, "arp_export_name_string": "", "arp_export_separate_fbx": False,
+                 "arp_export_act_name": 'NONE'}
 # ops export's and pipeline's `engine` -> the add-on's exporter (an OPERATORS name, so _probe resolves
 # it), the scene settings it reads, the scene setting `units_x100` drives with its default (the FBX in
-# centimetres for Unity; the glTF in metres), the param naming the file with its suffix, and the
-# default skeleton file's suffix after the file's stem (the GLB's its own, so an FBX and a GLB of one
-# stem never overwrite each other's). `strip_paths`: the glTF exporter writes the scene's settings into
-# the scene's extras, the add-on's arp_ge_fp (the export's absolute path) among them, and each action's
-# custom properties into its animation's, retarget's brt_source_file among them; the GLB is rewritten
-# without the scene's path settings and _PATH_EXTRAS, and the result lists its clips. An engine without
-# a row refuses engine_unknown.
+# centimetres for Unity and Unreal; the glTF in metres), the param naming the file with its suffix, and
+# the default skeleton file's suffix after the file's stem (the GLB's and the Unreal FBX's their own, so
+# one stem's three exports never overwrite each other's skeleton files). `strip_paths`: the glTF exporter
+# writes the scene's settings into the scene's extras, the add-on's arp_ge_fp (the export's absolute
+# path) among them, and each action's custom properties into its animation's, retarget's
+# brt_source_file among them; the GLB is rewritten without the scene's path settings and _PATH_EXTRAS,
+# and the result lists its clips. `strip_fbx_paths`: the FBX exporter writes the .blend's absolute path
+# and each embedded texture's; each is overwritten in place (strip_fbx_paths), and the result lists the
+# file's takes. An engine without a row refuses engine_unknown.
 _ENGINE_EXPORT = {"unity": {"operator": "arp.arp_export_fbx_panel", "scene": _EXPORT_SCENE,
                             "units": ("arp_units_x100", True), "file": ("fbx", ".fbx"),
                             "skeleton": ".skeleton.json"},
                   "godot": {"operator": "arp.arp_export_gltf_panel", "scene": _GODOT_SCENE,
                             "units": ("arp_ge_gltf_unitsx100", False), "file": ("glb", ".glb"),
                             "skeleton": ".glb.skeleton.json", "strip_paths": True,
-                            "names_out": "--godot-out"}}   # contract_map's flag the `next` hint adds
+                            "names_out": "--godot-out"},   # contract_map's flag the `next` hint adds
+                  "unreal": {"operator": "arp.arp_export_fbx_panel", "scene": _UNREAL_SCENE,
+                             "units": ("arp_units_x100", True), "file": ("fbx", ".fbx"),
+                             "skeleton": ".unreal.skeleton.json", "strip_fbx_paths": True}}
 # extras naming a file on the exporting machine, per glTF array: the source file retarget stamps on a clip
 _PATH_EXTRAS = {"animations": ("brt_source_file",)}
 _LICENCE = {"source": "auto-rig-pro", "territory": "worldwide"}
@@ -1812,6 +1848,160 @@ def glb_clips(path: str) -> dict:
     return out
 
 
+_FBX_MAGIC = b"Kaydara FBX Binary  \x00\x1a\x00"
+_FBX_KTIME = 46186158000          # FBX time units per second
+_FBX_SCALAR = {"Y": 2, "C": 1, "I": 4, "F": 4, "D": 8, "L": 8}
+_FBX_ARRAY = "fdlib"
+
+
+def _fbx_nodes(data: bytes) -> list:
+    """The node tree of a binary FBX: [{name, props, kids}], where a string property is (offset of its
+    bytes in `data`, its bytes) and a number an int or float; arrays and raw data are kept as None.
+    ValueError for a file that is not a binary FBX or whose records do not nest."""
+    if len(data) < 27 or data[:23] != _FBX_MAGIC:
+        raise ValueError("not a binary FBX")
+    wide = struct.unpack_from("<I", data, 23)[0] >= 7500        # 7500 and later: 64-bit record fields
+    head = "<QQQB" if wide else "<IIIB"
+    size = struct.calcsize(head)
+
+    def node(pos: int, limit: int):
+        if pos + size > limit:
+            raise ValueError(f"a record runs past its parent at byte {pos}")
+        end, _count, plen, nlen = struct.unpack_from(head, data, pos)
+        if end == 0:
+            return None, pos + size
+        p = pos + size
+        if not (p + nlen + plen <= end <= limit):
+            raise ValueError(f"a record at byte {pos} does not fit its parent")
+        name, p = data[p:p + nlen].decode("ascii", "replace"), p + nlen
+        stop, props = p + plen, []
+        while p < stop:
+            kind, p = chr(data[p]), p + 1
+            if kind in _FBX_SCALAR:
+                fmt = {"Y": "<h", "C": "<?", "I": "<i", "F": "<f", "D": "<d", "L": "<q"}[kind]
+                props.append(struct.unpack_from(fmt, data, p)[0])
+                p += _FBX_SCALAR[kind]
+            elif kind in _FBX_ARRAY:
+                p += 12 + struct.unpack_from("<I", data, p + 8)[0]
+                props.append(None)
+            elif kind in "SR":
+                n = struct.unpack_from("<I", data, p)[0]
+                props.append((p + 4, data[p + 4:p + 4 + n]) if kind == "S" else None)
+                p += 4 + n
+            else:
+                raise ValueError(f"unknown property type {kind!r} at byte {p - 1}")
+        if p != stop:
+            raise ValueError(f"the properties of {name!r} overrun their length")
+        kids = []
+        while p < end:
+            kid, p = node(p, end)
+            if kid is None:
+                break
+            kids.append(kid)
+        return {"name": name, "props": props, "kids": kids}, end
+
+    nodes, pos = [], 27
+    try:
+        while pos < len(data):
+            top, pos = node(pos, len(data))
+            if top is None:
+                break
+            nodes.append(top)
+    except struct.error as exc:              # a property's length that runs past the file
+        raise ValueError(f"a property does not fit the file: {exc}") from exc
+    return nodes
+
+
+def _fbx_text(prop) -> str | None:
+    return prop[1].decode("utf-8", "replace") if isinstance(prop, tuple) else None
+
+
+def _fbx_strings(nodes: list, parent: str = ""):
+    """(label, offset, bytes) of each string property: `<owner>.<field>`, the owner the node holding a
+    Properties70 and the field a P's name (SceneInfo.Original|ApplicationNativeFile, Video.Path), else
+    the parent node's name and the node's (Texture.FileName)."""
+    for n in nodes:
+        if n["name"] == "P":
+            field = _fbx_text(n["props"][0]) if n["props"] else ""
+            label = f"{parent}.{field}"
+        else:
+            label = f"{parent}.{n['name']}"
+        for prop in n["props"]:
+            if isinstance(prop, tuple):
+                yield label, prop[0], prop[1]
+        yield from _fbx_strings(n["kids"], parent if n["name"] == "Properties70" else n["name"])
+
+
+def _relative_twin(value: str, folders: tuple) -> str | None:
+    """A relative path of `value`'s byte length for an absolute path that names a folder of this machine
+    (the root and a bare drive excepted: "/foobar.fbx" is left): the path under one of `folders`, else
+    its file name, led by "./" segments (an odd count ends them with one more separator). None for
+    anything else."""
+    sep = "\\" if "\\" in value and "/" not in value else "/"
+    norm = value.replace("\\", "/")
+    if not (norm.startswith("/") or (len(norm) > 2 and norm[1] == ":" and norm[2] == "/")):
+        return None
+    parent = norm.rstrip("/").rpartition("/")[0]
+    if parent.strip("/") == "" or (len(parent) == 2 and parent[1] == ":"):
+        return None
+    rel = next((norm[len(f) + 1:] for f in folders if norm.startswith(f + "/") and len(norm) > len(f) + 1),
+               norm.rstrip("/").rpartition("/")[2])
+    rel = rel.replace("/", sep)
+    pad = len(value.encode("utf-8")) - len(rel.encode("utf-8"))
+    if pad < 3:
+        return None
+    return ("." + sep) * (pad // 2) + (sep if pad % 2 else "") + rel
+
+
+def strip_fbx_paths(path: str) -> list[str]:
+    """Overwrite, in place, each absolute path a binary FBX holds in a string property (the .blend's in
+    SceneInfo, an embedded texture's in Texture and Video) with a relative path of the same length: the
+    path under the FBX's folder, else the file name (_relative_twin). Returns the labels of the fields
+    changed (`<owner>.<field>`, sorted, once each). Every record keeps its length, so the record offsets
+    and the footer stay valid; nothing to change leaves the file as it was. A file that is not a binary
+    FBX raises ValueError."""
+    with open(path, "rb") as handle:
+        data = bytearray(handle.read())
+    folder = os.path.dirname(os.path.abspath(path)).replace("\\", "/")
+    folders = tuple(dict.fromkeys((folder, os.path.realpath(folder).replace("\\", "/"))))
+    changed = set()
+    for label, offset, raw in _fbx_strings(_fbx_nodes(bytes(data))):
+        try:
+            value = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        twin = _relative_twin(value, folders)
+        if twin is None:
+            continue
+        new = twin.encode("utf-8")
+        if len(new) != len(raw):
+            raise ValueError(f"{label}: no relative path of the same length")
+        data[offset:offset + len(raw)] = new
+        changed.add(label)
+    if not changed:
+        return []
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as handle:
+        handle.write(bytes(data))
+    os.replace(tmp, path)
+    return sorted(changed)
+
+
+def fbx_takes(path: str) -> dict:
+    """{take name: seconds} of a binary FBX: each Takes/Take record's LocalTime span (its
+    ReferenceTime when it has none)."""
+    with open(path, "rb") as handle:
+        nodes = _fbx_nodes(handle.read())
+    out = {}
+    for takes in (n for n in nodes if n["name"] == "Takes"):
+        for take in (k for k in takes["kids"] if k["name"] == "Take"):
+            times = {k["name"]: k["props"] for k in take["kids"]}
+            span = times.get("LocalTime") or times.get("ReferenceTime") or [0, 0]
+            seconds = (span[1] - span[0]) / _FBX_KTIME if len(span) == 2 else 0.0
+            out[_fbx_text(take["props"][0]) if take["props"] else f"take_{len(out)}"] = round(seconds, 4)
+    return out
+
+
 def _scene_settings(scene, wanted: dict) -> tuple[dict, list]:
     """(previous values, names the scene does not have) for the add-on's scene settings."""
     props = scene.bl_rna.properties
@@ -1823,8 +2013,9 @@ def _export_and_read(params: dict, ids: dict, override: dict, scene, export: dic
                      path: str, limit: int, gates: list, out: dict, row: dict = _ENGINE_EXPORT["unity"]) -> None:
     """Export the rig and its meshes with the add-on's exporter of the engine `row` (the scene settings
     in `export` set for the call and put back; with the row's `strip_paths`, the paths then removed
-    from the file's extras and its clips listed), import the file again, write its skeleton and take
-    the import back. Appends the export gates to `gates` and the results to `out`."""
+    from the GLB's extras and its clips listed; with `strip_fbx_paths`, the FBX's absolute paths
+    overwritten and its takes listed), import the file again, write its skeleton and take the import
+    back. Appends the export gates to `gates` and the results to `out`."""
     previous, _ = _scene_settings(scene, export)
     renamed = []
     try:
@@ -1842,13 +2033,16 @@ def _export_and_read(params: dict, ids: dict, override: dict, scene, export: dic
             with contextlib.suppress(AttributeError, TypeError, ValueError):
                 setattr(scene, name, value)
         _object_mode()
-    glb = {}
+    written = {}
     if row.get("strip_paths") and os.path.exists(path):
-        glb["extras_removed"] = strip_extras(path, {"scenes": _path_settings(scene), **_PATH_EXTRAS})
-        glb["clips"] = glb_clips(path)
+        written["extras_removed"] = strip_extras(path, {"scenes": _path_settings(scene), **_PATH_EXTRAS})
+        written["clips"] = glb_clips(path)
+    if row.get("strip_fbx_paths") and os.path.exists(path):
+        written["paths_removed"] = strip_fbx_paths(path)
+        written["clips"] = fbx_takes(path)
     size = os.path.getsize(path) if os.path.exists(path) else 0
     gates.append(C.gate("arp.export_written", size, "> 0", size > 0))
-    out["export"] = {row["file"][0]: path, "bytes": size, "scene_settings": export, **glb}
+    out["export"] = {row["file"][0]: path, "bytes": size, "scene_settings": export, **written}
     if not size:
         return
     skeleton, stats, err = _reimport(path)
@@ -1907,7 +2101,7 @@ def _engine_operator(params: dict) -> tuple:
 
 def _export_path(params: dict, row: dict) -> tuple[str, str | None]:
     """(the absolute path of the file the row's param names, None), or ("", the refusal message) when
-    the param is missing or lacks the row's suffix: `fbx` for Unity, `glb` for Godot."""
+    the param is missing or lacks the row's suffix: `fbx` for Unity and Unreal, `glb` for Godot."""
     key, suffix = row["file"]
     path = os.path.abspath(bpy.path.abspath(params.get(key) or "")) if params.get(key) else ""
     if not path.lower().endswith(suffix):
