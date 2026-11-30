@@ -2,7 +2,7 @@
 // and hurt, wired so the picture follows the game's state on the frame the state changes.
 //
 // Drop into an Editor folder. Menu: Tools/Unity Dev/Animation/Sprite State Graph From Folder.
-// From `unity command eval`, call Report(...) first, show the text, wait for a yes, then call
+// From `unity command script eval`, call Report(...) first, show the text, wait for a yes, then call
 // Build(...) with the same arguments.
 //
 // Building writes a .controller asset. When one already exists at the path, its parameters and

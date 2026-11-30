@@ -240,8 +240,8 @@ Access classes, write locks and conflict handling → `unity-ugs` → `reference
 | `FileFromANewerBuild_IsNeverOverwritten` | `tooNew` is set, `Write` throws, the bytes are unchanged |
 
 ```bash
-"$UNITY" -projectPath . -batchmode -runTests -testPlatform EditMode \
-    -testFilter SaveRoundTrip -testResults /tmp/save.xml -logFile /tmp/save.log
+python3 <unity-cli>/scripts/unity_run.py test . --mode EditMode --filter SaveRoundTrip \
+    --results /tmp/save.xml -- -logFile /tmp/save.log
 ```
 
 Show it can fail before trusting it. Change `SaveMigrations.LaneSpacing` and

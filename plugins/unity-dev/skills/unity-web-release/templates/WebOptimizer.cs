@@ -7,8 +7,7 @@ using UnityEngine;
 /// The ten release settings for a web artifact, applied as one reviewable batch. Drop into
 /// <c>Assets/Scripts/Editor/</c>.
 ///
-/// Why a file and not an inline snippet: a class declaration cannot be flattened into the
-/// statement block that <c>eval</c> compiles, and these ten values are worth pinning in the diff
+/// Why a file and not an inline snippet: these ten values are worth pinning in the diff
 /// rather than retyping. Once compiled, one line runs it:
 ///
 ///   UnityEditor.EditorApplication.ExecuteMenuItem("Tools/Unity Dev/Apply Web Release Settings");

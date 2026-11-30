@@ -16,8 +16,8 @@
 // lane, and pickups are primitives. No scene asset, no prefab, no layer, no build-list entry.
 // What that leaves untested is the read from disk — SceneLoader.Load needs scenes in the build's
 // scene list; Adopt and Unload, the phase machine and the pool are the real ones. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter SceneFlowJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter SceneFlowJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 // Timelines go to $JOURNEY_OUT, or to <persistentDataPath>/journeys without it.
 //
 // Prove the gate can fail before trusting a pass. Each of these must turn one test red:

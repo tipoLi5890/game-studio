@@ -15,7 +15,7 @@
 // resources/Editor/SliceSheet.cs — then run this.
 //
 // Two ways in:
-//   * from a live Editor via `unity command eval` (strip the usings, fully qualify, and
+//   * from a live Editor via `unity command script eval` (strip the usings, fully qualify, and
 //     call SheetToAnimationClip.Run(new SheetToAnimationClip.Options { ... }));
 //   * headless: -executeMethod SheetToAnimationClip.RunFromCommandLine with the flags
 //     documented on that method.

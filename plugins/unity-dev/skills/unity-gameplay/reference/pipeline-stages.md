@@ -49,9 +49,8 @@ python3 scripts/level_metrics.py --apex 3 --time-to-apex 0.4 --run-speed 8 \
     --fall-multiplier 1.5 --gap 4 --height 2 --strict
 
 # One journey per C, headless. Exit code and violations both matter.
-"$UNITY" -batchmode -projectPath . -runTests -testPlatform PlayMode \
-    -testFilter 'InputJourney|CharacterJourney|CameraJourney' \
-    -testResults results.xml -logFile tests.log
+python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode \
+    --filter 'InputJourney|CharacterJourney|CameraJourney' --results results.xml -- -logFile tests.log
 python3 "$HARNESS/scripts/journey_report.py" --after "$JOURNEY_OUT/ledge-drop/timeline.jsonl" \
     --no-null cam --min pos.y:-1
 
@@ -86,8 +85,8 @@ python3 "$HARNESS/scripts/journey_report.py" --after "$JOURNEY_OUT/slice-fail/ti
     --monotonic state:Idle,Launched,Approach,Caught
 
 # Progress survives a restart: write, quit, relaunch, read.
-"$UNITY" -batchmode -projectPath . -runTests -testPlatform EditMode -testFilter SaveRoundTrip \
-    -testResults save.xml -logFile save.log
+python3 <unity-cli>/scripts/unity_run.py test . --mode EditMode --filter SaveRoundTrip \
+    --results save.xml -- -logFile save.log
 ```
 
 Then build for the target and run the slice there — the frame rate, the touch reach and the
@@ -122,8 +121,8 @@ while read -r gap rise; do
 done < level-03.gaps
 
 # Every level has a journey, and the whole set runs.
-"$UNITY" -batchmode -projectPath . -runTests -testPlatform PlayMode -testFilter Journey \
-    -testResults results.xml -logFile tests.log
+python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter Journey \
+    --results results.xml -- -logFile tests.log
 grep -c '<test-case ' results.xml; grep -c 'result="Failed"' results.xml
 ```
 

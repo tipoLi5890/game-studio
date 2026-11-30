@@ -364,7 +364,7 @@ namespace UnityDev.Perf
     /// interval with a Stopwatch rather than deltaTime, which is scaled and smoothed.
     ///
     ///   yield return FrameSampler.Sample("approach-gate", frames: 90, warmup: 30);
-    ///   unity command eval 'return UnityDev.Perf.PerfProbe.Begin("hazard-lane");'
+    ///   unity command script eval 'return UnityDev.Perf.PerfProbe.Begin("hazard-lane");'
     ///   &lt;player&gt; -perf-window hazard-lane -perf-frames 90 -perf-out /tmp/perf/windows.jsonl
     ///
     /// A driven run measures the work your change made, on this instrument. It is not a
@@ -715,7 +715,7 @@ namespace UnityDev.Perf
 
     /// <summary>
     /// PerfProbe — the three calls an `eval` against a live Editor needs. Keep them returning
-    /// strings: an eval result comes back at data.result.result and a string survives the trip.
+    /// strings: with --result-only an eval prints the value as JSON, and a string survives the trip.
     /// </summary>
     public static class PerfProbe
     {

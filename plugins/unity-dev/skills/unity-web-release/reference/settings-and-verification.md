@@ -4,8 +4,8 @@
 > Settings are objects in memory until something saves them. Every "applied successfully" report
 > that skipped the save was accurate about the object and wrong about the project.
 
-Connecting to a live Editor: `unity-debug` → `reference/editor-control.md`. `eval` compiles a
-statement block, not a file — no `using` directives, and qualify anything ambiguous.
+Connecting to a live Editor: `unity-debug` → `reference/editor-control.md`. The snippets
+qualify their types, so they paste into `unity command script eval` as they are.
 
 ## Read the whole picture in one call
 
@@ -120,8 +120,8 @@ The enum values, so nobody guesses a member name:
 ## Applying is a batch, and a batch is a file
 
 [`../templates/WebOptimizer.cs`](../templates/WebOptimizer.cs) applies the ten release settings,
-saves, and logs every value back. It is a **project file, not `eval` input**: a class declaration
-cannot live inside a statement block, so keep its `using` directives — they are correct in a file —
+saves, and logs every value back. It is a **project file, not `eval` input** — the ten values belong
+in the diff, not retyped per call — so keep its `using` directives,
 drop it under `Assets/Scripts/Editor/`, let Unity compile, then fire it in one line:
 
 ```csharp

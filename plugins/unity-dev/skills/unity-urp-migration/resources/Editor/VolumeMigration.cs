@@ -3,7 +3,7 @@
 // shows one stack rather than two.
 //
 // Put this under Assets/Editor/, let Unity compile, then call it with one line:
-//   unity command eval --code 'return UnityDev.UrpMigration.VolumeMigration.Run();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.VolumeMigration.Run();'
 //
 // The one step that is easy to skip and impossible to see: VolumeProfile.Add creates the
 // override object but does not make it a sub-asset of the profile. Without

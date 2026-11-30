@@ -11,8 +11,8 @@
 //
 // Every test works in its own directory under the system's temporary folder and removes it
 // afterwards; nothing touches Application.persistentDataPath. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform EditMode \
-//     -testFilter SaveRoundTrip -testResults /tmp/save.xml -logFile /tmp/save.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode EditMode --filter SaveRoundTrip \
+//     --results /tmp/save.xml -- -logFile /tmp/save.log
 //
 // When the save gains a field: bump SaveData.CurrentVersion, freeze the old shape as a class,
 // add one step to SaveMigrations, and add one fixture here — the JSON of the old version, typed

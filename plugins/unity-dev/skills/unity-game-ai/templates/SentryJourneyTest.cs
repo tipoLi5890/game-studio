@@ -15,8 +15,8 @@
 // The test builds its own room from primitives — a post, one wall, a runner — so it needs no
 // scene asset and no layer set-up: the wall sits on Default, the runner and the sentry on the
 // built-in Ignore Raycast layer. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter SentryJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter SentryJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 //
 // Prove the gate can fail before trusting a pass. Each of these must turn tests red:
 //   SENTRY_JOURNEY_BREAK=los      the line-of-sight cast is skipped: the sentry sees through the

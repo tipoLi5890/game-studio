@@ -131,7 +131,7 @@ blend snaps.
 `resources/Editor/AnimatorParamAudit.cs` joins the controller with a text scan of the scripts:
 
 ```bash
-unity command eval 'return AnimatorParamAudit.Json(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>("Assets/Animations/Runner.controller"));'
+unity command script eval 'return AnimatorParamAudit.Json(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>("Assets/Animations/Runner.controller"));'
 ```
 
 ```json

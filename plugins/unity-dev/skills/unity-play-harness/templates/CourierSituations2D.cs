@@ -19,8 +19,8 @@ using UnityEngine;
 ///   yard-step     sorting yard  the runner one cell from a pickup that goes onto a gate cell
 ///
 /// After wiring it up, prove it from the outside before writing a single test:
-///   unity command eval 'return string.Join(",", Situations.Ids());'
-///   unity command situation_enter -- --id ledge-drop
+///   unity command script eval 'return string.Join(",", Situations.Ids());'
+///   unity command situation_enter --id ledge-drop
 ///   unity command probe
 /// </summary>
 public sealed class CourierSituations2D : MonoBehaviour

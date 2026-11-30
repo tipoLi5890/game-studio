@@ -3,7 +3,7 @@
 // top-down character with the same call.
 //
 // Drop into an Editor folder. Menu: Tools/Unity Dev/Animation/Directional Blend Tree From
-// Selection. From `unity command eval`, call Report(...) first, show the text, wait for a yes,
+// Selection. From `unity command script eval`, call Report(...) first, show the text, wait for a yes,
 // then call Build(...) with the same arguments.
 //
 // Building writes into a .controller asset: it adds float parameters that are missing, creates

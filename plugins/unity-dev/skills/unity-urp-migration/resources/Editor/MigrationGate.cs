@@ -3,7 +3,7 @@
 // putting in a report.
 //
 // Put this under Assets/Editor/, let Unity compile, then call it with one line:
-//   unity command eval --code 'return UnityDev.UrpMigration.MigrationGate.Run();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.MigrationGate.Run();'
 //
 // Confirm on your version: the Editor log path differs per platform, and a project running
 // under a custom -logFile writes somewhere else entirely. When the file is absent the gate

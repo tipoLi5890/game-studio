@@ -18,13 +18,15 @@
 3. **Build the rig** — `resources/Editor/ParallaxRigBuilder.cs`:
 
 ```bash
-Unity -batchmode -projectPath P -executeMethod UnityDev.Rendering2D.ParallaxRigBuilder.BuildFromCommandLine \
+python3 <unity-cli>/scripts/unity_run.py raw P --sentinel 'parallax-rig: {' \
+  -- -batchmode -executeMethod UnityDev.Rendering2D.ParallaxRigBuilder.BuildFromCommandLine \
   -sceneJson /path/street/scene.json -scroll sky=0.04,skyline=0.15,shops=0.45,road=1,props=1.35 \
   -out Assets/Level/Street -groundPx 470 [-ppu 100] [-pixelSnap] [-psd /path/street/scene.psd]
 ```
 
 It prints `parallax-rig: {report}` (per layer: tiling, variants, factors, order, tile files) and
-exits 0 built, 2 refused with the reason, 1 usage error. Interactive: Tools → Unity Dev →
+exits 0 built, 2 refused with the reason, 1 usage error — codes `unity run` would flatten into 6,
+which is why this goes to the Editor binary. Interactive: Tools → Unity Dev →
 2D Rendering → Build Parallax Rig From Scene JSON… (default options: every layer needs `scroll`
 in the JSON), or `ParallaxRigBuilder.Build(json, outFolder, options)`.
 

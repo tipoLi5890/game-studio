@@ -18,7 +18,8 @@
 # $LANE_DATA_VAR=<prefix>_data_lane<K> (lane 0 runs with it unset), deletes the -testResults file
 # it is about to write, runs the Editor with no pipe, releases the lane on every exit path, and
 # returns the Editor's own exit code. It prints [LANE] lines: lane and project first, then the
-# exit code, the log's line count and whether the results file exists.
+# exit code, the log's line count and whether the results file exists. An Editor still running
+# after LANE_RUN_TIMEOUT seconds is stopped (TERM, then KILL 15 s later) and the run exits 124.
 #
 #   --main-only   lane 0 only: work that writes Assets, Packages or ProjectSettings
 #   --lane K      that lane only
@@ -45,17 +46,23 @@
 #   LANE_LINKS         folders linked from the repo              default: Assets Packages ProjectSettings
 #   LANE_WAIT_SECONDS  how long run and setup queue for a lane   default: 3600
 #   LANE_POLL_SECONDS  how often a queued run looks again        default: 10
-#   UNITY              the Editor binary     default: the Hub install of ProjectVersion.txt's version
+#   LANE_RUN_TIMEOUT   seconds one Editor run may take           default: 3600 (0 = no limit)
+#   UNITY              the Editor binary (UNITY_PATH is read when UNITY is unset)
+#                      default: `unity editors path <ProjectVersion.txt's version>`, else the Hub folder
 #   MAX_UNITY          Editors allowed on the WHOLE MACHINE, any project   default: 2 (0 = no cap)
 #                      run waits (or, with --no-wait, exits 6) while that many Editors are running.
 #                      A lane lock only counts this project; a lab project's Editor, another agent's
 #                      or a person's does not take a lane and still takes the memory. Three Editors
 #                      on a 16 GB machine made a run's watchdog time out.
 #
-# Exit: run returns the Editor's code whenever the Editor ran. Otherwise 3 = the harness could not
-# run anything (bad arguments, not a Unity project, no Editor binary, lane K not set up, a copy
-# that failed, an unsupported OS for setup) · 6 = no lane free (--no-wait, or the wait ran out),
-# or setup/clean refused because an Editor or a run holds a lane they must touch.
+# Exit: run returns the Editor's code whenever the Editor ran to its end, and 124 when it outran
+# LANE_RUN_TIMEOUT and was stopped. Otherwise 3 = the harness could not run anything (bad
+# arguments, not a Unity project, no Editor binary, lane K not set up, a copy that failed, an
+# unsupported OS for setup) · 6 = no lane free (--no-wait, or the wait ran out), or setup/clean
+# refused because an Editor or a run holds a lane they must touch.
+#
+# Editors are found by the shared unity_editor_detect block: `unity editors running` when the
+# `unity` CLI is on PATH, and pgrep for any Editor it did not list.
 #
 # macOS /bin/bash 3.2 compatible: no associative arrays, no mapfile, no ${var,,}.
 
@@ -81,23 +88,113 @@ LANE_DATA_VAR="${LANE_DATA_VAR:-GAME_DATA_DIR}"
 LANE_LINKS="${LANE_LINKS:-Assets Packages ProjectSettings}"
 LANE_WAIT_SECONDS="${LANE_WAIT_SECONDS:-3600}"
 LANE_POLL_SECONDS="${LANE_POLL_SECONDS:-10}"
+LANE_RUN_TIMEOUT="${LANE_RUN_TIMEOUT:-3600}"
 MAX_UNITY="${MAX_UNITY:-2}"
 
 case "$LANE_DATA_VAR" in ''|[0-9]*|*[!A-Za-z0-9_]*) die "LANE_DATA_VAR='$LANE_DATA_VAR' is not a variable name" ;; esac
 case "$LANE_WAIT_SECONDS$LANE_POLL_SECONDS" in *[!0-9]*) die "LANE_WAIT_SECONDS and LANE_POLL_SECONDS are whole seconds" ;; esac
+case "$LANE_RUN_TIMEOUT" in ''|*[!0-9]*) die "LANE_RUN_TIMEOUT='$LANE_RUN_TIMEOUT' is not whole seconds" ;; esac
 [ "$LANE_POLL_SECONDS" -gt 0 ] || die "LANE_POLL_SECONDS must be at least 1"
 case "$MAX_UNITY" in ''|*[!0-9]*) die "MAX_UNITY='$MAX_UNITY' is not a whole number" ;; esac
 
-default_unity() {
-  local v
-  v="$(sed -n 's/^m_EditorVersion: *//p' "$PROJECT/ProjectSettings/ProjectVersion.txt" 2>/dev/null | tr -d '\r')"
-  [ -n "$v" ] || return 1
-  case "$(uname -s)" in
-    Darwin) echo "/Applications/Unity/Hub/Editor/$v/Unity.app/Contents/MacOS/Unity" ;;
-    Linux)  echo "$HOME/Unity/Hub/Editor/$v/Editor/Unity" ;;
-    *)      return 1 ;;
-  esac
+project_version() {
+  sed -n 's/^m_EditorVersion: *//p' "$PROJECT/ProjectSettings/ProjectVersion.txt" 2>/dev/null | tr -d '\r'
 }
+
+# >>> shared:unity_editor_detect
+# unity_editor_list: one line per running Unity Editor, "<pid><TAB><project path or empty>".
+# `unity editors running --format json` names each Editor's project; its answer counts only on
+# exit 0, success true and partial false. pgrep then adds every Editor the CLI did not list, so
+# no CLI, a failed call or an Editor the CLI cannot see never reads as "no Editor".
+# A pgrep hit counts when its executable is the Editor binary and its parent is not (an Editor's
+# import workers run the same binary). Bash 3.2 and set -euo pipefail safe; always returns 0.
+unity_editor_list() {
+  local cli="" seen=" " pids pid ppid exe args pp
+  if command -v unity >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    cli="$(unity editors running --format json --no-banner --non-interactive 2>/dev/null)" || cli=""
+    cli="$(printf '%s' "$cli" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    assert d.get("success") is True and not d["data"].get("partial")
+    rows = ["%d\t%s" % (int(i["pid"]), i.get("projectPath") or "") for i in d["data"]["instances"]]
+except Exception:
+    sys.exit(1)
+print("\n".join(rows))
+' 2>/dev/null)" || cli=""
+    if [ -n "$cli" ]; then
+      printf '%s\n' "$cli"
+      seen=" $(printf '%s\n' "$cli" | cut -f1 | tr '\n' ' ')"
+    fi
+  fi
+  # The brackets keep the pattern from matching a shell or waiter whose own command line carries it.
+  pids=" $(pgrep -f '([C]ontents/MacOS/Unity|/[E]ditor/Unity)( -|$)' 2>/dev/null | tr '\n' ' ')" || pids=" "
+  for pid in $pids; do
+    case "$seen" in *" $pid "*) continue ;; esac
+    exe="$(ps -o comm= -p "$pid" 2>/dev/null)" || continue
+    case "$exe" in */Contents/MacOS/Unity|*/Editor/Unity|Unity) ;; *) continue ;; esac
+    ppid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')" || ppid=""
+    case "$pids" in *" $ppid "*) continue ;; esac
+    args="$(ps -ww -o args= -p "$pid" 2>/dev/null)" || args=""
+    pp="$(printf '%s\n' "$args" | awk '{ l = tolower($0); i = index(l, " -projectpath "); if (!i) exit
+      s = substr($0, i + 14); sub(/^ +/, "", s); j = index(s, " -"); if (j) s = substr(s, 1, j - 1)
+      sub(/ +$/, "", s); gsub(/^"|"$/, "", s); print s }')" || pp=""
+    case "$pp" in /*) ;; *) pp="" ;; esac   # a relative path is unknown: it names the Editor's cwd
+    printf '%s\t%s\n' "$pid" "$pp"
+  done
+  return 0
+}
+# Each `unity` call takes about a second, so the two below take an optional [list]: a
+# unity_editor_list output to reuse instead of asking again.
+# unity_editor_count [list]: how many Editors run on this machine, whatever project each has open.
+unity_editor_count() {
+  if [ $# -ge 1 ]; then printf '%s\n' "$1"; else unity_editor_list; fi | awk 'NF { n++ } END { print n + 0 }'
+}
+# unity_editor_on <dir> [list]: 0 when a running Editor has <dir> open (both sides through pwd -P).
+unity_editor_on() {
+  local want got pid pp tab list
+  tab="$(printf '\t')"
+  if [ $# -ge 2 ]; then list="$2"; else list="$(unity_editor_list)"; fi
+  want="$(cd "$1" 2>/dev/null && pwd -P)" || want="${1%/}"
+  while IFS="$tab" read -r pid pp; do
+    [ -n "$pp" ] || continue
+    got="$(cd "$pp" 2>/dev/null && pwd -P)" || got="${pp%/}"
+    [ "$got" = "$want" ] && return 0
+  done <<EOF
+$list
+EOF
+  return 1
+}
+# unity_editor_binary <version>: the Editor executable to run. $UNITY wins, then $UNITY_PATH;
+# otherwise the install `unity editors path <version>` reports, then the Hub's default folder.
+# Prints nothing when no candidate exists; an explicit $UNITY or $UNITY_PATH is printed as given.
+unity_editor_binary() {
+  local v="${1:-}" dir="" c
+  if [ -n "${UNITY:-}" ]; then printf '%s\n' "$UNITY"; return 0; fi
+  if [ -n "${UNITY_PATH:-}" ]; then printf '%s\n' "$UNITY_PATH"; return 0; fi
+  [ -n "$v" ] || return 0
+  if command -v unity >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    dir="$(unity editors path "$v" --format json --no-banner --non-interactive 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print(d["data"]["path"] if d.get("success") is True else "")
+except Exception:
+    pass
+' 2>/dev/null)" || dir=""
+  fi
+  if [ -n "$dir" ]; then
+    for c in "$dir/Unity.app/Contents/MacOS/Unity" "$dir/Contents/MacOS/Unity" "$dir/Editor/Unity"; do
+      if [ -x "$c" ]; then printf '%s\n' "$c"; return 0; fi
+    done
+  fi
+  for c in "/Applications/Unity/Hub/Editor/$v/Unity.app/Contents/MacOS/Unity" \
+           "$HOME/Unity/Hub/Editor/$v/Editor/Unity"; do
+    if [ -x "$c" ]; then printf '%s\n' "$c"; return 0; fi
+  done
+  return 0
+}
+# <<< shared:unity_editor_detect
 
 # ── lanes ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -125,23 +222,11 @@ alive() {
   return 0
 }
 
-# An Editor launched with -projectPath <dir>. Matching the EDITOR BINARY matters: a looser pattern
-# also matches the compiler server and the licensing client, which outlive every Editor.
-re_escape() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
-editor_on() {
-  local re
-  re="$(re_escape "$1")"
-  pgrep -f "(Contents/MacOS/Unity|/Editor/Unity)( -.*)? -projectPath +\"?${re}/?(\"| |\$)" >/dev/null 2>&1
-}
-# An Editor launched without -projectPath on its command line is invisible to pgrep; its lockfile
-# is not. A lockfile with no Editor behind it is a corpse — `status` says which.
+# An Editor whose project neither the CLI nor its command line names is invisible to
+# unity_editor_on; its lockfile is not. A lockfile with no Editor behind it is a corpse — `status`
+# says which.
 lockfile_in() { [ -e "$1/Temp/UnityLockfile" ]; }
-# Every Editor on the machine, whatever project it has open. The binary, not a looser "Unity":
-# the Hub, the compiler server and the licensing client are not Editors.
-editors_running() {
-  pgrep -f '(Contents/MacOS/Unity|/Editor/Unity)( -|$)' 2>/dev/null | wc -l | tr -d ' '
-}
-machine_full() { [ "$MAX_UNITY" -gt 0 ] && [ "$(editors_running)" -ge "$MAX_UNITY" ]; }
+machine_full() { [ "$MAX_UNITY" -gt 0 ] && [ "$(unity_editor_count "$1")" -ge "$MAX_UNITY" ]; }
 
 # ── locks: mkdir is atomic, the pid file says whether the holder still lives ──────────────────
 
@@ -178,16 +263,17 @@ try_lock() { # try_lock <lock dir>: 0 when this process now holds it
 
 PICKED=""; PICKED_DIR=""
 pick_lane() { # pick_lane <order> <wait 0|1>
-  local order="$1" wait="$2" waited=0 said="" k d why
+  local order="$1" wait="$2" waited=0 said="" k d why eds
   while :; do
     why=""
-    if machine_full; then
-      why=" machine=$(editors_running)/${MAX_UNITY}-editors"
+    eds="$(unity_editor_list)"
+    if machine_full "$eds"; then
+      why=" machine=$(unity_editor_count "$eds")/${MAX_UNITY}-editors"
     else
     for k in $order; do
       d="$(lane_dir "$k")"
       if try_lock "$(lane_lock "$k")"; then
-        if editor_on "$d"; then release; why="$why lane$k=editor-open"; continue; fi
+        if unity_editor_on "$d" "$eds"; then release; why="$why lane$k=editor-open"; continue; fi
         if lockfile_in "$d"; then release; why="$why lane$k=lockfile"; continue; fi
         PICKED="$k"; PICKED_DIR="$d"
         [ "$waited" -gt 0 ] && echo "[LANE] lane $k free after ${waited}s" >&2
@@ -236,7 +322,7 @@ take_lane0_for_copy() {
     [ -z "$said" ] && { echo "[LANE] waiting for lane 0 to copy its Library" >&2; said=1; }
     sleep "$LANE_POLL_SECONDS"; waited=$((waited + LANE_POLL_SECONDS))
   done
-  if editor_on "$PROJECT" || lockfile_in "$PROJECT"; then
+  if unity_editor_on "$PROJECT" || lockfile_in "$PROJECT"; then
     release
     busy "an Editor has $PROJECT open (or left Temp/UnityLockfile behind): close it first — a Library copied while an Editor writes it gives the lane a torn database"
   fi
@@ -283,24 +369,25 @@ cmd_setup() {
 
 # ── status and clean ──────────────────────────────────────────────────────────────────────────
 
-lane_state() { # one word-ish description of lane $1
+lane_state() { # lane_state <lane> <editor list>: one word-ish description of the lane
   local k="$1" d holder
   d="$(lane_dir "$k")"
   holder="$(cat "$(lane_lock "$k")/pid" 2>/dev/null)"
   if alive "$holder"; then echo "busy (pid $holder)"
-  elif editor_on "$d"; then echo "Editor open"
-  elif lockfile_in "$d"; then echo "lockfile, no run holds it (an Editor launched without -projectPath, or a corpse: rm $d/Temp/UnityLockfile once nothing runs)"
+  elif unity_editor_on "$d" "$2"; then echo "Editor open"
+  elif lockfile_in "$d"; then echo "lockfile, no run holds it (an Editor whose project nothing names, or a corpse: rm $d/Temp/UnityLockfile once nothing runs)"
   elif [ -n "$holder" ]; then echo "free (stale lock of pid $holder; the next run reclaims it)"
   else echo "free"
   fi
 }
 
 cmd_status() {
-  local k d
+  local k d eds
+  eds="$(unity_editor_list)"
   echo "[LANE] project=$PROJECT lanes=$LANES_ROOT locks=${LANE_LOCK_PREFIX}<K>.lock $LANE_DATA_VAR=${LANE_DATA_PREFIX}_data_lane<K>"
-  echo "[LANE] machine: $(editors_running) Editor(s) running, cap MAX_UNITY=$MAX_UNITY (0 = none)"
+  echo "[LANE] machine: $(unity_editor_count "$eds") Editor(s) running, cap MAX_UNITY=$MAX_UNITY (0 = none)"
   for k in 0 $(clone_lanes); do
-    printf 'lane%-3s %s  %s\n' "$k" "$(lane_state "$k")" "$(lane_dir "$k")"
+    printf 'lane%-3s %s  %s\n' "$k" "$(lane_state "$k" "$eds")" "$(lane_dir "$k")"
   done
   for d in "$LANES_ROOT"/lane*; do
     [ -d "$d" ] && [ ! -f "$d/$MARKER" ] && printf 'lane%-3s not ready (setup interrupted? run setup again)  %s\n' "${d##*/lane}" "$d"
@@ -309,18 +396,19 @@ cmd_status() {
 }
 
 cmd_clean() {
-  local d k why=""
+  local d k why="" eds
   [ -d "$LANES_ROOT" ] || { echo "[LANE] nothing to clean: no $LANES_ROOT"; return 0; }
   trap release EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   # Hold every clone lane while deleting, so no run can pick one half-way through.
+  eds="$(unity_editor_list)"
   for d in "$LANES_ROOT"/lane*; do
     [ -d "$d" ] || continue
     k="${d##*/lane}"
     case "$k" in ''|*[!0-9]*) continue ;; esac
     if ! try_lock "$(lane_lock "$k")"; then why="$why lane$k=busy"; continue; fi
-    editor_on "$d" && why="$why lane$k=editor-open"
+    unity_editor_on "$d" "$eds" && why="$why lane$k=editor-open"
     lockfile_in "$d" && why="$why lane$k=lockfile"
   done
   if [ -n "$why" ]; then release; busy "refusing to clean:$why  (lanes.sh status)"; fi
@@ -352,14 +440,19 @@ replace_all() { # replace_all <text> <token> <value> → REPLY. No ${x//p/r}: ba
 }
 
 UNITY_PID=""
+stop_editor() { # TERM the Editor this run started, KILL it 15 s later, then reap it
+  local g=0
+  kill "$UNITY_PID" 2>/dev/null
+  while alive "$UNITY_PID" && [ "$g" -lt 15 ]; do sleep 1; g=$((g + 1)); done
+  alive "$UNITY_PID" && kill -9 "$UNITY_PID" 2>/dev/null
+  wait "$UNITY_PID" 2>/dev/null
+  sleep 1
+}
 on_exit() {
-  local rc=$? g=0
+  local rc=$?
   if alive "$UNITY_PID"; then
-    kill "$UNITY_PID" 2>/dev/null
-    while alive "$UNITY_PID" && [ "$g" -lt 15 ]; do sleep 1; g=$((g + 1)); done
-    alive "$UNITY_PID" && kill -9 "$UNITY_PID" 2>/dev/null
+    stop_editor
     echo "[LANE] lane=$PICKED stopped the Editor (pid $UNITY_PID) on the way out" >&2
-    sleep 1
     clear_corpse
   fi
   release
@@ -368,12 +461,12 @@ on_exit() {
 
 clear_corpse() { # the Editor this run started is gone; a lockfile it left would block the lane
   [ -n "$PICKED_DIR" ] && lockfile_in "$PICKED_DIR" || return 0
-  editor_on "$PICKED_DIR" && return 0
+  unity_editor_on "$PICKED_DIR" && return 0
   rm -f "$PICKED_DIR/Temp/UnityLockfile" && echo "[LANE] lane=$PICKED removed the Temp/UnityLockfile its Editor left behind" >&2
 }
 
 cmd_run() {
-  local mainonly=0 forced="" wait=1 order a prev="" has_pp=0 results="" log="" rc lines v want
+  local mainonly=0 forced="" wait=1 order a prev="" has_pp=0 results="" log="" rc lines v want start
   while [ $# -gt 0 ]; do
     case "$1" in
       --main-only) mainonly=1 ;;
@@ -399,8 +492,8 @@ cmd_run() {
     order="$(clone_lanes | tr '\n' ' ')0"
   fi
 
-  UNITY="${UNITY:-$(default_unity)}"
-  [ -n "$UNITY" ] && [ -x "$UNITY" ] || die "no Editor binary at '${UNITY}' — set UNITY to the Editor executable"
+  UNITY="$(unity_editor_binary "$(project_version)")"
+  [ -n "$UNITY" ] && [ -x "$UNITY" ] || die "no Editor binary at '${UNITY}' — set UNITY (or UNITY_PATH) to the Editor executable"
 
   trap on_exit EXIT
   trap 'exit 130' INT
@@ -450,19 +543,30 @@ cmd_run() {
   printf '[LANE] exec %q' "$UNITY"; printf ' %q' "${ARGS[@]}"; echo
 
   # In the background so a Ctrl-C or a TERM reaches the trap, which stops the Editor before the
-  # lane is released. The exit code is wait's, never a pipe's.
+  # lane is released, and so LANE_RUN_TIMEOUT can stop it. The exit code is wait's, never a pipe's.
   "$UNITY" "${ARGS[@]}" &
   UNITY_PID=$!
-  wait "$UNITY_PID"; rc=$?
+  if [ "$LANE_RUN_TIMEOUT" -gt 0 ]; then
+    start=$SECONDS
+    while alive "$UNITY_PID" && [ $((SECONDS - start)) -lt "$LANE_RUN_TIMEOUT" ]; do sleep 1; done
+  fi
+  if [ "$LANE_RUN_TIMEOUT" -gt 0 ] && alive "$UNITY_PID"; then
+    echo "[LANE] lane=$PICKED timeout: the Editor (pid $UNITY_PID) still ran after ${LANE_RUN_TIMEOUT}s; stopping it" >&2
+    stop_editor
+    rc=124
+  else
+    wait "$UNITY_PID"; rc=$?
+  fi
   UNITY_PID=""
   clear_corpse
 
   lines="-"
-  if [ -n "$log" ] && [ "$log" != "-" ]; then lines="$(wc -l < "$log" 2>/dev/null | tr -d ' ')"; lines="${lines:-0}"; fi
+  if [ -n "$log" ] && [ "$log" != "-" ]; then lines="$( { wc -l < "$log"; } 2>/dev/null | tr -d ' ')"; lines="${lines:-0}"; fi
   v=""
   if [ -n "$results" ]; then
     if [ -f "$results" ]; then v=" results=present"; else v=" results=MISSING"; fi
   fi
+  if [ "$rc" = 124 ]; then v="$v timeout=${LANE_RUN_TIMEOUT}s"; fi
   echo "[LANE] lane=$PICKED exit=$rc log=$lines lines${v}"
   exit "$rc"
 }

@@ -60,7 +60,7 @@ compiling; **thousands** means a real run. Print it next to the code:
 `echo "exit=$rc log=$(wc -l < "$log") lines"`.
 
 The blind spot, for example: an **866-line** log, exit 0, no results file, no `error CS`, no
-licence complaint, and `pgrep -fl "Contents/MacOS/Unity( -|$)"` showing no editor running — yet
+licence complaint, and `unity editors running` listing no Editor for the project — yet
 a **0-byte `Temp/UnityLockfile`** on disk. `tail -30` on the log shows a native crash in a worker
 thread during startup, nothing to do with project code; `rm -f Temp/UnityLockfile` and the rerun
 goes straight to green. Diagnosis order, cheapest first:
@@ -68,7 +68,7 @@ goes straight to green. Diagnosis order, cheapest first:
 ```bash
 wc -l "$log"                                        # started at all?
 grep -nE "error CS|No valid Unity|another instance|Lockfile|licen[cs]e" "$log"
-pgrep -fl "Contents/MacOS/Unity( -|$)"              # someone actually holding it?
+unity editors running --format json                # someone actually holding it?
 ls -l Temp/UnityLockfile                            # a corpse if nothing is running
 tail -30 "$log"                                     # native stack, before blaming the code
 ```

@@ -136,8 +136,8 @@ Booting straight into that moment and waiting for it to be ready, rather than sl
 **2 — Against a live Editor**, no recompile:
 
 ```bash
-unity command eval 'return UnityDev.Perf.PerfProbe.Begin("hazard-lane");'
-unity command eval 'return UnityDev.Perf.PerfProbe.LastLine();'   # "running" until it is done
+unity command script eval 'return UnityDev.Perf.PerfProbe.Begin("hazard-lane");'
+unity command script eval 'return UnityDev.Perf.PerfProbe.LastLine();'   # "running" until it is done
 ```
 
 Or register it as a project command, in an **Editor** assembly, so it is one call:

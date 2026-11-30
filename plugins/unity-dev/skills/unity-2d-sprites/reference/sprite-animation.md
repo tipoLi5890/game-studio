@@ -105,9 +105,10 @@ last time, else the `UnityDev.Sprites.WorldHeight` EditorPref, else 1.8. Copy th
 (`-framesDir` is the one set folder that holds `frames.json`; one call per set):
 
 ```bash
-"$UNITY" -batchmode -projectPath . -logFile - \
+python3 <unity-cli>/scripts/unity_run.py raw . --sentinel "[FRAMES-IMPORT] Assets/Art/runner_walk: " -- -batchmode \
   -executeMethod UnityDev.Sprites.FramesJsonImporter.RunFromCommandLine \
   -framesDir Assets/Art/runner_walk -worldHeight 1.8
+# exit= on the last line is the method's own code (unity run would flatten it to 6):
 # 0 settings read back as frames.json states · 2 an importer reads back different (another
 #   postprocessor overrode it) · 3 folder, frames.json or a frame missing · 1 usage / refused file
 ```

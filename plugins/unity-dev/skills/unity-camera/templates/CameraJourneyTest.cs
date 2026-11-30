@@ -11,8 +11,8 @@
 //
 // The test builds its own scene — a side-run room, a runner, a Brain and a follow camera —
 // so it needs no scene asset. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter CameraJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter CameraJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 //   python3 scripts/camera_jitter.py <journeys>/camera-side-run/timeline.jsonl --axis x
 //
 // Prove the gate can fail before trusting a pass. Each of these must turn the test red:

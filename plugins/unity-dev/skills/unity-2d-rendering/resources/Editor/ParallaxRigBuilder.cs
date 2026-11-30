@@ -16,7 +16,8 @@
 // not say which layer is the play line: scene_layers.py splits sky and road out of one layer.
 //
 // Menu: Tools > Unity Dev > 2D Rendering > Build Parallax Rig From Scene JSON...
-// Batch: Unity -batchmode -projectPath P -executeMethod UnityDev.Rendering2D.ParallaxRigBuilder.BuildFromCommandLine
+// Batch: python3 <unity-cli>/scripts/unity_run.py raw P --sentinel 'parallax-rig: {' -- -batchmode
+//          -executeMethod UnityDev.Rendering2D.ParallaxRigBuilder.BuildFromCommandLine
 //          -sceneJson PATH/scene.json -scroll sky=0.04,skyline=0.15,shops=0.45,road=1,props=1.35
 //          [-out Assets/Parallax] [-name street] [-psd PATH] [-ppu 100] [-groundPx 470]
 //          [-pixelSnap] [-sortingLayer Default] [-seed 1] [-viewWidth 20]

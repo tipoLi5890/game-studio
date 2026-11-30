@@ -19,7 +19,7 @@
 // not part of the documented scripting API, so check that the type and both methods are
 // still there, and still return Rect[]:
 //
-//   unity command eval 'var t = System.Type.GetType(
+//   unity command script eval 'var t = System.Type.GetType(
 //     "UnityEditorInternal.InternalSpriteUtility, UnityEditor");
 //     return t == null ? "absent" : string.Join(",", System.Array.ConvertAll(
 //       t.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static),

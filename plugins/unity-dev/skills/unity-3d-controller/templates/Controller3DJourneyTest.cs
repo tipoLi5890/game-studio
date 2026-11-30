@@ -18,8 +18,8 @@
 // built-in Ignore Raycast layer. The runner's transform is at the centre of its capsule
 // (CharacterController.center is zero), because JourneyAsserts.NeverInside tests a sphere at the
 // probe's position and a pivot at the feet touches the floor on every frame. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter Controller3DJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter Controller3DJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 // then measure the jump the game performed (jump_report.py ships with skill unity-gameplay;
 // timelines go to $JOURNEY_OUT, or to <persistentDataPath>/journeys without it):
 //   python3 scripts/jump_report.py "$JOURNEY_OUT/gate-room-jump/timeline.jsonl" \

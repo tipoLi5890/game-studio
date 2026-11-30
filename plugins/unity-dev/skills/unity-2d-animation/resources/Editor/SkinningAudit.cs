@@ -5,7 +5,7 @@
 // summed mesh the rig deforms every frame.
 //
 // Drop into an Editor folder (an Editor asmdef references Unity.2D.Animation.Runtime).
-// Menu: Tools/Unity Dev/2D Animation/Audit Skinning. From `unity command eval`:
+// Menu: Tools/Unity Dev/2D Animation/Audit Skinning. From `unity command script eval`:
 //
 //   return SkinningAudit.Json("Assets/Art/Runner");
 //

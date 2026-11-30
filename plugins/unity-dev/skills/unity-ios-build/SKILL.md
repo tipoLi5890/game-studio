@@ -36,7 +36,7 @@ So "it built" is three separate claims. Make each one separately, and read each 
 
 | Stage | Command | Proof it happened |
 |---|---|---|
-| 1. Unity → Xcode project | `Unity -batchmode -quit -buildTarget iOS -executeMethod IosBuildScript.Build` | `<out>/Unity-iPhone.xcodeproj` exists **and is newer than the run** — the script deletes the old one first |
+| 1. Unity → Xcode project | `unity build . --target iOS --execute-method IosBuildScript.Build --output Builds/ios` | `<out>/Unity-iPhone.xcodeproj` exists **and is newer than the run** — the script deletes the old one first |
 | 2. Compile gate, no device, no signing | `xcodebuild … -sdk iphoneos CODE_SIGNING_ALLOWED=NO build` | `** BUILD SUCCEEDED **` — native plugins compile, frameworks link |
 | 3. Signed build | `xcodebuild … -destination id=<device> -derivedDataPath <dd> CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=<team>` | the log names the `Signing Identity` and `Provisioning Profile` it chose; `<dd>/Build/Products/Debug-iphoneos/*.app` exists |
 | 4. Install | `xcrun devicectl device install app --device <id> <app>` | prints `bundleID:` |

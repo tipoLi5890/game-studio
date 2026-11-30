@@ -220,10 +220,22 @@ def check_engine_names_in_assets_docs() -> list:
 
 # A skill is self-contained, so code that several skills need is pasted into
 # each of them between these two markers. The canonical copy is
-# tools/shared-blocks/<name>.py, whose first line names every file that carries it.
+# tools/shared-blocks/<name>.py (or .sh for shell code), whose first line names every
+# file that carries it: `<skill>/<path>`, or `tools/<path>` for a repository tool.
 SHARED_BLOCKS = ROOT / 'tools' / 'shared-blocks'
 SHARED_MARKER = re.compile(r'^\s*# (>>>|<<<) shared:([A-Za-z0-9_.-]+)(?:\s.*)?$')
 TARGETS_LINE = re.compile(r'^# targets:(.*)$')
+
+
+SHARED_EXTS = ('.py', '.sh')
+
+
+def _target_name(path: pathlib.Path) -> str:
+    """How a `# targets:` line names a file: `<skill>/<path>`, or `tools/<path>` outside the skills."""
+    path = path.resolve()
+    if path.is_relative_to(ROOT / 'tools'):
+        return path.relative_to(ROOT).as_posix()
+    return plugins.rel_to_skills(path)
 
 
 def _trim_blank_ends(lines: list) -> list:
@@ -258,7 +270,7 @@ def _shared_regions(path: pathlib.Path, errors: list) -> dict:
 
 
 def check_shared_blocks() -> list:
-    """Every pasted copy of a tools/shared-blocks/<name>.py equals the canonical file.
+    """Every pasted copy of a tools/shared-blocks/<name>.py or .sh equals the canonical file.
 
     The canonical body is everything after its `# targets:` line, without leading
     or trailing blank lines; a copy is what sits between `# >>> shared:<name>` and
@@ -266,7 +278,7 @@ def check_shared_blocks() -> list:
     yet is skipped; one that exists without the region is an error, and so is a
     region in a file the canonical does not list, since nothing keeps it in step.
     """
-    canon = sorted(SHARED_BLOCKS.glob('*.py')) if SHARED_BLOCKS.is_dir() else []
+    canon = sorted(p for ext in SHARED_EXTS for p in SHARED_BLOCKS.glob(f'*{ext}')) if SHARED_BLOCKS.is_dir() else []
     errors, blocks = [], {}
     for f in canon:
         rel, lines = f.relative_to(ROOT), f.read_text(encoding='utf-8').splitlines()
@@ -275,7 +287,7 @@ def check_shared_blocks() -> list:
                    for t in m.group(1).split(',') if t.strip()] if m else []
         if not targets:
             errors.append(f'{rel}: the first line must be `# targets: <path>, <path>` naming '
-                          'the `<skill>/<path>` files that carry a copy')
+                          'the `<skill>/<path>` (or `tools/<path>`) files that carry a copy')
             continue
         body = _trim_blank_ends(lines[1:])
         if not body:
@@ -283,17 +295,21 @@ def check_shared_blocks() -> list:
             continue
         blocks[f.stem] = (rel, targets, body)
 
-    files = {p for d in plugins.skill_dirs() for p in d.rglob('*.py') if '__pycache__' not in p.parts}
+    files = {p for d in plugins.skill_dirs() for ext in SHARED_EXTS for p in d.rglob(f'*{ext}')
+             if '__pycache__' not in p.parts}
     for rel, targets, _ in blocks.values():
         for t in targets:
-            try:
-                path = plugins.skill_path(t)
-            except plugins.PluginsError as e:
-                errors.append(f'{rel}: target {t!r}: {e}')
-                continue
+            if t.startswith('tools/'):
+                path = ROOT / t
+            else:
+                try:
+                    path = plugins.skill_path(t)
+                except plugins.PluginsError as e:
+                    errors.append(f'{rel}: target {t!r}: {e}')
+                    continue
             if path.is_file():
                 files.add(path)
-    found = {plugins.rel_to_skills(p): _shared_regions(p, errors) for p in sorted(files)}
+    found = {_target_name(p): _shared_regions(p, errors) for p in sorted(files)}
 
     for name, (rel, targets, body) in blocks.items():
         for t in targets:

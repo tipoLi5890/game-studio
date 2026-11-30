@@ -12,8 +12,8 @@
 // The test builds its own depot — an open bay and one aisle between two shelves — so it needs no
 // scene asset and no layer set-up: shelving sits on Default and the runner on the built-in
 // Ignore Raycast layer. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter TopDownJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter TopDownJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 //
 // Prove the gate can fail before trusting a pass. Each of these must turn one test red:
 //   TOPDOWN_JOURNEY_BREAK=kinematic   the body is kinematic: velocity carries it into the shelf

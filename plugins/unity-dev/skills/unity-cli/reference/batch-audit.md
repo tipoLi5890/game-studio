@@ -8,7 +8,8 @@
 ## The command
 
 ```bash
-# UNITY = the project's Editor binary. Synchronous: -quit is harmless, the method exits itself.
+# UNITY = the project's Editor binary, as `python3 scripts/unity_run.py which --project .` prints it.
+# Synchronous: -quit is harmless, the method exits itself.
 "$UNITY" -batchmode -projectPath . -logFile Logs/kit-audit.log \
   -executeMethod UnityDev.Cli.BatchAudit.Run \
   -audit KitAudit -folder Assets/Kit -grid 2 -out Logs/kit-audit.json
@@ -27,6 +28,9 @@ echo "exit $?"
   `[BATCH-AUDIT] `.
 
 ## The exit code is the report's own verdict
+
+Call the Editor binary itself, not `unity run`: the CLI turns any non-zero Editor exit into its own
+`6`, which loses the difference between a failed verdict and nothing verified.
 
 BatchAudit reads the report's top-level field, in this order: `pass` (a `gate/1` report), then
 `ok`, then `verdict` (`"green"` / `"failed"`). It never reads a nested field.
@@ -62,8 +66,8 @@ are censuses, not gates. Pass `-census` to say you only want the JSON, and then 
 
 The builders (`SpriteStateGraphBuilder`, `TilemapLayerStackBuilder`, `CameraRigBuilder`,
 `CharacterAnimatorBuilder`, `OcclusionBake`) are not audits. Most of them take a scene object
-(a `Grid`, a `Transform`) or change the project, so run them from the menu or from
-`unity command eval`.
+(a `Grid`, a `Transform`) or change the project, so run them from the menu or, on an
+open Editor, from `unity command script eval` (`reference/live-editor.md` §3).
 
 ## In CI
 
@@ -79,5 +83,6 @@ case $code in
 esac
 ```
 
-One Editor per project at a time (`reference/editor-binary.md` §6). To run several audits, put
+One Editor per project at a time (`reference/editor-binary.md` §6): check
+`unity editors running --format json` first. To run several audits, put
 them one after another in one job. Do not run them in parallel against the same project.

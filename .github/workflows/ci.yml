@@ -130,6 +130,7 @@ jobs:
               'sprite-from-video/scripts/video_canvas.py': ['numpy', 'PIL'],
               'sprite-from-video/scripts/video_frames.py': ['numpy', 'PIL'],
               'sprite-from-video/scripts/video_loop.py': ['numpy', 'PIL'],
+              'unity-cli/scripts/unity_run.py': [],
               'unity-new-project/scripts/pure_tests.py': [],
               'unity-profiling/scripts/compare_windows.py': [],
               'unity-rigged-character/scripts/fbx_textures.py': [],

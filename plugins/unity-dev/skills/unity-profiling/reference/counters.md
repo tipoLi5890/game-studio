@@ -31,13 +31,13 @@ and `WriteCsv(path = null)`. Copy it into `Assets/` and call it from wherever yo
 foothold:
 
 ```bash
-unity command eval 'return UnityDev.Perf.CounterCatalog.Grep("Draw");'
-unity command eval 'return UnityDev.Perf.CounterCatalog.WriteCsv();'   # returns the path
-unity command eval 'return UnityDev.Perf.CounterCatalog.Probe("Render", "Draw Calls Count");'
+unity command script eval 'return UnityDev.Perf.CounterCatalog.Grep("Draw");'
+unity command script eval 'return UnityDev.Perf.CounterCatalog.WriteCsv();'   # returns the path
+unity command script eval 'return UnityDev.Perf.CounterCatalog.Probe("Render", "Draw Calls Count");'
 ```
 
-Driving a live Editor, the `eval` envelope and why the return value lands at `data.result.result`
-are `unity-debug` → `reference/editor-control.md`.
+Driving a live Editor, and why a returned string arrives as a quoted JSON string under
+`--format json --result-only`, are `unity-debug` → `reference/editor-control.md`.
 
 The catalogue is **per build**. Run it again on the player build before trusting a name there; the
 Editor exposes counters a release player does not.

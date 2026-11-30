@@ -2,7 +2,7 @@
 // order, and the pairs that tie on all of them, as one JSON object. Reads only.
 //
 // Drop into an Editor folder. Menu: Tools/Unity Dev/2D Rendering/Audit Sorting.
-// From `unity command eval`:
+// From `unity command script eval`:
 //
 //   return SortingAudit.Json();
 //

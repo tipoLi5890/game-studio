@@ -60,11 +60,11 @@ Gate: the findings are reported **and** the rollback point is confirmed.
 Install, if the package is not already there:
 
 ```bash
-unity command package_add -- --identifier com.unity.render-pipelines.universal --confirm true
+unity command package add --name com.unity.render-pipelines.universal --confirm true --format json --result-only
+unity command package status --format json --result-only     # in_progress, then completed or failed
 ```
 
-Without `--confirm true` the command returns outer `success: true` and inner
-`status: "rejected"` — a gate, not an error, invisible to anything reading the exit code
+Without `--confirm true` the command refuses; `--dry-run true` shows the plan first
 (`unity-debug` → `reference/editor-control.md`). **Never spin-wait on the install inside an
 `eval` call**: request it, let the turn end, and verify next turn by resolving a URP type or
 reading `Packages/manifest.json`.

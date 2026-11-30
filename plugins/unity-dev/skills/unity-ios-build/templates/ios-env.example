@@ -20,3 +20,11 @@ IOS_BUILD_METHOD=IosBuildScript.Build
 IOS_PLUGIN_ROOTS="Assets Packages"
 # Set to 1 ONLY on a Mac where Xcode has the team's account logged in.
 IOS_ALLOW_PROVISIONING_UPDATES=0
+# Wall clocks, in seconds (0 = no limit; default 3600 each). Past one, the run is stopped and
+# ios-run.sh exits 124. Uncomment to change them; a value here overrides the environment.
+#IOS_UNITY_TIMEOUT=3600
+#IOS_XCODE_TIMEOUT=3600
+# The Editor binary; UNITY wins over UNITY_PATH. Unset = the install that
+# `unity editors path <ProjectVersion.txt's version>` reports.
+#UNITY=/Applications/Unity/Hub/Editor/<version>/Unity.app/Contents/MacOS/Unity
+#UNITY_PATH=

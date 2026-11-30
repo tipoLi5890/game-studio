@@ -54,7 +54,7 @@ the sheet above. Clips are curves on bone Transforms: kilobytes each. The price 
 Put the audit's `characters` row next to the instance count:
 
 ```bash
-unity command eval 'return SkinningAudit.Json("Assets/Art");'
+unity command script eval 'return SkinningAudit.Json("Assets/Art");'
 # "characters":[{"root":"Runner_GO","skins":12,"boneTransforms":18,"vertices":640,"triangles":900, …
 ```
 

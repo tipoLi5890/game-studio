@@ -76,11 +76,11 @@ exact."* Keep the rest out.
 ## Open it in a live Editor
 
 Two preconditions: `unity status --format json` reports `state: "ready"`, and the Editor's command
-catalogue carries `eval` (`unity command --detail compact`). Both come from the project having the
+catalogue carries `script eval` (`unity command --query eval --format json`). Both come from the project having the
 `com.unity.pipeline` package — that whole surface is `unity-cli`.
 
 ```bash
-unity command eval 'const string q = @"t:material dir:Assets/Courier/UI";
+unity command script eval 'const string q = @"t:material dir:Assets/Courier/UI";
 var picked = new System.Collections.Generic.List<UnityEditor.Search.SearchProvider>();
 foreach (var id in new[] { "asset", "scene" })
 {
@@ -91,14 +91,14 @@ var ctx = picked.Count > 0
     ? new UnityEditor.Search.SearchContext(picked, q)
     : new UnityEditor.Search.SearchContext(UnityEditor.Search.SearchService.GetActiveProviders(), q);
 UnityEditor.Search.SearchService.ShowWindow(ctx);
-return "opened: " + q;' --format json
+return "opened: " + q;' --format json --result-only
 ```
 
 Four things that snippet is shaped by:
 
-- **What `eval` compiles is a block of statements, not a source file.** No `using` directives (one is read
-  as a resource-disposal statement), and every type fully qualified — a bare `SearchService` does
-  not resolve. Confirm the flag spelling with `unity command eval --help` on your CLI version.
+- **Every Search type is fully qualified.** `script eval` imports `UnityEditor` but not
+  `UnityEditor.Search`, so a bare `SearchService` does not resolve without a `using` line.
+  `unity command script eval --help`, against a connected Editor, lists its parameters.
 - **The query is a verbatim string**, so a double quote inside it is written twice:
   `@"ref=""Assets/Courier Run/Gate.prefab"""`.
 - **Providers are filtered, not assumed.** `GetProvider` returns null for one that is not
@@ -106,9 +106,9 @@ Four things that snippet is shaped by:
   `GetActiveProviders()` keeps the window opening at all.
 - **It opens a window and stops there.** No selecting, no pinging, no saving.
 
-**Judge the result from `data.result.result` only.** An outer `success: false` or a
-`COMMAND_FAILED` code means it did not open, whatever the exit line suggests — never report
-"Opened the Search window" from an exit code. Three failures worth naming rather than retrying:
+**Judge the result from stdout, not the exit line alone.** With `--result-only`, exit 0 prints
+`"opened: …"`; a non-zero exit prints the CLI envelope, and `COMMAND_FAILED` (a compile error or an
+exception) means it did not open — never report "Opened the Search window" without that line. Three failures worth naming rather than retrying:
 
 | What you see | Say |
 |---|---|

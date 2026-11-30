@@ -5,8 +5,8 @@ contrast, or an element off-screen. Every one of those passes every test and is 
 image. This is the loop that closes that gap.
 
 ```bash
-"$UNITY" -projectPath "<project>" -runTests -testPlatform PlayMode \
-  -testResults /tmp/results.xml -logFile /tmp/tests.log     # NO -batchmode
+python3 <unity-cli>/scripts/unity_run.py raw "<project>" --results /tmp/results.xml -- \
+  -runTests -testPlatform PlayMode -testResults /tmp/results.xml -logFile /tmp/tests.log   # NO -batchmode
 ```
 
 **Drive the game to the screen you want** by calling flow methods directly from the test, with a
@@ -220,8 +220,8 @@ it image by image, and the comparison ends in an exit code a loop can act on.
 
 ```bash
 rm -rf /tmp/shots /tmp/heat; rm -f /tmp/tests.log /tmp/results.xml; START=$(date +%s)
-"$UNITY" -projectPath "<project>" -runTests -testPlatform PlayMode \
-  -testResults /tmp/results.xml -logFile /tmp/tests.log; echo "exit=$?"   # windowed: NO -batchmode
+python3 <unity-cli>/scripts/unity_run.py raw "<project>" --results /tmp/results.xml -- \
+  -runTests -testPlatform PlayMode -testResults /tmp/results.xml -logFile /tmp/tests.log   # windowed: NO -batchmode
 
 # once, after reading every PNG in /tmp/shots:
 python3 scripts/golden_diff.py Goldens/osx-metal /tmp/shots --shots /tmp/tests.log --record

@@ -13,8 +13,8 @@
 // scene asset and no layer set-up: walls sit on Default, bodies on the built-in Ignore Raycast
 // layer and hurtboxes on the built-in Water layer. Hitboxes and shots are queries, so the layer
 // collision matrix is never consulted. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter CombatJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter CombatJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 // Timelines go to $JOURNEY_OUT, or to <persistentDataPath>/journeys without it.
 //
 // Prove the gate can fail before trusting a pass. Each of these must turn at least one test red:

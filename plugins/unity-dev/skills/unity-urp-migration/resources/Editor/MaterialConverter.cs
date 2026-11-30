@@ -3,10 +3,10 @@
 // shader changes the old property values are gone and no later pass can recover them.
 //
 // Put this under Assets/Editor/, let Unity compile, then call the four steps in order:
-//   unity command eval --code 'return UnityDev.UrpMigration.MaterialConverter.Snapshot();'
-//   unity command eval --code 'return UnityDev.UrpMigration.MaterialConverter.Convert(true);'
-//   unity command eval --code 'return UnityDev.UrpMigration.MaterialConverter.Restore();'
-//   unity command eval --code 'return UnityDev.UrpMigration.MaterialConverter.Verify();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.MaterialConverter.Snapshot();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.MaterialConverter.Convert(true);'
+//   unity command script eval --code 'return UnityDev.UrpMigration.MaterialConverter.Restore();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.MaterialConverter.Verify();'
 //
 // The snapshot lands in Library/UrpMigration/material-snapshot.json, outside Assets/ so it
 // is neither imported nor committed, and it survives the domain reloads that conversion

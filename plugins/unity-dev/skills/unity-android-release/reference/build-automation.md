@@ -199,8 +199,8 @@ contains the pattern — an `until pgrep -f build.sh; do sleep; done` never exit
 in the log instead, or match a pattern the waiter cannot contain.
 
 Related: `pgrep -f "Hub/Editor/<version>"` also matches Unity's Roslyn compiler server and its
-licensing client, both of which live for days. To ask "is the editor open", match the editor binary:
-`pgrep -fl "Contents/MacOS/Unity$"`.
+licensing client, both of which live for days. To ask "is the editor open", ask the CLI:
+`unity editors running --format json` lists each Editor with the project it has open.
 
 ## The search that silently finds nothing
 
@@ -231,27 +231,33 @@ never started. A driver script has no such excuse: it knows what happened, so it
 a code the caller can branch on. The distinction that matters is **"the thing under test is
 broken" versus "the machinery failed"** — only the second is worth a retry.
 
+`templates/build-android.sh` keeps its codes few and says the rest in words:
+
 | Code | Means | Retry? |
 |---|---|---|
 | `0` | Built, verified, artifact read back | — |
-| `2` | Bad arguments / bad configuration | No |
-| `3` | Refused a gate (template package name, no keystore, reused versionCode, missing ABI) | No — that is the gate working |
-| `6` | Infrastructure: Unity would not start, network, disk | **Yes** |
-| `8` | The test suite ran and failed | **No — that is a real verdict** |
+| `1` | Refused a gate (template package name, no keystore, reused versionCode, missing ABI), the suite failed, or the build failed — the `✗` line says which | No — read the line |
+| `2` | Usage, or not inside a project | No — fix the call |
+| `124` | The suite or the build outran its timeout and was stopped; nothing is packaged | Once, after finding what hung |
+
+The two wall clocks are environment variables, in seconds (`0` turns one off):
+`UNITY_TEST_TIMEOUT` (the PlayMode suite, default 1800) and `UNITY_BUILD_TIMEOUT` (the build,
+default 5400). The Editor binary comes from `UNITY`, else `UNITY_PATH`, else the install
+`unity editors path <version>` reports for the project's `ProjectVersion.txt`.
 
 ```bash
-Tools/build-android.sh release
-case $? in
+Tools/build-android.sh release; rc=$?
+cat "$(ls -t Builds/build-*.result | head -1)"     # ok|fail <exit> <artifact>
+case $rc in
   0) ;;
-  8) echo "tests failed — a verdict, not a flake" ; exit 1 ;;
-  3) echo "refused by a gate — read the message, do not --force" ; exit 1 ;;
-  6) echo "infrastructure — retry once" ;;
-  *) exit 1 ;;
+  124) echo "timed out — look at the machine before retrying" ; exit 1 ;;
+  *) echo "refused or failed — read the ✗ line" ; exit 1 ;;
 esac
 ```
 
-Retrying an `8` reruns a genuine failure until it flakes green. Retrying a `3` means adding a
-flag to defeat a check that exists because it caught something once.
+Retrying a failed suite reruns a genuine failure until it flakes green. Retrying a refusal means
+adding a flag to defeat a check that exists because it caught something once. The `unity` CLI's
+own codes, for a build driven through `unity build`, are in `unity-cli`.
 
 ## Write a provenance record for every build, including the failed ones
 

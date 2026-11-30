@@ -66,9 +66,9 @@ The timeout message names the members that never arrived — the whole return on
 | Caller | How |
 |---|---|
 | PlayMode test | `EditorSceneManager.LoadSceneAsyncInPlayMode(scenePath, new LoadSceneParameters(LoadSceneMode.Single))`, then `Situations.Enter` |
-| Live Editor | `unity command eval 'return Situations.Enter("approach-gate").Id;'` |
+| Live Editor | `unity command script eval 'return Situations.Enter("approach-gate").Id;'` |
 | Windowed or player run | `-situation approach-gate -situation-param angle=80`, or `PLAY_SITUATION=approach-gate` |
-| Project command | `unity command situation_enter -- --id approach-gate --params "angle=80"` |
+| Project command | `unity command situation_enter --id approach-gate --params "angle=80"` |
 
 **From a test**, load the scene `Single` in every test rather than additively: additive loading
 leaves the previous test's objects alive, and the members then read true because *something*

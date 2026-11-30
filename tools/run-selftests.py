@@ -21,16 +21,24 @@ after script errors. Before the rows a canary runs the binary (`--version`, then
 SceneTree script in a temp project that must print a sentinel). A canary that fails fails the
 run, and so does a given binary with every godot row skipped on another dependency.
 
+unity rows need the unity CLI and start no Editor: --unity PATH, else the UNITY_CLI this runner
+was started with, else `unity` on PATH; the row gets UNITY_CLI set to it. Its canary runs
+`unity version --format json`, which must parse and name 1.1.0 or later. A canary that fails
+fails the run when the CLI was named (--unity or UNITY_CLI); one found on PATH that fails it
+only makes the unity rows skip. With no CLI the unity rows skip.
+
   python3 tools/run-selftests.py                          # every row this machine can run
   python3 tools/run-selftests.py --only codex-visual      # rows whose path contains this
   python3 tools/run-selftests.py --blender /path/to/blender
   python3 tools/run-selftests.py --godot /path/to/Godot   # or GODOT_BIN=/path/to/Godot
+  python3 tools/run-selftests.py --unity ~/.unity/bin/unity   # or UNITY_CLI=..., or unity on PATH
 
 Exit codes: 0 every row that ran passed; 1 a row failed, a selftest has no row, the Godot
-canary failed, or a usage error. Standard library only.
+canary or a named unity CLI's canary failed, or a usage error. Standard library only.
 """
 import argparse
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -178,6 +186,8 @@ SELFTESTS = [
     ('unity-2d-level/scripts/level_validate.py', ['selftest'], ['stdlib']),
     ('unity-audio/scripts/spectrum_check.py', ['selftest'], ['numpy']),
     ('unity-camera/scripts/camera_jitter.py', ['selftest'], ['stdlib']),
+    ('unity-cli/scripts/unity_run.py', ['--selftest'], ['stdlib']),
+    ('unity-cli/scripts/unity_run.py', ['--selftest', '--real'], ['unity']),
     ('unity-debug/scripts/merge_results.py', ['selftest'], ['stdlib']),
     ('unity-game-brief/scripts/examples/courier_run_preview.py', ['selftest'], ['numpy', 'pillow', 'ffmpeg']),
     ('unity-game-brief/scripts/preview_compose.py', ['selftest'], ['numpy', 'pillow', 'ffmpeg']),
@@ -186,6 +196,7 @@ SELFTESTS = [
     ('unity-gameplay/scripts/jump_report.py', ['selftest'], ['stdlib']),
     ('unity-new-project/scripts/pure_tests.py', ['selftest'], ['stdlib']),
     ('unity-play-harness/scripts/journey_report.py', ['selftest'], ['stdlib']),
+    ('unity-play-harness/scripts/probe.py', ['--selftest'], ['stdlib']),
     ('unity-profiling/scripts/compare_windows.py', ['selftest'], ['stdlib']),
     ('unity-rigged-character/scripts/fbx_textures.py', ['--selftest'], ['stdlib']),
     ('unreal-asset-import/scripts/import_plan.py', ['--selftest'], ['stdlib']),
@@ -235,8 +246,17 @@ def resolve_godot(flag: str | None) -> str | None:
     return path
 
 
-def missing_deps(deps: list, blender: str | None, godot: str | None = None) -> list:
-    """The deps this machine lacks. godot None means $GODOT_BIN, so callers that predate it see it too."""
+def resolve_unity(flag: str | None) -> tuple:
+    """(the unity CLI from --unity, else $UNITY_CLI, else `unity` on PATH, or None; whether it was named)."""
+    named = flag or os.environ.get('UNITY_CLI') or None
+    if named:
+        return shutil.which(named) or named, True
+    return shutil.which('unity'), False
+
+
+def missing_deps(deps: list, blender: str | None, godot: str | None = None, unity: str | None = None) -> list:
+    """The deps this machine lacks. godot None means $GODOT_BIN and unity None the CLI resolve_unity
+    finds, so callers that predate them see them too."""
     missing = []
     for dep in deps:
         if dep == 'stdlib':
@@ -247,10 +267,13 @@ def missing_deps(deps: list, blender: str | None, godot: str | None = None) -> l
             ok = bool(blender)
         elif dep == 'godot':
             ok = bool(godot if godot is not None else resolve_godot(None))
+        elif dep == 'unity':
+            ok = bool(unity if unity is not None else resolve_unity(None)[0])
         else:
             ok = importlib.util.find_spec(MODULES[dep]) is not None
         if not ok:
-            missing.append({'bpy': 'bpy (no --blender)', 'godot': 'godot (no --godot or GODOT_BIN)'}.get(dep, dep))
+            missing.append({'bpy': 'bpy (no --blender)', 'godot': 'godot (no --godot or GODOT_BIN)',
+                            'unity': 'unity (no --unity, UNITY_CLI or unity CLI 1.1+ on PATH)'}.get(dep, dep))
     return missing
 
 
@@ -285,6 +308,29 @@ def godot_canary(godot: str) -> tuple:
     return True, f'{godot} runs headless scripts ({version})'
 
 
+UNITY_MIN = (1, 1, 0)
+
+
+def unity_canary(unity: str) -> tuple:
+    """(ok, message): `unity version --format json` prints the CLI's envelope with data.version
+    1.1.0 or later. A pre-release (1.0.0-beta.9) sorts below its release."""
+    code, out = run([unity, 'version', '--format', 'json', '--non-interactive', '--no-banner'], 60)
+    version = None
+    start = out.find('{')
+    try:
+        doc = json.JSONDecoder().raw_decode(out, start)[0] if start >= 0 else {}
+        version = (doc.get('data') or {}).get('version') if isinstance(doc, dict) else None
+    except ValueError:
+        pass
+    m = re.match(r'^(\d+)\.(\d+)\.(\d+)(\S*)$', str(version or ''))
+    if code != 0 or not m:
+        return False, f'{unity} version --format json exited {code} and named no version{tail(out, 4)}'
+    parts = tuple(int(g) for g in m.groups()[:3]) + ((-1,) if m.group(4) else ())
+    if parts < UNITY_MIN:
+        return False, f'{unity} is CLI {version}; the unity rows need 1.1.0 or later'
+    return True, f'{unity} is CLI {version}'
+
+
 def unlisted() -> list:
     """Scripts that define a selftest but have no row."""
     listed = {path for path, _, _ in SELFTESTS}
@@ -308,6 +354,8 @@ def main() -> int:
     ap = UsageParser(description=__doc__.split('\n')[0])
     ap.add_argument('--blender', metavar='PATH', help='a Blender executable: also run the bpy rows')
     ap.add_argument('--godot', metavar='PATH', help='a Godot executable (default $GODOT_BIN): also run the godot rows')
+    ap.add_argument('--unity', metavar='PATH',
+                    help='the unity CLI (default $UNITY_CLI, else unity on PATH): run the unity rows')
     ap.add_argument('--only', metavar='TEXT', help='only the rows whose path contains TEXT')
     ap.add_argument('--timeout', type=int, default=TIMEOUT, help=f'seconds per script (default {TIMEOUT})')
     a = ap.parse_args()
@@ -318,6 +366,10 @@ def main() -> int:
     if godot and not (os.path.isfile(godot) or shutil.which(godot)):
         print(f'{"--godot" if a.godot else "GODOT_BIN"} {godot}: no such executable')
         return 1
+    unity, unity_named = resolve_unity(a.unity)
+    if unity_named and not (os.path.isfile(unity) or shutil.which(unity)):
+        print(f'{"--unity" if a.unity else "UNITY_CLI"} {unity}: no such executable')
+        return 1
 
     considered = ran = passed = skipped = 0
     godot_considered = godot_ran = 0
@@ -327,19 +379,28 @@ def main() -> int:
         print(f'{"PASS" if ok else "FAIL"} godot canary: {message}')
         if not ok:
             failures.append('godot canary')
+    if unity:
+        ok, message = unity_canary(unity)
+        if ok or unity_named:
+            print(f'{"PASS" if ok else "FAIL"} unity canary: {message}')
+        else:
+            print(f'SKIP unity canary (found on PATH, so the unity rows skip): {message}')
+        if not ok:
+            failures += ['unity canary'] if unity_named else []
+            unity = None
     for path, argv, deps in SELFTESTS:
         if a.only and a.only not in path:
             continue
         considered += 1
         label = (f'{path} {" ".join(argv)}' + (' (Blender)' if 'bpy' in deps else '')
-                 + (' (Godot)' if 'godot' in deps else ''))
+                 + (' (Godot)' if 'godot' in deps else '') + (' (unity CLI)' if 'unity' in deps else ''))
         godot_considered += 'godot' in deps
         script = plugins.skill_path(path)
         if not script.is_file():
             failures.append(label)
             print(f'FAIL {label}: the script is missing')
             continue
-        missing = missing_deps(deps, a.blender, godot or '')
+        missing = missing_deps(deps, a.blender, godot or '', unity or '')
         if missing:
             skipped += 1
             print(f'SKIP (missing dep: {", ".join(missing)}) {label}')
@@ -351,7 +412,8 @@ def main() -> int:
         ran += 1
         godot_ran += 'godot' in deps
         start = time.monotonic()
-        code, out = run(cmd, a.timeout, {'GODOT_BIN': godot} if godot else None)
+        code, out = run(cmd, a.timeout, {**({'GODOT_BIN': godot} if godot else {}),
+                                         **({'UNITY_CLI': unity} if unity else {})})
         took = time.monotonic() - start
         if code == 0:
             passed += 1

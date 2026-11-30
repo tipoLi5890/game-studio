@@ -16,7 +16,7 @@ Before any frame-time window:
 
 ```bash
 ps -axo %cpu=,comm= | sort -rn | head          # nothing else above a few % CPU
-pgrep -fl "Contents/MacOS/Unity( -|$)"         # one Editor: yours
+unity editors running --format json            # data.count 1: yours
 pgrep -fl Blender                              # none
 ```
 

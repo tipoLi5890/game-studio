@@ -37,16 +37,17 @@ string gated  = ModelAudit.Audit("Assets/Models/Pickup", 7900, 12000, 1024, 2048
 ```
 
 ```bash
-UNITY="/Applications/Unity/Hub/Editor/<version>/Unity.app/Contents/MacOS/Unity"
-OUT=/tmp/model-audit; mkdir -p "$OUT"            # never the project's Temp/: deleted on exit
+OUT=/tmp/model-audit; mkdir -p "$OUT"; rm -f "$OUT/pickup.json"   # never the project's Temp/
 MODEL_AUDIT_FOLDER=Assets/Models/Pickup MODEL_AUDIT_OUT="$OUT/pickup.json" \
 MODEL_AUDIT_TARGET_TRIS=7900 MODEL_AUDIT_CEILING_TRIS=12000 MODEL_AUDIT_MAX_MATERIALS=2 \
 MODEL_AUDIT_TARGET_TEX_PX=1024 MODEL_AUDIT_CEILING_TEX_PX=2048 MODEL_AUDIT_MAX_MB=3 \
-"$UNITY" -batchmode -nographics -projectPath . -logFile "$OUT/pickup.log" \
-         -executeMethod ModelAudit.AuditBatch
-echo "exit=$?"
-grep -o '\[MODEL-AUDIT\] {.*' "$OUT/pickup.log"
+python3 <unity-cli>/scripts/unity_run.py raw . --sentinel '[MODEL-AUDIT]' \
+  -- -batchmode -nographics -executeMethod ModelAudit.AuditBatch
+cat "$OUT/pickup.json"
 ```
+
+The Editor binary, not `unity run`: `unity run` turns any non-zero exit into its own 6, and the
+method's code is the verdict. `exit=` on the runner's last line is that code.
 
 | Variable | `3D budgets` column | Kind |
 |---|---|---|

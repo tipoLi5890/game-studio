@@ -60,7 +60,8 @@ static string FindTmpEssentials() {
 
 var pkg = FindTmpEssentials();
 if (pkg == null) { EditorApplication.Exit(1); return; }                   // fail loudly, not silently
-AssetDatabase.importPackageCompleted += _ => { /* done — now the settings asset exists */ };
+AssetDatabase.importPackageCompleted += _ => {                           // the settings asset exists now
+    Debug.Log("[FONTS] TMP essentials imported"); EditorApplication.Exit(0); };
 AssetDatabase.ImportPackage(pkg, false);
 ```
 
@@ -78,13 +79,16 @@ whether the package is absent, embedded somewhere unexpected, or not resolved ye
 `unity-ui-ugui` → `reference/code-built-ui.md`. Use the scan above when the import has to be an
 auditable step with a named file and a completion callback.
 
-> **Neither invocation may carry `-quit`.** The Editor exits the moment your method returns, which
-> is before the import callback ever fires — exit code 0, no resources, no error. Same mechanism as
-> the asynchronous package request in `unity-new-project` → `reference/package-bootstrap.md`.
+> **Neither invocation may carry `-quit`, so neither goes through `unity run`, which adds it.** The
+> Editor exits the moment your method returns, which is before the import callback ever fires —
+> exit code 0, no resources, no error. Same mechanism as the asynchronous package request in
+> `unity-new-project` → `reference/package-bootstrap.md`.
 
 ```bash
-"$UNITY" -batchmode -projectPath . -logFile - -executeMethod <Ns>.FontAssetBuilder.ImportTmpEssentials
-"$UNITY" -batchmode -projectPath . -logFile - -executeMethod <Ns>.FontAssetBuilder.Build
+python3 <unity-cli>/scripts/unity_run.py raw . --timeout 900 --sentinel "[FONTS] TMP essentials imported" \
+  -- -batchmode -executeMethod <Ns>.FontAssetBuilder.ImportTmpEssentials
+python3 <unity-cli>/scripts/unity_run.py raw . --timeout 900 --sentinel "<the line Build logs before it exits>" \
+  -- -batchmode -executeMethod <Ns>.FontAssetBuilder.Build
 ```
 
 Verify each step by the artifact it should have produced — `Assets/TextMesh Pro/` after the

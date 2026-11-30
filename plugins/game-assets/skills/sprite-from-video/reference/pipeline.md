@@ -188,7 +188,7 @@ engine does with it: `reference/engine-handoff.md`.
   `fps_hint`, `loop` and `hold_last` from the same file:
 
 ```bash
-# UNITY = the project's Editor binary
+# UNITY = the project's Editor binary; each method's exit code is its verdict, so call the binary
 "$UNITY" -batchmode -projectPath . -logFile - \
   -executeMethod UnityDev.Sprites.FramesJsonImporter.RunFromCommandLine \
   -framesDir Assets/Art/runner_walk -worldHeight 1.8

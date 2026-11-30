@@ -18,8 +18,8 @@
 // Each test builds its own room from primitives — no scene asset, no prefab, no layer set-up:
 // switches and gates sit on Default and the runner on the built-in Ignore Raycast layer. The
 // runner's body is a few lines in this file, not a character controller. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter InteractionJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter InteractionJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 //
 // Prove the gate can fail before trusting a pass. Each of these must turn one test red:
 //   INTERACTION_JOURNEY_BREAK=range     reach 20: the switch is selected, and used, from across the room

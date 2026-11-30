@@ -4,7 +4,7 @@
 // starts here.
 //
 // Drop into an Editor or runtime folder, or strip the usings and fully qualify to run
-// the body through `unity command eval`.
+// the body through `unity command script eval`.
 //
 // The URP component's assembly:
 //   UnityEngine.Rendering.Universal.PixelPerfectCamera

@@ -431,7 +431,7 @@ invalidate an earlier bake, and `loop` cuts whatever `baked.blend` is there. Com
   Get-Content runs\runner\train.log -Wait
   ```
 
-- On a console in a legacy code page (cp950 and the like), set `PYTHONIOENCODING=utf-8` before
+- On a console in a legacy code page (cp932, cp950 and the like), set `PYTHONIOENCODING=utf-8` before
   running a script directly: otherwise a non-ASCII character in a path or a log line stops it with
   `UnicodeEncodeError`. The runner sets it for every child and never stops on a child's line.
 - DataLoader workers start under spawn on Windows; `train.py`'s dataset is a module-level class

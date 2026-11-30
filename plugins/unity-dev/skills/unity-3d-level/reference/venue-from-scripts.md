@@ -100,7 +100,7 @@ the palette does not name.
 B=/path/to/Blender                                  # headless; --factory-startup ignores user add-ons
 $B -b --factory-startup --python Tools/blender/venues/build_venues.py -- --repo . [--venue Garden] [--preview out/]
 $B -b Art/venues/Garden.blend --python Tools/blender/venues/export_venue.py -- --repo .   # after a hand edit
-unity -batchmode -quit -projectPath . -executeMethod Game.Editor.VenueAssetsBuilder.Build
+unity run . --format json -- -executeMethod Game.Editor.VenueAssetsBuilder.Build   # batch mode, -quit added
 ```
 
 The build writes the `.blend` (editable, before merging), the FBX, the collision JSON and the

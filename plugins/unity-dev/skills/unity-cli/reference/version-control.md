@@ -3,9 +3,8 @@
 > Part of the `unity-cli` skill. Global flags, env vars and the CLI's own exit codes are in
 > `SKILL.md` and apply to everything here.
 
-**These verbs come from the CLI's own documentation, not from a run on this machine.** Take the
-shape and the traps from this page, then **confirm the flags with `unity vcs <verb> --help`**
-before a script depends on them.
+Every verb takes the project as an operand or `--project-path`, and `--format json` for the
+envelope. `unity vcs <verb> --help` is the authority on flags.
 
 ---
 
@@ -43,6 +42,7 @@ commit policy belong to project setup — `unity-new-project` →
 | `vcs diff <path>` · `vcs blame <path>` | What changed inside a scene; who last changed each object |
 | `vcs summarize` · `vcs affected` | What this branch changed; what a change reaches |
 | `vcs hooks` | Put the Unity integrity checks on commit, checkout and merge |
+| `vcs guid <guid>` | Which asset a GUID names, now or at `--at <rev>` |
 | `vcs git migrate-lfs` · `vcs git worktree add\|remove` | The git-only verbs |
 | `vcs uvcs …` | Unity Version Control reads joined to your project |
 
@@ -136,8 +136,8 @@ the scenes holding those → asmdefs → the tests inside them. `--since <rev>` 
 > **The report is a lower bound and every format says so.** Addressables groups, `Resources`
 > lookups, load-by-name code and binary assets are real dependencies no static reader sees.
 > `--format json` carries `lowerBound` and a count of `holes`; skipping work on this trades
-> correctness for time. `unity test --affected` consumes the same graph and is documented to refuse
-> rather than guess when the diff carries non-code changes — confirm that with `--help`.
+> correctness for time. `unity test --affected` consumes the same graph and runs the whole suite
+> when it cannot tell what a change reaches.
 
 `vcs summarize --since <rev>` is the pull-request shape: counts by Unity category plus the risks a
 reviewer should see — a GUID that moved and may have broken a reference, an asset relocated while
@@ -148,8 +148,8 @@ monorepo root one level above the project — which is where pull-request bodies
 ## 8. `vcs git worktree` — a second branch without a full reimport
 
 ```bash
-unity vcs git worktree add feature/hazards --into ../hazards --seed cache
-unity vcs git worktree add feature/hazards --install-editor --dry-run
+unity vcs git worktree add feature/hazards . --output-dir ../hazards --seed cache
+unity vcs git worktree add feature/hazards . --install-editor --dry-run
 unity vcs git worktree remove ../hazards
 ```
 
@@ -165,16 +165,19 @@ delete the checkout you are standing in.
 Finds binaries already committed to history and **prints** the `git lfs migrate import` command for
 them, because this rewrites history.
 
-> ⚠ **`--since` here is a git DATE** (`--since "6 months ago"`), while `vcs summarize --since` and
-> `vcs affected --since` take revisions. One flag name, three verbs, two meanings.
+```bash
+unity vcs git migrate-lfs . --min-size 5MB --after "6 months ago" --format json
+```
+
+`--after` bounds the scan by a git **date**; `--min-size` defaults to `1MB`. `data.command` is the
+printed migration (`null` when nothing qualifies) and `data.rewritesHistory` is always true: every
+clone must re-fetch and every open pull request must be recreated.
 
 **The recommendation is narrower than the report.** Set a `--min-size` floor and a long history
 will surrender build output, sourcemaps and documentation just as willingly as it surrenders
 textures — and source code pushed into LFS can no longer be diffed or merged at all. So the include
 list stays at two things: file types the shipped `.gitattributes` template already sends to LFS, and
-types this repository tracks today. The rest is listed, then explicitly declined. **A bounded scan
-still prints an unbounded migration**: `--everything` rides on the printed command, because any
-branch a rewrite skips keeps its blobs reachable and the repository never gets smaller.
+types this repository tracks today. The rest is listed, then explicitly declined.
 
 ## 10. Hooks, conflicts, explain, resolve
 
@@ -190,12 +193,12 @@ through `UnityYAMLMerge`, so §5 has to have run first, and also takes `--ours`,
 
 ## 11. Machine output
 
-Every read verb takes `--format json` / `--ndjson` with the standard envelope. **The `data` payload
-is unsanitized** — object names, paths and field names spelled as the file spells them, since that
-is what a consumer matches back against the asset; human and `tsv` output are cleaned up for
-display. **`tsv` is the default whenever stdout is redirected**, not `human`. The advisories —
-identity confidence, a bounded walk, the lower-bound caveat — are written to **stderr**, so a script
-reading stdout keeps them instead of losing them.
+Every read verb takes `--format json` or `--format ndjson` with the standard envelope. **The
+`data` payload is unsanitized**: object names, paths and field names are spelled as the file
+spells them, since that is what a consumer matches back against the asset; human and `tsv` output
+are cleaned up for display, and `tsv` is the default whenever stdout is redirected. The advisories
+(identity confidence, a bounded walk, the lower bound) are fields in `data`; human-readable
+summaries inside it are localized.
 
 | Field | Verb | Branch on it because |
 |---|---|---|
@@ -208,13 +211,11 @@ reading stdout keeps them instead of losing them.
 
 ## 12. Traps
 
-- **One flag name, two readings.** `summarize` and `affected` want a revision; `git migrate-lfs`
-  wants a git date.
+- **Revision or date.** `summarize --since` and `affected --since` take a revision (its merge
+  base with `HEAD`); `git migrate-lfs --after` takes a git date.
 - **`--vcs` has no `git` value.** It accepts `github`, `gitlab`, `uvcs` or a self-hosted host
   name; anything else fails with `VCS_PROVIDER_UNSUPPORTED`.
-- **Three adjacent namespaces.** `unity vcs uvcs <verb>` is a Unity-aware wrapped read with a stable
-  envelope — prefer it when something parses the output; `unity uvcs <args>` is an opaque
-  passthrough to `cm` in `cm`'s own vocabulary — prefer it when a human reads it, or for a verb the
-  wrapper does not cover; `unity collaboration` is Unity Cloud annotations and touches no working
-  tree. Deeper UVCS work is `--help` territory.
+- **Adjacent namespaces.** `unity vcs uvcs` (`locks`, `changesets`, `review`) joins Unity Version
+  Control data to the project in a stable envelope; for anything else run `cm` itself.
+  `unity collaboration` is Unity Cloud annotations and touches no working tree.
 - **Serialize a scene to binary and every semantic verb above goes dark** — §1.

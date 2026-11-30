@@ -2,7 +2,7 @@
 // stays sharp: filter mode, mipmaps, compression and pixels-per-unit.
 //
 // Editor-only. Drop into an Editor folder, or strip the usings and fully qualify to run a
-// body through `unity command eval`.
+// body through `unity command script eval`.
 //
 // Surveying is free; fixing is not. A reimport rewrites .meta files and can take minutes
 // over an art folder, so Survey() exists to be run and reported first. Nothing here sweeps

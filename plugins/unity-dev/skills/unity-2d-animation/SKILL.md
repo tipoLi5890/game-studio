@@ -97,7 +97,7 @@ grep -rn 'm_UseSRPBatcher' --include='*.asset' Assets Settings 2>/dev/null
 4. **Audit what was built** — `resources/Editor/SkinningAudit.cs`, one JSON object:
 
 ```bash
-unity command eval 'return SkinningAudit.Json("Assets/Art/Runner");'
+unity command script eval 'return SkinningAudit.Json("Assets/Art/Runner");'
 ```
 
    `problems` is 0 when no vertex is unweighted, no weight names a missing bone, and every

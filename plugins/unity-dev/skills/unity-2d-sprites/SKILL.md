@@ -41,14 +41,14 @@ description: >-
 > project, where the error names a missing assembly reference rather than a missing package.
 
 Check first. Adding it is a project change — `unity-new-project` →
-`reference/package-bootstrap.md`, or the Editor's own `package_add` command, which **refuses
-without `confirm=true`**:
+`reference/package-bootstrap.md`, or the Editor's own `package add` command, which **refuses
+without `--confirm true`**:
 
 ```bash
-unity command eval 'return UnityEditor.PackageManager.PackageInfo.FindForAssetPath(
+unity command script eval 'return UnityEditor.PackageManager.PackageInfo.FindForAssetPath(
   "Packages/com.unity.2d.sprite/package.json") != null;'
-unity command package_add -- --identifier com.unity.2d.sprite --confirm true
-unity command package_status          # poll until "completed"
+unity command package add --name com.unity.2d.sprite --confirm true --wait true
+unity command package status          # the last add: "completed" or "failed"
 ```
 
 > **The package being present is not enough for code that lives in your own asmdef.** `eval` sees
@@ -63,14 +63,13 @@ This skill needs a **live Editor with `eval`** — `unity-debug` → `reference/
 covers installing `com.unity.pipeline`, confirming the Editor is reachable, and telling a
 absent Editor apart from one wedged in Safe Mode. Two things it cannot know:
 
-- **You need `eval` specifically.** Its presence depends on the Pipeline package version, not
-  the CLI version: `unity command --format json --query eval`. Some versions also register
-  `eval_file`; **check before reaching for it, it is often absent.**
+- **You need `script eval` specifically.** It comes with the Pipeline package, not the CLI:
+  `unity command --query eval --format json`. It runs a `.cs` file too (`--file <path>`).
 - **An unreachable Editor is a stop, not a cue to improvise.** Every fallback risks corrupting
   importer data.
 
-`eval` compiles a statement block, so `using` directives are rejected (`CS0210`) and every snippet
-here is fully qualified; saved as a `.cs` file, add the usings back. `unity command` defaults to a
+Every snippet here is fully qualified, so it runs as it stands under `script eval` (which also
+takes `using` lines) and pasted into a `.cs` file. `unity command` defaults to a
 30-second timeout; a large atlas needs `--timeout`. **The namespaces are not where you would
 guess** — `SpriteRect` and `SpriteNameFileIdPair` sit in `UnityEditor`, `GUID` is
 `UnityEngine.GUID` — so use the table in `reference/data-provider.md` §1, not reasoning.

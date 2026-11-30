@@ -235,10 +235,10 @@ The Editor caches the catalogue as a `TextAsset` keyed by its Resources path.
 | Already built | Nothing. The catalogue is baked in at build time — rebuild |
 
 A batchmode start with no `-executeMethod` is enough to import assets, if a scripted refresh is
-wanted:
+wanted — `unity run` starts the Editor with `-batchmode -quit` and nothing else to do:
 
 ```
-"<unity>/Unity" -batchmode -quit -projectPath "<path>" -logFile -
+unity run "<path>" --format json --log-file /tmp/import.log
 ```
 
 ## When the Editor window is the better tool

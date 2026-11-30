@@ -15,8 +15,8 @@
 // the built-in Ignore Raycast layer. The walker below is the smallest body that can walk a
 // greybox; replace it with the game's own controller once there is one, and keep the asserts.
 // Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter GreyboxJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter GreyboxJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 // Timelines go to $JOURNEY_OUT, or to <persistentDataPath>/journeys without it.
 //
 // Prove the gate can fail before trusting a pass. Each of these must turn the walk red:

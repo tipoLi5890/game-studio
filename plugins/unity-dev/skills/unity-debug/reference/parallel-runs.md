@@ -51,6 +51,8 @@ inside.
   may do.
 - **When every lane is taken, a run queues** (every 10 s, up to an hour): in a pool, busy is
   normal. `--no-wait` exits 6 instead.
+- **One Editor run is bounded by `LANE_RUN_TIMEOUT`** (seconds, default 3600, `0` for none): past
+  it the run is stopped, TERM then KILL, and exits 124. Otherwise `run` returns the Editor's code.
 
 ```bash
 lanes.sh setup 2                 # lanes 1 and 2, beside the repo
@@ -194,7 +196,8 @@ queues at `MAX_UNITY` (default 2; `0` turns it off), and `lanes.sh status` print
 other script that starts an Editor, such as a lab project's, needs the same check:
 
 ```bash
-running=$(pgrep -f '(Contents/MacOS/Unity|/Editor/Unity)( -|$)' | wc -l | tr -d ' ')
+running=$(unity editors running --format json \
+          | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["count"])')
 [ "$running" -lt "${MAX_UNITY:-2}" ] || { echo "busy: $running Editors running" >&2; exit 6; }
 ```
 

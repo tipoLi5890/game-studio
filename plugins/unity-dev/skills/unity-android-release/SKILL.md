@@ -78,17 +78,22 @@ dependencies included — what each check does and why: `reference/build-automat
 
 ## The CLI can sign an Android build itself — when that is enough
 
-`unity build` takes `--android-export-type apk|aab|android-studio-project`,
-`--android-keystore-base64`, `--android-keystore-password`, `--android-key-alias`,
-`--android-key-alias-password`, `--android-target-sdk-version`, `--android-version-code` and
-`--android-symbol-type none|public|debugging` (check `unity build --help` on your CLI version). So
-a one-line signed build is possible with no BuildScript at all.
+`unity build . --target Android --output <path>` takes `--android-export-type
+apk|aab|android-studio-project`, `--android-keystore-base64` with `--android-keystore-password`,
+`--android-key-alias` and `--android-key-alias-password`, or `--android-debug-key` instead of a
+keystore, plus `--android-target-sdk-version`, `--android-version-code` and
+`--android-symbol-type none|public|debugging`. So a one-line signed build is possible with no
+BuildScript at all, and it writes a provenance manifest (Editor, packages, outcome) beside the
+output unless told `--no-provenance`.
 
 | Use the CLI flags when | Use the committed script when |
 |---|---|
 | A throwaway or exploratory build | Anything anyone else will install |
 | You are checking whether signing works at all | You need the gates: template package name, reused `versionCode`, missing ABI |
-| Nothing depends on the result being reproducible | You want the artifact read back and a provenance record written |
+| Nothing depends on the result being reproducible | You want the artifact itself read back: package name, ABIs, page alignment |
+
+A failed local build exits 6 and **still reports `data.outputPath`** — assert the file exists
+(`unity-cli`'s `scripts/unity_run.py build` does).
 
 Two things the flags do not change:
 

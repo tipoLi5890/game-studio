@@ -1,7 +1,7 @@
 // Create a Tile Palette asset for any of the four grid layouts.
 //
 // Project-agnostic: the folder and the name are arguments, nothing is hardcoded.
-// Drop into an Editor folder, or strip the usings and paste into `unity command eval`
+// Drop into an Editor folder, or strip the usings and paste into `unity command script eval`
 // (fully qualify — GridPaletteUtility is UnityEditor.Tilemaps, but GridPalette is
 // bare UnityEditor, so one using directive is never enough).
 //

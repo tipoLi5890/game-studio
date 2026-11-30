@@ -13,7 +13,8 @@
 //
 //   Tools/Unity Dev/2D Animation/Auto-Rig Selected PSB     (asks before replacing a hand rig)
 //
-//   Unity -batchmode -projectPath P -executeMethod UnityDev.Rig2D.AutoRig2D.RunFromCommandLine -quit
+//   python3 <unity-cli>/scripts/unity_run.py raw P --sentinel "AutoRig2D report" -- -batchmode -quit
+//       -executeMethod UnityDev.Rig2D.AutoRig2D.RunFromCommandLine
 //       -rig2dPsb Assets/Art/Runner/Runner.psb        one or more, comma separated
 //       [-rig2dJson Assets/Art/Runner/rig2d.json]     bones and meshes from the splitter (default:
 //                                                     Runner.rig2d.json or rig2d.json beside the

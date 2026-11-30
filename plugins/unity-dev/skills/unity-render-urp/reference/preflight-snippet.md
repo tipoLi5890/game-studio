@@ -6,8 +6,8 @@
 > off or to a narrow default and none of them warns. Connecting to a live Editor is
 > `unity-debug` → `reference/editor-control.md`.
 
-What `eval` accepts is a block of statements rather than a source file, so the code below carries
-no `using` directives and spells every type out in full. The findings come back as the returned
+The code below spells every rendering type out in full, so it pastes into `script eval` with
+nothing to import. The findings come back as the returned
 string rather than as console noise. It reads state and returns; nothing in it writes.
 
 ## The block

@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 /// <summary>
 /// GameProbe — one line of machine-readable state, readable from four places:
 ///
-///   unity command eval 'return GameProbe.Json();'        (live Editor, sub-second)
+///   unity command script eval 'return GameProbe.Json();'        (live Editor, sub-second)
 ///   unity command probe                                  (resources/Editor/ProbeCommands.cs)
 ///   grep '\[PROBE\]' Editor.log                          (any run that has a reporter)
 ///   GameProbe.Snapshot()                                 (inside a PlayMode test)

@@ -15,7 +15,7 @@
 Check the installed version before writing anything:
 
 ```bash
-unity command eval 'var p = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(
+unity command script eval 'var p = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(
   "Packages/com.unity.shadergraph/package.json");
   return p == null ? "not installed" : p.version;'
 ```

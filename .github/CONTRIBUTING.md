@@ -97,6 +97,21 @@ installs and works on its own.
   `unreal_log_markers` and `unreal_log_judge` shared blocks. A skill names no engine version in
   prose ("the engine in use"), and the one statement that nothing in the plugin has run in Unreal
   stays in `unreal-project`'s `SKILL.md`, the README and the CHANGELOG.
+- **Unity CLI calls** (`unity-dev`). Every `unity …` line in the Unity plugin, `tools/unity*.sh`
+  and the Unity shared blocks (a fenced shell block, an inline code span, a comment, a docstring, a
+  Python argv list) names a command and flags
+  that the installed CLI knows: the `unity-cli` check of `check-contracts.py` reads them against
+  [`tools/data/unity-cli-commands.json`](../tools/data/unity-cli-commands.json), the command
+  manifest of the CLI release in [`VERSIONS.md`](../VERSIONS.md). After a CLI update, run
+  `tools/refresh-unity-cli-manifest.py`, fix what the check then reports, and bump the version
+  there. What follows `--` (Editor flags) and the name of a Pipeline command after `unity command`
+  are not checked. The CLI's messages follow the machine's locale, so a script branches on the exit
+  code, `success` and `errors[].code`, never on a message. A one-shot run goes through
+  `unity-cli`'s `scripts/unity_run.py`, whose PASS needs evidence (a results file with a passed
+  test, the build output, a sentinel or an output file), and shell code that looks for a running Editor pastes the
+  `unity_editor_detect` shared block (`tools/shared-blocks/unity_editor_detect.sh`), as
+  `unity_run.py` and `probe.py` paste `unity_cli_judge`. The unity rows of `run-selftests.py` need no
+  Editor; no gate starts one except `tools/unity-compile-check.sh`.
 
 ## Working on this repo
 
@@ -104,11 +119,13 @@ installs and works on its own.
 python3 tools/lint-skills.py            # frontmatter + name/dir match + size budgets + the listing budget (below) + executable syntax
 python3 tools/run-selftests.py          # every script's selftest this machine can run (SKIP on a missing dep)
 python3 tools/run-selftests.py --godot /path/to/Godot   # also the godot rows (or GODOT_BIN=...; a canary runs first)
+python3 tools/run-selftests.py --unity /path/to/unity   # the unity rows' CLI (default UNITY_CLI, else unity on PATH; needs 1.1.0+)
 tools/godot-check.sh --godot /path/to/Godot             # load every shipped Godot file headless (or GODOT_BIN=...)
 python3 tools/check-csharp.py           # C# rules in Unity plugins (KIND engine unity): class = file name, UnityEditor only in Editor code, no new global types
-python3 tools/check-consistency.py      # manifests agree, each plugin's version is in the CHANGELOG, routes declared, plugin tags true
+python3 tools/check-consistency.py      # manifests agree, each plugin's version is in the CHANGELOG, routes declared, plugin tags true, shared blocks equal
 python3 tools/check-registry.py         # asset registry selftests and fixtures, the default 3D budget table in one place
-python3 tools/check-contracts.py        # schemas, documented flags and -executeMethod entries, cross-skill paths, version tokens
+python3 tools/check-contracts.py        # schemas, documented flags and -executeMethod entries, cross-skill paths, version tokens, unity CLI calls
+python3 tools/refresh-unity-cli-manifest.py   # rewrite tools/data/unity-cli-commands.json from the installed unity CLI (--check: is it current?)
 python3 tools/check-links.py            # the four READMEs name every skill; every `reference/` and arrow pointer resolves; no path crosses a plugin
 python3 tools/test-third-plugin.py      # the tools against a temporary copy of the repo with a mock engine plugin added
 python3 tools/sync-codex-manifests.py   # regenerate the Codex manifests and each plugin's copies of the root files
@@ -120,6 +137,8 @@ claude plugin validate plugins/<name>   # one plugin's manifest and skills
 Run them from the repository root. CI runs them on Python 3.10 and 3.12 with numpy, Pillow,
 SciPy, jsonschema and ffmpeg installed. Rows that need Blender, torch or OpenCV are skipped there: run them locally
 before a release, Blender ones with `python3 tools/run-selftests.py --blender /path/to/blender`.
+No job installs the `unity` CLI, so the row that needs it (`unity_run.py --selftest --real`) runs
+only locally, and so does `tools/refresh-unity-cli-manifest.py --check`.
 A separate `godot` job downloads the official Linux build of the Godot release in
 [`VERSIONS.md`](../VERSIONS.md), checks its SHA-256, and runs `godot-check.sh` and the godot rows
 (`run-selftests.py --only godot-`); rows that need Blender and Godot run only locally, with both flags.

@@ -3,13 +3,13 @@
 // after the pipeline switch is usually being lit by it.
 //
 // Put this under Assets/Editor/, let Unity compile, then call the step you need:
-//   unity command eval --code 'return UnityDev.UrpMigration.LightingMigration.Inspect();'
-//   unity command eval --code 'return UnityDev.UrpMigration.LightingMigration.AssignUrpLightingSettings("Assets/Settings/Runner-URP.lighting");'
-//   unity command eval --code 'return UnityDev.UrpMigration.LightingMigration.ClearStaleBake();'
-//   unity command eval --code 'return UnityDev.UrpMigration.LightingMigration.StartBake();'
-//   unity command eval --code 'return UnityDev.UrpMigration.LightingMigration.BakeStatus();'
-//   unity command eval --code 'return UnityDev.UrpMigration.LightingMigration.EnableProbeSettings("Assets/Settings/Runner-URP.asset");'
-//   unity command eval --code 'return UnityDev.UrpMigration.LightingMigration.RefreshProbes();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.LightingMigration.Inspect();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.LightingMigration.AssignUrpLightingSettings("Assets/Settings/Runner-URP.lighting");'
+//   unity command script eval --code 'return UnityDev.UrpMigration.LightingMigration.ClearStaleBake();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.LightingMigration.StartBake();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.LightingMigration.BakeStatus();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.LightingMigration.EnableProbeSettings("Assets/Settings/Runner-URP.asset");'
+//   unity command script eval --code 'return UnityDev.UrpMigration.LightingMigration.RefreshProbes();'
 //
 // RefreshProbes records what it observed -- how many probe EXR files changed timestamp -- to
 // Library/UrpMigration/probe-refresh.txt, the same way the material step records its snapshot.

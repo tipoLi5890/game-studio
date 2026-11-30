@@ -27,6 +27,16 @@
 # Pairs with Editor/BuildScript.cs from the same skill. Project-agnostic: everything is discovered
 # from the project, nothing is hardcoded.
 #
+# Environment (optional):
+#   UNITY                the Editor binary; UNITY_PATH is read when UNITY is unset. Default: the
+#                        install `unity editors path <ProjectVersion.txt's version>` reports, else
+#                        the Hub's /Applications/Unity/Hub/Editor/<version>
+#   UNITY_TEST_TIMEOUT   seconds the PlayMode suite may run    default 1800 (0 = no limit)
+#   UNITY_BUILD_TIMEOUT  seconds the build may run             default 5400 (0 = no limit)
+#
+# Exit: 0 done · 1 refused or failed · 2 usage or not inside a project · 124 the suite or the
+# build outran its timeout and was stopped (TERM, then KILL 15 s later); nothing is packaged.
+#
 # WHY IT IS SHAPED LIKE THIS
 #   · Unity exits 0 when it never started, so the artifact — not the exit code — is the signal.
 #   · "It built" is not "it runs": the artifact is read back for signer, ABIs and merged manifest.
@@ -41,7 +51,7 @@ set -euo pipefail
 # ── help, before anything that needs a project ────────────────────────────────────────────────
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-  sed -n '3,37p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0
+  sed -n '3,48p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0
 fi
 
 # ── locate the project ────────────────────────────────────────────────────────────────────────
@@ -64,6 +74,11 @@ ENV_FILE="${UNITY_BUILD_ENV:-$SCRIPT_DIR/.build-env}"
 HISTORY="${UNITY_BUILD_HISTORY:-$SCRIPT_DIR/build-history.tsv}"
 OUT_DIR="${UNITY_BUILD_OUT:-$REPO/Builds}"
 TARGET_ABI="${UNITY_TARGET_ABI:-arm64-v8a}"
+TEST_TIMEOUT="${UNITY_TEST_TIMEOUT:-1800}"
+BUILD_TIMEOUT="${UNITY_BUILD_TIMEOUT:-5400}"
+case "$TEST_TIMEOUT$BUILD_TIMEOUT" in
+  ''|*[!0-9]*) echo "UNITY_TEST_TIMEOUT and UNITY_BUILD_TIMEOUT are whole seconds" >&2; exit 2 ;;
+esac
 
 # ── arguments ─────────────────────────────────────────────────────────────────────────────────
 
@@ -109,17 +124,44 @@ mkdir -p "$OUT_DIR"
 RESULT_FILE="$OUT_DIR/build-${STAMP}.result"
 finish() {
   local rc=$?
+  stop_run
   printf '%s\t%s\t%s\n' "$([ $rc -eq 0 ] && echo ok || echo fail)" "$rc" "${OUTPUT:-}" > "$RESULT_FILE"
 }
 
+# One Editor run in the background, so a timeout or a Ctrl-C can stop it.
+RUN_PID=""
+stop_run() { # TERM the run, KILL it 15 s later, reap it
+  local g=0
+  [[ -n "$RUN_PID" ]] || return 0
+  kill -TERM "$RUN_PID" 2>/dev/null || true
+  while kill -0 "$RUN_PID" 2>/dev/null && [[ "$g" -lt 15 ]]; do sleep 1; g=$((g + 1)); done
+  kill -KILL "$RUN_PID" 2>/dev/null || true
+  wait "$RUN_PID" 2>/dev/null || true
+  RUN_PID=""
+}
+bounded() { # bounded <seconds, 0 = no limit> <command...>: its exit code, or 124 once stopped
+  local limit="$1" start rc=0; shift
+  "$@" &
+  RUN_PID=$!
+  start=$SECONDS
+  while kill -0 "$RUN_PID" 2>/dev/null; do
+    if [[ "$limit" -gt 0 && $((SECONDS - start)) -ge "$limit" ]]; then stop_run; return 124; fi
+    sleep 1
+  done
+  wait "$RUN_PID" || rc=$?
+  RUN_PID=""
+  return "$rc"
+}
+
 # doctor only reads; it leaves no trace in Builds/.
-if [[ "$MODE" != "doctor" ]]; then trap finish EXIT; fi
+if [[ "$MODE" != "doctor" ]]; then trap finish EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; fi
 
 say()  { printf '%s▸ %s%s\n' "$B" "$*" "$N"; }
 ok()   { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
 warn() { printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
 info() { printf '    %s\n' "$*"; }
 die()  { printf '  %s✗ %s%s\n' "$R" "$*" "$N" >&2; exit 1; }
+timed_out() { printf '  %s✗ %s%s\n' "$R" "$*" "$N" >&2; exit 124; }
 
 FAILED=0
 gate() { # gate <condition-result> <message> — records a preflight failure without exiting
@@ -130,12 +172,107 @@ yaml() { # yaml <key> [file] — first scalar value of a top-level-ish key
   grep -m1 -E "^[[:space:]]*$1:" "${2:-$PS}" 2>/dev/null | sed 's/.*: *//' | tr -d '\r' || true
 }
 
+# >>> shared:unity_editor_detect
+# unity_editor_list: one line per running Unity Editor, "<pid><TAB><project path or empty>".
+# `unity editors running --format json` names each Editor's project; its answer counts only on
+# exit 0, success true and partial false. pgrep then adds every Editor the CLI did not list, so
+# no CLI, a failed call or an Editor the CLI cannot see never reads as "no Editor".
+# A pgrep hit counts when its executable is the Editor binary and its parent is not (an Editor's
+# import workers run the same binary). Bash 3.2 and set -euo pipefail safe; always returns 0.
+unity_editor_list() {
+  local cli="" seen=" " pids pid ppid exe args pp
+  if command -v unity >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    cli="$(unity editors running --format json --no-banner --non-interactive 2>/dev/null)" || cli=""
+    cli="$(printf '%s' "$cli" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    assert d.get("success") is True and not d["data"].get("partial")
+    rows = ["%d\t%s" % (int(i["pid"]), i.get("projectPath") or "") for i in d["data"]["instances"]]
+except Exception:
+    sys.exit(1)
+print("\n".join(rows))
+' 2>/dev/null)" || cli=""
+    if [ -n "$cli" ]; then
+      printf '%s\n' "$cli"
+      seen=" $(printf '%s\n' "$cli" | cut -f1 | tr '\n' ' ')"
+    fi
+  fi
+  # The brackets keep the pattern from matching a shell or waiter whose own command line carries it.
+  pids=" $(pgrep -f '([C]ontents/MacOS/Unity|/[E]ditor/Unity)( -|$)' 2>/dev/null | tr '\n' ' ')" || pids=" "
+  for pid in $pids; do
+    case "$seen" in *" $pid "*) continue ;; esac
+    exe="$(ps -o comm= -p "$pid" 2>/dev/null)" || continue
+    case "$exe" in */Contents/MacOS/Unity|*/Editor/Unity|Unity) ;; *) continue ;; esac
+    ppid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')" || ppid=""
+    case "$pids" in *" $ppid "*) continue ;; esac
+    args="$(ps -ww -o args= -p "$pid" 2>/dev/null)" || args=""
+    pp="$(printf '%s\n' "$args" | awk '{ l = tolower($0); i = index(l, " -projectpath "); if (!i) exit
+      s = substr($0, i + 14); sub(/^ +/, "", s); j = index(s, " -"); if (j) s = substr(s, 1, j - 1)
+      sub(/ +$/, "", s); gsub(/^"|"$/, "", s); print s }')" || pp=""
+    case "$pp" in /*) ;; *) pp="" ;; esac   # a relative path is unknown: it names the Editor's cwd
+    printf '%s\t%s\n' "$pid" "$pp"
+  done
+  return 0
+}
+# Each `unity` call takes about a second, so the two below take an optional [list]: a
+# unity_editor_list output to reuse instead of asking again.
+# unity_editor_count [list]: how many Editors run on this machine, whatever project each has open.
+unity_editor_count() {
+  if [ $# -ge 1 ]; then printf '%s\n' "$1"; else unity_editor_list; fi | awk 'NF { n++ } END { print n + 0 }'
+}
+# unity_editor_on <dir> [list]: 0 when a running Editor has <dir> open (both sides through pwd -P).
+unity_editor_on() {
+  local want got pid pp tab list
+  tab="$(printf '\t')"
+  if [ $# -ge 2 ]; then list="$2"; else list="$(unity_editor_list)"; fi
+  want="$(cd "$1" 2>/dev/null && pwd -P)" || want="${1%/}"
+  while IFS="$tab" read -r pid pp; do
+    [ -n "$pp" ] || continue
+    got="$(cd "$pp" 2>/dev/null && pwd -P)" || got="${pp%/}"
+    [ "$got" = "$want" ] && return 0
+  done <<EOF
+$list
+EOF
+  return 1
+}
+# unity_editor_binary <version>: the Editor executable to run. $UNITY wins, then $UNITY_PATH;
+# otherwise the install `unity editors path <version>` reports, then the Hub's default folder.
+# Prints nothing when no candidate exists; an explicit $UNITY or $UNITY_PATH is printed as given.
+unity_editor_binary() {
+  local v="${1:-}" dir="" c
+  if [ -n "${UNITY:-}" ]; then printf '%s\n' "$UNITY"; return 0; fi
+  if [ -n "${UNITY_PATH:-}" ]; then printf '%s\n' "$UNITY_PATH"; return 0; fi
+  [ -n "$v" ] || return 0
+  if command -v unity >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    dir="$(unity editors path "$v" --format json --no-banner --non-interactive 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print(d["data"]["path"] if d.get("success") is True else "")
+except Exception:
+    pass
+' 2>/dev/null)" || dir=""
+  fi
+  if [ -n "$dir" ]; then
+    for c in "$dir/Unity.app/Contents/MacOS/Unity" "$dir/Contents/MacOS/Unity" "$dir/Editor/Unity"; do
+      if [ -x "$c" ]; then printf '%s\n' "$c"; return 0; fi
+    done
+  fi
+  for c in "/Applications/Unity/Hub/Editor/$v/Unity.app/Contents/MacOS/Unity" \
+           "$HOME/Unity/Hub/Editor/$v/Editor/Unity"; do
+    if [ -x "$c" ]; then printf '%s\n' "$c"; return 0; fi
+  done
+  return 0
+}
+# <<< shared:unity_editor_detect
+
 # ── toolchain ─────────────────────────────────────────────────────────────────────────────────
 
 say "Toolchain"
 UNITY_VERSION="$(sed -n 's/^m_EditorVersion: *//p' ProjectSettings/ProjectVersion.txt | tr -d '\r')"
-UNITY="${UNITY_PATH:-/Applications/Unity/Hub/Editor/${UNITY_VERSION}/Unity.app/Contents/MacOS/Unity}"
-[[ -x "$UNITY" ]] || die "Unity $UNITY_VERSION not found at $UNITY (set UNITY_PATH to override)"
+UNITY="$(unity_editor_binary "$UNITY_VERSION")"
+[[ -n "$UNITY" && -x "$UNITY" ]] || die "Unity $UNITY_VERSION not found${UNITY:+ at $UNITY} (set UNITY, or UNITY_PATH, to the Editor binary)"
 ok "Unity $UNITY_VERSION"
 
 # .../<version>/Unity.app/Contents/MacOS/Unity → .../<version>   (four levels, not three:
@@ -156,15 +293,21 @@ fi
 READELF="$(ls "$UNITY_ROOT"/PlaybackEngines/AndroidPlayer/NDK/toolchains/llvm/prebuilt/*/bin/llvm-readelf 2>/dev/null | head -1 || true)"
 
 # ── the project lock ──────────────────────────────────────────────────────────────────────────
-# A stale lockfile makes every run exit 0 immediately with a ~45-line log. Match the EDITOR binary:
-# a version-path pattern also matches Unity's Roslyn server and licensing client, which live for days.
+# A stale lockfile makes every run exit 0 immediately with a ~45-line log. It is removed only when
+# no Editor has this project open and no running Editor's project is unknown.
 
-if [[ -f Temp/UnityLockfile && "$MODE" != "doctor" ]]; then
-  if pgrep -f "Contents/MacOS/Unity$" >/dev/null 2>&1; then
-    die "another Unity process holds the project lock (editor, or a build already running)"
+if [[ "$MODE" != "doctor" ]]; then
+  EDITORS="$(unity_editor_list)"
+  if unity_editor_on "$REPO" "$EDITORS"; then
+    die "an Editor has this project open (or a build is already running) — close it first"
   fi
-  rm -f Temp/UnityLockfile
-  warn "removed a stale Temp/UnityLockfile"
+  if [[ -f Temp/UnityLockfile ]]; then
+    if awk -F'\t' 'NF && $2 == "" { f = 1 } END { exit !f }' <<<"$EDITORS"; then
+      die "Temp/UnityLockfile exists and an Editor whose project cannot be read is running — close it, or delete the lockfile once nothing uses this project"
+    fi
+    rm -f Temp/UnityLockfile
+    warn "removed a stale Temp/UnityLockfile"
+  fi
 fi
 
 # ── doctor: what is ACTUALLY in effect ────────────────────────────────────────────────────────
@@ -348,8 +491,13 @@ fi
 if [[ "$RUN_TESTS" == "1" ]]; then
   say "PlayMode suite"
   rm -f /tmp/unity_build_tests.xml
-  "$UNITY" -projectPath "$REPO" -runTests -testPlatform PlayMode \
-           -testResults /tmp/unity_build_tests.xml -logFile /tmp/unity_build_tests.log || true
+  TEST_EXIT=0
+  bounded "$TEST_TIMEOUT" "$UNITY" -projectPath "$REPO" -runTests -testPlatform PlayMode \
+           -testResults /tmp/unity_build_tests.xml -logFile /tmp/unity_build_tests.log || TEST_EXIT=$?
+  if [[ "$TEST_EXIT" -eq 124 ]]; then
+    rm -f /tmp/unity_build_tests.xml
+    timed_out "PlayMode suite still running after ${TEST_TIMEOUT}s — stopped it; no verdict, nothing packaged (UNITY_TEST_TIMEOUT)"
+  fi
   [[ -f /tmp/unity_build_tests.xml ]] \
     || die "no results file — Unity never started (log: $(wc -l < /tmp/unity_build_tests.log 2>/dev/null || echo 0) lines)"
   RESULT="$(grep -oE 'total="[0-9]+" passed="[0-9]+"[^>]*failed="[0-9]+"' /tmp/unity_build_tests.xml | head -1)"
@@ -381,15 +529,19 @@ if [[ -n "$KEYSTORE" && -f "$KEYSTORE" ]]; then
   SIGN_ARGS=(-keystore "$KEYSTORE" -keyalias "${UNITY_KEY_ALIAS:-}")
 fi
 
-set +e
-"$UNITY" -quit -batchmode -nographics -projectPath "$REPO" \
+UNITY_EXIT=0
+bounded "$BUILD_TIMEOUT" "$UNITY" -quit -batchmode -nographics -projectPath "$REPO" \
          -buildTarget Android -executeMethod BuildScript.BuildAndroid \
          -logFile "$BUILD_LOG" -output "$OUTPUT" -versionCode "$VERSION_CODE" \
-         ${AAB_FLAG[@]+"${AAB_FLAG[@]}"} ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}
-UNITY_EXIT=$?
-set -e
+         ${AAB_FLAG[@]+"${AAB_FLAG[@]}"} ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} || UNITY_EXIT=$?
 
 grep '\[BUILD\]' "$BUILD_LOG" 2>/dev/null | sed 's/^/  /' || true
+
+# A stopped build can leave a partial artifact behind; it is never verified or recorded.
+if [[ "$UNITY_EXIT" -eq 124 ]]; then
+  rm -f "$OUTPUT"
+  timed_out "build still running after ${BUILD_TIMEOUT}s — stopped it and removed any partial artifact (UNITY_BUILD_TIMEOUT, log $BUILD_LOG)"
+fi
 
 # Unity's exit code cannot be trusted alone: it reports 0 when it failed to start at all.
 if [[ ! -f "$OUTPUT" ]]; then

@@ -16,8 +16,8 @@ using UnityEngine.TestTools;
 /// same latch the device reader does.
 ///
 /// Run it:
-///   "$UNITY" -batchmode -projectPath . -runTests -testPlatform PlayMode \
-///     -testFilter InputBufferJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+///   python3 &lt;unity-cli&gt;/scripts/unity_run.py test . --mode PlayMode --filter InputBufferJourney \
+///     --results /tmp/results.xml -- -logFile /tmp/tests.log
 ///   python3 scripts/journey_report.py --max launches:10 \
 ///     --after "$JOURNEY_OUT/input-fast-fixed/timeline.jsonl"
 ///   (journey_report.py ships with skill unity-play-harness; timelines go to $JOURNEY_OUT, or

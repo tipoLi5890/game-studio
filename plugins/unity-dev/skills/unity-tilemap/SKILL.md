@@ -42,8 +42,8 @@ description: >-
 > layout — then wait for confirmation before writing anything.
 
 - Everything below needs a **live Editor** with `eval` (`unity-debug` →
-  `reference/editor-control.md`), or an Editor script compiled into the project. `eval` compiles a
-  statement block, so snippets here are fully qualified, with no `using` directives.
+  `reference/editor-control.md`), or an Editor script compiled into the project. Snippets here are
+  fully qualified, so they paste into `script eval` with no `using` lines.
 - **Read the result back from the asset, not from the return value.** `CreateNewPalette` returns
   the palette `GameObject`; whether the `GridPalette` sub-asset carrying the cell sizing was
   written alongside it is a separate question (§2).
@@ -60,12 +60,12 @@ description: >-
 Check before writing any code that names a rule tile:
 
 ```bash
-unity command eval 'var p = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(
+unity command script eval 'var p = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(
   "Packages/com.unity.2d.tilemap.extras/package.json"); return p == null ? "absent" : p.version;'
 ```
 
 Adding it is a project change — `unity-new-project` → `reference/package-bootstrap.md`, or the
-Editor's own `package_add`, which refuses without `confirm=true`. A rule tile type was never in the
+Editor's own `package add`, which refuses without `--confirm true`. A rule tile type was never in the
 built-in package, and the "missing assembly reference" wording sends people to the wrong manifest
 line.
 

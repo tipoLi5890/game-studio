@@ -41,7 +41,8 @@ pays a cold start; this one does not. → `reference/editor-control.md`
 **1 · Log loop** — fastest when a human is at the keyboard. Instrument with a grep-able prefix, ask
 for one Play, read Editor.log. → `reference/log-triage.md`
 
-**2 · CLI loop** — no human needed. `-batchmode` for compile and logic, ~20 s warm.
+**2 · CLI loop** — no human needed. `-batchmode` for compile and logic, ~20 s warm, through
+`unity-cli`'s `scripts/unity_run.py` (`test`, `run`), which says PASS, FAIL or UNVERIFIED.
 → `reference/cli-harness.md`
 
 **3 · Visual loop** — windowed `-runTests`, walk the whole flow, drop numbered PNGs, read them.
@@ -49,7 +50,7 @@ Catches everything assertions cannot: overlap, clipping, contrast, wrong aspect.
 → `reference/visual-checks.md`
 
 Batchmode **cannot** screenshot (no end of frame). Windowed can, and IMGUI shows up in the capture.
-A live Editor can too, via `unity command screenshot` — which is loop 0's answer to loop 3.
+A live Editor can too, via `unity command capture game_view` — which is loop 0's answer to loop 3.
 
 Loops 2 and 3 need not queue on one Editor: the lock is per project folder, so clone *lanes* run
 several Editors on one machine at once. → `reference/parallel-runs.md`
@@ -93,8 +94,8 @@ can read is a different thing — that one is `unity-play-harness`.
 ## Discipline
 
 - **List, never recall.** Command names, template ids and package ids are defined by the Editor
-  and the registry, not by your memory of them. `unity command --format json`, `unity templates
-  list`, `Client.SearchAll()` — one call is cheaper than one wrong guess.
+  and the registry, not by your memory of them. `unity command --detail compact`, `unity
+  templates`, `Client.SearchAll()` — one call is cheaper than one wrong guess.
 - **Clone lanes run read-only work; anything that writes assets runs on lane 0.** Two Editors
   importing into one `Assets/` race on `.meta` files. → `reference/parallel-runs.md`.
 - **Delete the results file before every run.** A missing file is an obvious failure; a stale one

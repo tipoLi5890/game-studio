@@ -13,8 +13,8 @@
 // The test builds its own strip — two BoxCollider2D rooftops with a 3-unit ledge between them
 // and a runner — so it needs no scene asset and no layer set-up: rooftops sit on Default and the
 // runner on the built-in Ignore Raycast layer. Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter PlatformerJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter PlatformerJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 // then measure the jump the game performed (jump_report.py ships with skill unity-gameplay;
 // timelines go to $JOURNEY_OUT, or to <persistentDataPath>/journeys without it):
 //   python3 scripts/jump_report.py "$JOURNEY_OUT/side-run-jump/timeline.jsonl" \

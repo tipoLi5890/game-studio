@@ -9,7 +9,7 @@
 // gamepad bindings (groups "Gamepad;Touch") and lists the gamepad as an optional device.
 //
 // Writing an .inputactions file adds an asset to the project. The menu item reports the path and
-// the contents first and writes only on confirmation. From `unity command eval`, call Plan() and
+// the contents first and writes only on confirmation. From `unity command script eval`, call Plan() and
 // show the result, wait for a yes, then call Write():
 //
 //   return CreateRunActions.Plan("Assets/Input/RunActions.inputactions");

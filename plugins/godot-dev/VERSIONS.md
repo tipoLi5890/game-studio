@@ -32,6 +32,18 @@ in the column is not checked, and `—` marks a fact that names no package or ke
 | Android `minSdk` floor | API 25 on 6000.3 and 6000.4; API 26 on 6000.5 and 6000.6 | `minSdkVersion=25` `minSdkVersion=26` | [6000.4](https://docs.unity3d.com/6000.4/Documentation/Manual/android-requirements-and-compatibility.html), [6000.5](https://docs.unity.com/en-us/engine/6000.5/manual/platform-specific/android/introducing/requirements-and-compatibility), [6000.6](https://docs.unity.com/en-us/engine/6000.6/manual/platform-specific/android/introducing/requirements-and-compatibility) | 2026-10-30 |
 | Android target API levels the Editor offers | 35 and 36 (6000.3 to 6000.6) | `targetSdkVersion=35` `targetSdkVersion=36` | same pages | 2026-10-30 |
 
+## Unity CLI
+
+The `unity` command-line tool `unity-dev` drives (`unity-cli`), and the package that lets it talk
+to a running Editor. `unity-cli`'s `SKILL.md` names both versions; `tools/data/unity-cli-commands.json`
+is the command manifest `check-contracts.py` reads, written by `tools/refresh-unity-cli-manifest.py`
+from this CLI, and the unity rows of `tools/run-selftests.py` need this release or a later one.
+
+| Fact | Value | Token | Source | Checked |
+|---|---|---|---|---|
+| Unity CLI (`unity`) | 1.1.0, released 2026-11-25. 1.0.0, the first release after the betas, came out 2026-11-12, and 1.0.1 on 2026-11-16. Entries marked Breaking in a release's notes change exit codes or output | `unity-cli@1.1.0` | [Unity CLI release notes 2026](https://docs.unity.com/en-us/unity-cli/release-notes/2026) | 2026-11-30 |
+| Unity Pipeline (`com.unity.pipeline`) | latest 1.0.1 (registry minimum `unity` 6000.0; the docs ask for Unity 6.0 or later). From CLI 1.1.0, `unity pipeline install` and `unity pipeline upgrade` refuse 6000.5.0 to 6000.5.2, where the package cannot start (exit 6, `PIPELINE_EDITOR_UNSUPPORTED`; 6000.5.3f1 or later works) | `com.unity.pipeline@1.0.1` | [Unity Pipeline package](https://docs.unity.com/en-us/unity-cli/unity-pipeline/unity-pipeline-package), [com.unity.pipeline](https://packages.unity.com/com.unity.pipeline), [CLI 1.1.0 notes](https://docs.unity.com/en-us/unity-cli/release-notes/2026/november) | 2026-11-30 |
+
 ## Godot
 
 The engine `godot-dev` is written and checked against. Its skills name no engine version in

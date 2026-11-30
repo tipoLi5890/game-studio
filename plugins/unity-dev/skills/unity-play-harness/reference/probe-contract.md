@@ -108,27 +108,30 @@ package, no `Newtonsoft`, nothing to add to the manifest.
 while iterating.
 
 ```bash
-unity command eval 'return GameProbe.Json();' --format json
+unity command script eval 'return GameProbe.Json();' --format json --result-only
 ```
 
 Three things to know, all of which cost a round if you learn them the hard way:
 
-- **There is no `using` directive in `eval`** — it compiles a statement block. `GameProbe` is in
-  the global namespace precisely so this call has nothing to qualify.
-- **The return value lands at `data.result.result`**, inside an envelope whose outer `success`
-  only means the command reached the Editor. → `unity-debug` → `reference/editor-control.md`
+- **`GameProbe` is in the global namespace** precisely so this call has nothing to qualify and
+  nothing to import.
+- **The snapshot comes back as a JSON string literal**: `Json()` returns text, so stdout is that
+  text quoted, and it decodes twice (`scripts/probe.py` does). On a failure `--result-only` prints
+  the CLI envelope instead; read the exit code and `errors[0].code`.
+  → `unity-debug` → `reference/editor-control.md`
 - **Outside Play mode the call must not throw.** `GameProbe.Json()` answers
   `{"schema":1,"playing":false}` — a fact, not an exception, so a polling loop keeps polling
   instead of dying while the Editor enters Play mode.
 
 **2 · A project command** — `resources/Editor/ProbeCommands.cs` registers `probe`,
 `probe_ready`, `situation_list` and `situation_enter`, gated on `HAS_UNITY_PIPELINE` so a
-project without the CLI package still compiles. After adding it: `unity command recompile` →
-poll `unity command recompile_status` → `unity list` to confirm what registered.
+project without the CLI package still compiles. After adding it: `unity recompile <project>
+--format json` (exit 0 once it compiled) → `unity command --query probe --format json` to confirm
+what registered. A name with no group lands in `global`; the bare name works while it is unique.
 
 ```bash
-unity command probe                       # the same line, no eval quoting
-unity command probe_ready                 # allReady + missing[], for a wait loop
+unity command probe --format json --result-only         # the same line, no eval quoting
+unity command probe_ready --format json --result-only   # allReady + missing[], for a wait loop
 ```
 
 **3 · The log** — any run at all, including one a human drove and a build on a device:
@@ -153,7 +156,9 @@ Assert.Less(s.speed, 12f, "entry speed at gateDist=" + s.Number("gateDist"));
 
 ## From the shell
 
-`scripts/probe.py` wraps path 1 and unwraps both envelope levels for you:
+`scripts/probe.py` wraps path 1 as `unity command script eval … --format json --result-only`.
+The snapshot comes back as a JSON string holding JSON, so it decodes it twice; on a failure it
+reports the exit code and `errors[0].code` (exit `2`):
 
 ```bash
 python3 scripts/probe.py --project-path .                    # pretty-print the snapshot

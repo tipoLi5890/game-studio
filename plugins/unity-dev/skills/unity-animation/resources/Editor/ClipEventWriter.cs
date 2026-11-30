@@ -1,7 +1,7 @@
 // ClipEventWriter — add or replace an AnimationEvent on a clip at a normalised time, and read
 // the clip back to prove where it landed.
 //
-// Drop into an Editor folder. Call from an Editor script or `unity command eval`:
+// Drop into an Editor folder. Call from an Editor script or `unity command script eval`:
 //
 //   ClipEventWriter.SetEvent(clip, "OnFootstep", 0.25f);
 //   ClipEventWriter.SetEvent(clip, "OnAnimEvent", 1f, "hurt-end");   // snapped to the last frame

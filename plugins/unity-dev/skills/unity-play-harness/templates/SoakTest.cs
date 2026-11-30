@@ -16,8 +16,8 @@
 //
 // Run it — one seed for the whole run, printed before anything else, so a red run replays exactly:
 //   SOAK_SEED=1234 SOAK_SECONDS=120 JOURNEY_OUT=/tmp/<game>_soak \
-//   "$UNITY" -batchmode -projectPath . -runTests -testPlatform PlayMode \
-//     -testFilter CourierSoak -testResults /tmp/<game>_soak.xml -logFile /tmp/<game>_soak.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter CourierSoak \
+//     --results /tmp/<game>_soak.xml -- -logFile /tmp/<game>_soak.log
 //   grep '\[SOAK\]' /tmp/<game>_soak.log
 //   python3 scripts/journey_report.py --after /tmp/<game>_soak/soak-hazard-lane-1234/timeline.jsonl \
 //     --no-null speed --no-null state --no-null cam --together laneMesh,laneCollider --min pos.y:-0.5

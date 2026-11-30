@@ -173,7 +173,7 @@ still culled correctly. Two things follow from the switches:
 ## Checks
 
 ```bash
-unity command eval 'return SkinningAudit.Json("Assets/Art/Runner");'
+unity command script eval 'return SkinningAudit.Json("Assets/Art/Runner");'
 ```
 
 - `problems` is 0: no `no-weights`, `unweighted-vertices` or `bad-bone-index` on a sprite, every

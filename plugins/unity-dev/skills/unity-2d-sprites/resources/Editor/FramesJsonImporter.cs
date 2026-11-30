@@ -22,7 +22,7 @@
 //
 // Headless (synchronous, so -quit is safe; the method exits by itself):
 //
-//   "$UNITY" -batchmode -projectPath . -logFile - \
+//   python3 <unity-cli>/scripts/unity_run.py raw . --sentinel "[FRAMES-IMPORT] Assets/Art/runner_walk: " -- -batchmode \
 //     -executeMethod UnityDev.Sprites.FramesJsonImporter.RunFromCommandLine \
 //     -framesDir Assets/Art/runner_walk [-worldHeight 1.8]
 //

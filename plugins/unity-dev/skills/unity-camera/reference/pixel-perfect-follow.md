@@ -45,7 +45,7 @@ Cinemachine. Two consequences:
 4. **The size on the `Camera` is a corrected one.** In play mode, read it back:
 
 ```bash
-unity command eval 'var c = UnityEngine.Camera.main; return c.orthographicSize + " " + c.pixelWidth + "x" + c.pixelHeight;'
+unity command script eval 'var c = UnityEngine.Camera.main; return c.orthographicSize + " " + c.pixelWidth + "x" + c.pixelHeight;'
 ```
 
    Change `Lens.OrthographicSize` on the live Cinemachine camera by a small amount. A corrected

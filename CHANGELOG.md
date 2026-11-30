@@ -2,6 +2,171 @@
 
 Versions are each plugin's own, in `plugins/<name>/.claude-plugin/plugin.json`; the plugins release together.
 
+## 0.62.0
+
+`unity-dev` is written against the released `unity` CLI, 1.1.0, and `com.unity.pipeline` 1.0.1,
+where it was written against `1.0.0-beta.9` and a `0.9.1-exp.1` package, and it gains a runner
+that gives a Unity test, build or batch run a wall clock and a verdict that needs evidence, as
+`godot-dev` and `unreal-dev` already had. The plugin stays complete on its own: it documents the
+CLI itself and depends on none of Unity's agent plugins or skills. Every command, flag and exit
+code it names comes from the installed CLI's `--help` and `unity commands --format json`, from
+runs against a live Editor, or from docs.unity.com, written in this plugin's own words; a new
+`unity-cli` check of `check-contracts.py` reads every `unity` call in the plugin against a
+committed manifest of the CLI. No skill is added and no `SKILL.md` description changes.
+`godot-dev` and `unreal-dev` change only their version; `game-assets` also gains one comment line
+in `sprite-from-video`'s Unity import example.
+
+- **`unity-cli` → `scripts/unity_run.py`** (standard library). Subcommands `which`, `test`,
+  `build`, `run`, `command` and `raw` (the Editor binary itself, for windowed PlayMode, async
+  bakes and package installs). It always passes `--format json --non-interactive --no-banner`,
+  passes the CLI's `--timeout` and enforces its own wall clock on top (TERM then KILL to the
+  process group; after a kill it also ends, TERM then KILL, an Editor the run left on the project,
+  except on Windows), and prints one last line, `unity_run: PASS|FAIL|UNVERIFIED exit=… wall=…
+  code=… results=… retryable=…`, with exit 0, 2, 3 (1 for usage). PASS needs evidence: a NUnit
+  results file with at least one passed test and no failure for `test` and `raw --results` (a
+  stale file is deleted first), output this run wrote at `--output` or `data.outputPath` for
+  `build` (the provenance manifest inside it does not count), `--sentinel` or `--out` for `run`
+  with Editor flags and `--sentinel` or `--results` for `raw`, `data.result` for `run --command`.
+  A sentinel must start a log line, and one the command line contains is refused, since the Editor
+  log repeats its arguments. Exit 0 without the evidence, or with none asked for, is UNVERIFIED,
+  and so are the codes the CLI marks retryable, a licence failure (raw `198`) and a project an
+  Editor already holds (at any raw Editor exit); `8`, and `6` from a project that does not
+  compile, are FAIL. `run` writes the Editor log to the run folder and masks the `-accessToken`
+  value in every log the run produced. `--selftest` drives a fake `unity` and a fake Editor.
+- **Exit codes and output.** The CLI's whole exit-code table (0 to 4, 6 to 18, 130, 141, 143) with
+  which codes it marks retryable, in `unity-cli`'s `SKILL.md`, and per command where it matters:
+  `unity test` `0`/`8`/`6`/`14`, a failed local `unity build` is `6` and still names
+  `data.outputPath`, `unity recompile` with no Editor is `12`, a command held by a modal dialog is
+  `18`. `unity command` prints the bare result, not the envelope; with `--result-only` a failure
+  prints the envelope, so scripts read `errors[0].code` there. Messages follow the machine's
+  locale, so every script branches on the exit code, `success` and `errors[].code`. The tables in
+  `unity-debug` → `reference/cli-harness.md`, `editor-binary.md` and `ci-surface.md` agree with
+  it, and `ci-surface.md` §8 is the one list of the Editor flags each of `run --`, `test --`,
+  `build --args` and `open --args` refuses.
+- **`unity-cli` docs.** Install and update without the beta channel (the Hub, the install script,
+  Homebrew, winget, apt and dnf, `self-update`, `unity changelog` for Breaking entries, the
+  deprecation warning in `warnings[]`); new `reference/live-editor.md` (`open --batchmode
+  --until-ready` and `close`, `editors running` against `status`, `unity command`, recompile,
+  jobs, and getting out of Safe Mode, a dialog or a busy Editor); `ci-preflight.md` with `unity ci
+  init`, `doctor --ci` and `cache key`; `everyday-commands.md` with `projects create` (Pipeline by
+  default, `--bare`, `--output-dir`), `projects audit` (it opens Project Auditor and runs no
+  analysis); `mcp-and-shell.md` (the AI Assistant package's MCP server is deprecated in favour of
+  `unity mcp`, and a second skill named `unity-cli` that `unity skill install` or `unity setup`
+  can add); `version-control.md` and `batch-audit.md` brought to the 1.1.0 flags.
+- **Pipeline command names.** Every `unity command eval` in the docs and C# headers is `unity
+  command script eval`; a parsed eval uses `--format json --result-only`, and a returned string
+  arrives as a JSON string literal. `unity list` is `unity command` (or `--query`), `unity
+  pipeline list` is `unity pipeline editors`, `pipeline install --package-version` is `--version`,
+  `templates list` is `templates`. `unity-play-harness` → `scripts/probe.py` reads `script eval
+  --result-only` and decodes the snapshot twice; its options and exit codes are unchanged, `--key`
+  prints a non-string value as JSON (`true`, not `True`), and it gains `--selftest`.
+- **One-shot runs point at the runner.** The journey, soak, save, scene-flow, gameplay,
+  secondary-motion and perf suites, the `-executeMethod` passes (`unity_run.py run --sentinel`),
+  the audits and bakes whose own exit code is the verdict (`raw`, each with the `--sentinel` its
+  method logs or the `--results` file it writes), windowed PlayMode checks and the iOS build.
+  `unity-3d-level`'s venue builder line is `unity run . -- -executeMethod …`, not `unity
+  -batchmode …`, and `unity-new-project` → `reference/package-bootstrap.md` names the three routes
+  for an install that needs a live Editor.
+- **Finding a running Editor.** `tools/unity-compile-check.sh`, `unity-debug` →
+  `scripts/lanes.sh`, `unity-android-release` → `templates/build-android.sh` and `unity-ios-build`
+  → `templates/ios-run.sh` share one routine (the `unity_editor_detect` shared block): `unity
+  editors running --format json`, which also lists Editors without the Pipeline package, plus one
+  `pgrep` pattern that drops an Editor's import workers. `lanes.sh` bounds each Editor run with
+  `LANE_RUN_TIMEOUT` (default 3600 s, exit 124); `build-android.sh` takes `UNITY_TEST_TIMEOUT` and
+  `UNITY_BUILD_TIMEOUT` and `ios-run.sh` `IOS_UNITY_TIMEOUT` and `IOS_XCODE_TIMEOUT` (exit 124,
+  partial output removed); the two templates read both `UNITY` and `UNITY_PATH`.
+- **`tools/unity-compile-check.sh`** creates its project with `projects create … --output-dir`
+  (the Pipeline package comes by default), says on one line why it fell back to a bare folder when
+  the create fails, removes the project's Hub registration afterwards, and pins
+  `com.unity.pipeline` 1.0.1, `com.unity.inputsystem` 1.20.1 and `com.unity.ai.navigation` 2.0.16
+  as `VERSIONS.md` does.
+- **The `unity-cli` contract check** (`check-contracts.py --only unity-cli`). It reads `unity`
+  calls in the plugin, `tools/unity*.sh` and the Unity shared blocks: fenced and inline code,
+  shell, YAML, comments, docstrings and Python argv lists, and fails on a command path or option
+  that `tools/data/unity-cli-commands.json` (401 command paths of CLI 1.1.0, written by the new
+  `tools/refresh-unity-cli-manifest.py`, which `--check` compares with the installed CLI) does not
+  list; what follows `--` and a Pipeline command's own parameters are not checked, and
+  `UNITY_CLI_ALLOW` is empty. A full run also scans `tools/fixtures/unity-cli/`: `good/` must pass
+  and `bad/` must fail on exactly its seven planted lines.
+- **Shared blocks.** `unity_cli_judge` (the exit-code table and the envelope reader) is pasted
+  into `unity_run.py` and `probe.py`; `check-consistency.py` now also takes shell canonicals
+  (`tools/shared-blocks/<name>.sh`) and `tools/<path>` targets, so the four copies of
+  `unity_editor_detect` are checked too.
+- **Selftests and CI.** `run-selftests.py` gains `--unity PATH` (else `UNITY_CLI`, else `unity` on
+  PATH) and a canary (`unity version --format json` must name 1.1.0 or later); three rows:
+  `unity_run.py --selftest`, `unity_run.py --selftest --real` (needs the CLI, starts no Editor)
+  and `probe.py --selftest`. The CI usage probe gains `unity_run.py`.
+- **`VERSIONS.md`** gains a Unity CLI section: the CLI 1.1.0 (1.0.0 on 2026-11-12, 1.0.1 on
+  2026-11-16, 1.1.0 on 2026-11-25) and `com.unity.pipeline` 1.0.1 (Unity 6.0 or later; `pipeline
+  install` and `upgrade` refuse 6000.5.0 to 6000.5.2), with tokens the versions check holds
+  `unity-cli`'s `SKILL.md` to.
+- **`CONTRIBUTING.md`**: a *Unity CLI calls* rule, the refresh script, `--unity` and the shell
+  shared block.
+- **Routing evals**: three Unity cases in `evals/routing/` (`debug-test-exit-codes`,
+  `debug-safe-mode`, `debug-dialog-exit-18`).
+
+- **Checks.** `lint-skills.py` (106 skills in 4 plugins; listing: `game-assets` 1346, `unity-dev`
+  6637, `godot-dev` 4633, `unreal-dev` 3191; the largest pair 7983 of 8000, unchanged),
+  `check-consistency.py` (5 checks; the shell block's copies fail it when one is changed),
+  `check-registry.py` (4 stages), `check-csharp.py` (203 files), `check-links.py`,
+  `check-contracts.py --blender` with `GODOT_BIN` (46 selftests ran and 5 skipped, 113 handed-off
+  samples and 5 doc examples valid; flags, deps and versions clean, the versions check at 21 keys
+  and 15 occurrences, failing when `unity-cli`'s `SKILL.md` names another CLI or package version;
+  `unity-cli` 554 invocations in 659 files, 0 violations, the fixtures proof holding, and a copy
+  with a wrong flag failing), `test-third-plugin.py` (10 expectations met) and `godot-check.sh`
+  (55 files from 23 skills) pass; `refresh-unity-cli-manifest.py --check` finds the manifest
+  current against CLI 1.1.0; the CI usage probe gets exit 1 from all 103 scripts; `claude plugin
+  validate` passes for the marketplace and the four plugins; a second `sync-codex-manifests.py`
+  changes nothing. Selftests with Blender 5.2.1, Godot 4.7.2 and CLI 1.1.0 on macOS: 159 rows, 154
+  passed, 5 skipped (cv2, torch not installed), the Godot and unity canaries passing;
+  `unity_run.py --selftest` 61/61 under Python 3.10, 3.12 and 3.14, `probe.py --selftest` 11/11
+  under 3.10 and 3.14. Routing with `claude plugin eval`, `unity-dev` alone: the three new cases
+  and `debug-exit-zero` 4/4. Unity 6000.4.4f1 with CLI 1.1.0 and Pipeline 1.0.1 on macOS, one
+  Editor at a time: `tools/unity-compile-check.sh` creates its project through `unity projects
+  create` (no fallback; the Pipeline package 1.0.1 installed), finds no `error CS` in the plain,
+  defines and `unity-2d-pixel-perfect` passes (201 C# files; `WebOptimizer.cs` left out, no WebGL
+  module), and leaves the project out of the Hub's list; EditMode `UnityDev.SecondaryMotion` in
+  that project through `unity_run.py test` 15/15. On a probe project, `unity_run.py`: `test` PASS
+  on a passing suite, FAIL with exit `8` `TESTS_FAILED` and the failing test named once one fails,
+  UNVERIFIED with exit `14` `TEST_TIMED_OUT` at `--timeout 3`, and UNVERIFIED `exit=-` when its
+  own wall clock ends the run (the Editor runs in the CLI's process group and goes with it); no
+  Editor was left after either timeout. `run --sentinel` PASS, and UNVERIFIED with exit `0` both
+  for a sentinel never logged and for one an `EditorApplication.delayCall` callback should have
+  logged; `run --command` PASS with its result; `raw` with `-executeMethod` PASS; `build --target
+  StandaloneOSX` PASS with the `.app` present, and PASS again over the same output; the
+  `-accessToken` value masked in the run and build logs. Against an Editor started with `open
+  --batchmode --until-ready` and stopped with `unity close`: `command editor status` and `command
+  script eval` PASS, an unknown command FAIL with `13`; `test` and `run` on that held project
+  UNVERIFIED with `6`, `run --command` PASS in the open Editor, and `raw` UNVERIFIED (the Editor
+  exits `1` at once). `probe.py`: exit `2` naming `6` `COMMAND_FAILED` before `GameProbe.cs` is in
+  the project, `{"schema":1,"playing":false}` and exit `1` in Edit mode, and in Play mode, entered
+  on the batchmode Editor with `unity command editor.playmode start`, `--wait-ready` exit `0` and
+  `--key` reading a registered value; exit `2` naming `12` once the Editor is closed. The
+  `unity_editor_detect` routine: no line with no Editor (all four copies), none from a shell or
+  process whose command line carries the Editor path, one line with the right pid and project for
+  a CLI-launched and for a raw-binary batchmode Editor, both through `unity editors running` and
+  through `pgrep` alone, and none after the Editor is killed. `lanes.sh run` on a one-shot
+  `-executeMethod` exit `0`, and with `LANE_RUN_TIMEOUT=8` exit `124` with no Editor, lockfile or
+  lane lock left.
+- **Not verified:** GitHub CI, and Linux and Windows (the Windows Editor path and process kill).
+  The runner's second step after a wall-clock kill, ending an Editor left open on the project, has
+  run only against the selftest's stand-in: on a real Editor the process-group kill took it each
+  time. Android and iOS device builds, `build-android.sh` and `ios-run.sh` past their Editor
+  detection (an xcodebuild child may outlive the KILL), the workflow `unity ci init` writes run on
+  a runner, licence-server and signed-out flows. Some of the JSON shapes and exit codes the docs
+  give were seen on a live Editor; the rest come from the CLI's `--help`, `unity commands --format
+  json`, `unity changelog` and docs.unity.com. Never seen on an Editor: exit `18` (the 1.1.0
+  release notes are its source), Safe Mode and `unity status` inside it, PlayMode through `unity
+  test`, `--profile` builds, the Android flags, `--shard`, `--retries`, `--affected`, JUnit
+  reports and coverage, `recompile --strict`, `run --command` reusing a windowed Editor,
+  `-nographics` after `unity test --`, the exit `2` of conflicting `test` and `build` flags, the
+  `unity build` dirty-tree guard inside a git repository, the failure codes of `doctor --ci`,
+  `--detach`, a `unity command` `--timeout` racing `script eval`'s own, a bare custom command
+  name, and the Pipeline parameters `package add --name`, `--confirm true` and the capture
+  options, and `using` lines in `script eval`. `--obsolete-command-names` fails on Pipeline 1.0.1,
+  so the current Pipeline names come from a live Editor's command list. There is no `unity
+  preflight` command. The routing evals other than the four `debug-` cases were not rerun.
+
 ## 0.61.0
 
 A fourth plugin, `unreal-dev`, brings Unreal Engine 5 development from the command line to the
@@ -1142,7 +1307,7 @@ rig. No gate limit changed.
   - The old guard passed at 0.00198, on the limit. The shield had hidden part of the cape.
 - **Regression.**
   - The bench's armoured guard was regenerated empty-handed, with its shield as its own sheet and
-    mesh. S1 to S4 ran on the local GPU host, and the S1 pre-review is clear.
+    mesh. S1 to S4 ran again, and the S1 pre-review is clear.
   - **Rig exam:** 9 of 9 bodies right, 31 planted faults caught, 4 controls passing.
   - **Old guard:** refused `held_prop` at the markers.
   - **New guard:** passes every stage including the secondary chains, `stable` margin 0.129. The
@@ -1439,9 +1604,9 @@ limit. A person still approves.
 - **Run on real assets.**
   - **The four characters against their S1 views:** silhouette IoU 0.926–0.950 per view except
     the guard's back (0.859) and right (0.887), where the shield sits elsewhere than drawn; palette
-    ΔE 2.5–4.6; DINOv2 0.856–0.957, SigLIP 2 0.943–0.971. The same pairs on the GPU host (CUDA) and
-    on a Mac (MPS) agree to four decimals.
-  - **2D, eight clips of two characters from a shipped project:** frame-to-frame similarity
+    ΔE 2.5–4.6; DINOv2 0.856–0.957, SigLIP 2 0.943–0.971. The same pairs on CUDA and on MPS agree
+    to four decimals.
+  - **2D, eight clips of two characters:** frame-to-frame similarity
     0.917–0.988; still-to-frame 0.803–0.991; loop seam 0.29–1.25 steps. The idle's largest flicker
     (0.173) names a frame whose head tilts for one frame.
   - **Pre-review,** one 3D anchor (S3, with the concept row on the sheet) and one 2D idle (A2):
@@ -4770,8 +4935,8 @@ that make the promise hold, plus the gate that reads it back from the files that
   keying Trap 3; §8 and `reference/image-model.md` §6 carry the new flags and the gate step.
 
 The same rule, for **animation**: where a frame sits is never the model's job either, and neither
-is its edge. Both findings come from one shipped set of 25 animation sheets whose characters
-"jittered wildly" and whose cut-outs had a pink rim — re-measured from the raw sheets, old pipeline
+is its edge. Both findings come from one set of 25 animation sheets whose characters
+jittered and whose cut-outs had a pink rim — re-measured from the raw sheets, old pipeline
 against new.
 
 - **The jitter finding.** `sheet_to_frames.py` kept each cell's in-cell position, on the belief that
@@ -4798,7 +4963,7 @@ against new.
   repairs transparent pixels, and these are opaque — the claim in `sheet_to_frames.py` that it
   covered this was wrong. **`scripts/key_unmix.py`** un-mixes the 2 px boundary band only (alpha
   along key→outline; `--edge fill` projects an effect's rim onto the fill beside it): 0.0–0.2% /
-  0.0–0.3%, interior untouched. `--defringe` repairs sprites already shipped (49 assets to
+  0.0–0.3%, interior untouched. `--defringe` repairs sprites already cut (49 assets to
   0.0–0.7% / 0.0–0.4%, bounding boxes within 1 px). Two simpler keys are documented as wrong, with
   numbers: alpha from RGB distance everywhere (36–83% of the interior translucent, or the rim left
   33–41% mixed), and an effect keyed by spill (a pink rim on 29% of a yellow spark) — `tint` exists

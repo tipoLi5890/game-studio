@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the data contracts: what one skill writes and another reads, and what the docs promise.
 
-Four checks, each over the whole repository:
+Five checks, each over the whole repository:
 
   outputs    every selftest that hands off a sample (prints `selftest-output: PATH`; a script with
              several rows, such as a Blender twin, through at least one of them) runs, and
@@ -26,10 +26,21 @@ Four checks, each over the whole repository:
              key; every occurrence of a tracked key in the plugins' skills (a package pin, a package version
              in a table row or next to the name, a targetSdkVersion/minSdkVersion assignment)
              carries one of those values.
+  unity-cli  each `unity` CLI invocation in the unity engine plugin, tools/unity*.sh and
+             tools/shared-blocks/unity* (fenced and inline code, shell, YAML and Python lines,
+             argv lists in Python, and code comments that begin with one)
+             names a command path and options that tools/data/unity-cli-commands.json lists for
+             it (global options anywhere, -V/--version only before the verb). Words after a bare
+             `--` go to the Editor and are not checked; after `unity command` only the options
+             before the Pipeline command's name are. The manifest is rebuilt from the CLI by
+             tools/refresh-unity-cli-manifest.py; UNITY_CLI_ALLOW lists deliberate exceptions.
+             A full run also scans tools/fixtures/unity-cli/: good/ must pass, and bad/ must
+             fail on exactly the planted lines in UNITY_CLI_PLANTED.
 
-  python3 tools/check-contracts.py                 # all four
+  python3 tools/check-contracts.py                 # all five
   python3 tools/check-contracts.py --only flags    # one check (repeatable)
   python3 tools/check-contracts.py --blender PATH  # also the selftests that run inside Blender
+  python3 tools/check-contracts.py --only unity-cli --unity-cli-path FILE   # scan one file or folder
 
 Needs jsonschema for `outputs` (pip install jsonschema), and numpy for a `.npz` sample; the other
 checks are standard library.
@@ -56,7 +67,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCHEMAS = ROOT / 'schemas'
 DEPS_FILE = ROOT / 'tools' / 'cross-skill-deps.txt'
 VERSIONS = ROOT / 'VERSIONS.md'
-CHECKS = ('outputs', 'flags', 'deps', 'versions')
+CHECKS = ('outputs', 'flags', 'deps', 'versions', 'unity-cli')
 
 # A selftest that hands off a sample says so in its source.
 HANDS_OFF = re.compile(r'selftest-output|contract_sample\(|contract_out\(')
@@ -794,6 +805,474 @@ def check_versions(rep: Report) -> None:
     print(f'versions: {len(keys)} tracked keys, {checked} occurrences in the plugins')
 
 
+# ----------------------------------------------------------------------------------- unity-cli
+
+UNITY_MANIFEST = ROOT / 'tools' / 'data' / 'unity-cli-commands.json'
+UNITY_EXTS = {'.md', '.sh', '.bash', '.py', '.cs', '.yml', '.yaml', '.example'}
+# Invocations the unity-cli check lets through, each with its reason. The key is the file under the
+# unity plugin's root and the spelling the FAIL line names, `unity <command path> <token>`:
+#   'skills/unity-cli/reference/ci-surface.md: unity projects create --path':
+#       'names the deprecated spelling to say what replaces it',
+# Keep it for a line that shows a wrong spelling on purpose; a line that is simply out of date is
+# fixed, never listed here. A stale entry (nothing matched it) prints a WARN.
+UNITY_CLI_ALLOW = {
+}
+# Words after which a shell word is a command again (`$ ` is a prompt; `run:` and `- ` are YAML).
+UNITY_STARTERS = {'|', '||', '&&', ';', ';;', '&', '|&', '!', '{', '}', '$', '%', 'then', 'do', 'else', 'elif',
+                  'if', 'while', 'until', 'run:', 'script:', '-', '__SUBST__'}
+UNITY_WRAPPERS = {'time', 'timeout', 'gtimeout', 'nohup', 'sudo', 'env', 'exec', 'caffeinate'}
+UNITY_SEPARATORS = {'|', '||', '&&', ';', ';;', '&', '|&', '__SUBST__'}
+UNITY_BIN = re.compile(r'unity(?:\.exe)?|\S*/\.unity/bin/unity(?:\.exe)?')
+UNITY_VERB = re.compile(r'[a-z][a-z0-9-]*')
+UNITY_PLACEHOLDER = re.compile(r'<[^<>]*>|.*(?:…|\.\.\.).*|[A-Z][A-Z_]+')
+UNITY_REDIRECT = re.compile(r'\d*[<>]|&>')
+ASSIGNMENT = re.compile(r'[A-Za-z_]\w*=')
+DYNAMIC = object()      # an argv element of a Python list that is not a string constant
+
+
+class UnityManifest:
+    """tools/data/unity-cli-commands.json as lookups: children by name or alias, options by spelling."""
+
+    def __init__(self, doc: dict):
+        self.cli = doc['cli']
+        self.globals = {}
+        for long, short, value in doc['global_options']:
+            self.globals[long] = value
+            if short:
+                self.globals[short] = value
+        self.root_options = {}
+        for long, short, value in doc['root_options']:
+            self.root_options[long] = value
+            if short:
+                self.root_options[short] = value
+        self.root_commands = set(doc['root_commands']) | set(doc.get('passthrough', []))
+        self.nodes = {'': {'aliases': [], 'arguments': [], 'options': []}, **doc['commands']}
+        self.children = {p: {} for p in self.nodes}
+        for path, entry in doc['commands'].items():
+            parent, _, name = path.rpartition(' ')
+            for word in [name, *entry['aliases']]:
+                self.children.setdefault(parent, {})[word] = path
+        self.options = {}
+        for path, entry in self.nodes.items():
+            opts = dict(self.globals, **(self.root_options if path == '' else {}))
+            for long, short, value in entry['options']:
+                opts[long] = value
+                if short:
+                    opts[short] = value
+            self.options[path] = opts
+
+
+def load_unity_manifest(rep: Report):
+    try:
+        return UnityManifest(load_json(UNITY_MANIFEST.read_text(encoding='utf-8')))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        rep.broken(f'unity-cli: {rel(UNITY_MANIFEST)} is missing or unreadable ({type(e).__name__}: {e}); '
+                   'rebuild it with tools/refresh-unity-cli-manifest.py')
+        return None
+
+
+def _clean(tok):
+    """A shell word without the [ ] of an optional part or a trailing , ; or )."""
+    if tok is DYNAMIC:
+        return tok
+    tok = tok.strip('[]')
+    return re.sub(r'[,;)\]]+$', '', tok)
+
+
+def _option_ok(flag: str, opts: dict):
+    """(known, value kind) of an option spelling, -abc clusters of one-letter options included."""
+    if flag in opts:
+        return True, opts[flag]
+    if re.fullmatch(r'-[A-Za-z]{2,}', flag):
+        letters = [f'-{c}' for c in flag[1:]]
+        if all(c in opts for c in letters) and all(opts[c] is None for c in letters[:-1]):
+            return True, opts[letters[-1]]
+    return False, None
+
+
+def check_unity_argv(args: list, man: UnityManifest, where: str, key: str, seen: set, rep: Report,
+                     lines=None, loose=False) -> int:
+    """Resolve one invocation's words after `unity`; report an unknown command path or option.
+    where is `file:line`; lines, when given, is the line of each word (a Python argv built over
+    several statements). loose (comment and docstring text): an unknown command word followed by
+    another plain word, with no option anywhere, is a sentence ("unity editors are listed"), not
+    an invocation. Returns 1 when it named a command (checked), 0 when nothing was checkable."""
+    path, i, named = '', 0, 0
+
+    def sentence():
+        rest = [a for a in args[i:] if a is not DYNAMIC]
+        return (loose and rest and UNITY_VERB.fullmatch(_clean(rest[0]))
+                and not any(str(a).startswith('-') for a in args))
+
+    def fail(spelling, msg):
+        k = f'{key}: unity {spelling}'
+        if k in UNITY_CLI_ALLOW:
+            seen.add(k)
+            return
+        at = f'{where.rsplit(":", 1)[0]}:{lines[i - 1]}' if lines else where
+        rep.bad(f'unity-cli: {at}: {msg}')
+
+    while i < len(args):
+        raw = args[i]
+        tok = _clean(raw)
+        i += 1
+        if tok is DYNAMIC:
+            if path == '' or (man.children.get(path) and not man.nodes[path]['arguments']):
+                return named     # the command is built at run time: nothing to resolve
+            if path == 'command':
+                return named
+            continue
+        if tok == '--':
+            return named         # the rest goes to the Editor (or a Pipeline command), as it is
+        if not tok or UNITY_REDIRECT.match(tok) and not UNITY_PLACEHOLDER.fullmatch(tok):
+            return named
+        if tok.startswith('-') and len(tok) > 1 and tok != '-':
+            flag = tok.split('=', 1)[0]
+            if UNITY_PLACEHOLDER.fullmatch(flag.lstrip('-')) or '<' in flag:
+                continue
+            known, value = _option_ok(flag, man.options[path])
+            if not known:
+                if path == '' and re.fullmatch(r'-[a-z]+[A-Z]\w*|-(?:batchmode|quit|nographics)', flag):
+                    fail(flag, f'`unity {flag}`: an Editor flag given to the unity CLI (CLI {man.cli}); '
+                               'the Editor reads its flags after `unity run <project> --`')
+                    return 1
+                fail(f'{path} {flag}'.strip(),
+                     f'`unity {path}` has no option {flag} (CLI {man.cli})' if path else
+                     f'`unity` has no option {flag} before a command (CLI {man.cli})')
+                named |= bool(path)
+                continue
+            if '=' in tok or value is None:
+                continue
+            if value == 'required' and i < len(args):
+                i += 1
+            elif value in ('optional', 'variadic'):
+                while i < len(args) and args[i] is not DYNAMIC and not str(args[i]).startswith('-'):
+                    i += 1
+                    if value == 'optional':
+                        break
+            continue
+        if UNITY_PLACEHOLDER.fullmatch(tok) or not UNITY_VERB.fullmatch(tok):
+            if path == '':
+                return named     # `unity <verb>`, `unity "$CMD"`: nothing to resolve
+            if path == 'command':
+                return named
+            continue             # a positional value: a path, a name, a variable
+        child = man.children.get(path, {}).get(tok)
+        if child:
+            path, named = child, 1
+            continue
+        if tok == 'help' and (path == '' or man.children.get(path)):
+            return 1             # `unity help test`, `unity pipeline help install`
+        if path == '':
+            if tok in man.root_commands:
+                return 1
+            if sentence():
+                return 0
+            fail(tok, f'`unity {tok}`: no such command in CLI {man.cli}')
+            return 1
+        if path == 'command':
+            return named         # the Pipeline command's name: Editor-side, not in the manifest
+        if man.children.get(path) and not man.nodes[path]['arguments']:
+            if sentence():
+                return 0
+            fail(f'{path} {tok}', f'`unity {path} {tok}`: `unity {path}` has no subcommand {tok} (CLI {man.cli})')
+            return 1
+        # a positional argument of `path`
+    return named
+
+
+def _shell_words(text: str) -> list:
+    lex = shlex.shlex(text, posix=True, punctuation_chars='|&;')
+    lex.whitespace_split = True
+    lex.commenters = ''
+    try:
+        return list(lex)
+    except ValueError:
+        return text.split()
+
+
+def _substitutions(text: str) -> tuple:
+    """(text with each $(...) replaced by a separator word, [inner command texts])."""
+    out, inner, i = [], [], 0
+    while i < len(text):
+        if text.startswith('$(', i) and not text.startswith('$((', i):
+            depth, j = 1, i + 2
+            while j < len(text) and depth:
+                depth += {'(': 1, ')': -1}.get(text[j], 0)
+                j += 1
+            body = text[i + 2:j - 1] if depth == 0 else text[i + 2:]
+            sub, more = _substitutions(body)
+            inner += [sub, *more]
+            out.append(' __SUBST__ ')
+            i = j
+            continue
+        out.append(text[i])
+        i += 1
+    return ''.join(out).replace('`', ' __SUBST__ '), inner
+
+
+def unity_invocations(text: str) -> list:
+    """The word lists after each `unity` that stands where a shell runs a command."""
+    text = re.sub(r'(?:^|\s)#(?:\s.*|$)', ' ', text)
+    main, inner = _substitutions(text)
+    found = []
+    for part in [main, *inner]:
+        words, expect, start, wrapped = _shell_words(part), True, None, False
+        for i, w in enumerate(words):
+            if start is not None:
+                if w in UNITY_SEPARATORS:
+                    found.append(words[start:i])
+                    start, expect = None, True
+                continue
+            if w in UNITY_SEPARATORS:
+                expect = True
+            elif expect and (w in UNITY_STARTERS or ASSIGNMENT.match(w)):
+                continue
+            elif expect and UNITY_BIN.fullmatch(w):
+                start = i + 1
+            elif expect and w.rsplit('/', 1)[-1] in UNITY_WRAPPERS:
+                wrapped = True   # time, timeout, nohup ... run the command that follows them
+            elif expect and wrapped and (w.startswith('-') or re.fullmatch(r'[\d.]+[smhd]?', w)):
+                continue         # the wrapper's own options and duration
+            else:
+                expect = False
+            if w in UNITY_SEPARATORS:
+                wrapped = False
+        if start is not None:
+            found.append(words[start:])
+    return found
+
+
+def _comment_bodies(line: str) -> list:
+    """The text of the // or /* */ comments on a C# line (XML doc tags removed)."""
+    m = re.search(r'(?://+|/\*+|^\s*\*+(?!/))(.*)', line)
+    if not m:
+        return []
+    return [re.sub(r'<[^<>]+>', ' ', m.group(1)).replace('*/', ' ')]
+
+
+def _starts_unity(body: str) -> bool:
+    return bool(re.match(r'\s*(?:\$\s+)?(?:unity|\S*/\.unity/bin/unity)\s', body))
+
+
+def unity_units(path: pathlib.Path, text: str) -> list:
+    """(line no, command text, prose-prone) of each place in a file where a `unity` invocation may
+    stand: code lines of fenced blocks and shell scripts, inline code spans, and comments that begin
+    with one. Comment text and Python lines (docstrings) are prose-prone: see check_unity_argv."""
+    units = []
+    # Inline code: the odd pieces of a line split at backticks (a span never crosses a line here).
+    spans = lambda no, ln: [(no, s, False) for s in ln.split('`')[1::2] if re.search(r'\bunity\b', s)]
+    comment = lambda no, c: spans(no, c) + ([(no, c, True)] if _starts_unity(c) else [])
+    if path.suffix == '.md':
+        for info, body, line in fenced_blocks(text):
+            if info in ('csharp', 'cs', 'c#'):
+                for off, ln in enumerate(body.splitlines()):
+                    for c in _comment_bodies(ln):
+                        units += comment(line + off, c)
+                continue
+            for off, cmd in command_lines(body):
+                units.append((line + off, cmd, False))
+                lead = cmd.lstrip()
+                body_of = lead.lstrip('#') if lead.startswith('#') else lead.lstrip('/') if lead.startswith('//') else None
+                if body_of is not None and _starts_unity(body_of):
+                    units.append((line + off, body_of, True))
+        prose = re.sub(r'(?ms)^\s*(```|~~~).*?^\s*\1', lambda m: '\n' * m.group(0).count('\n'), text)
+        for no, ln in enumerate(prose.splitlines(), 1):
+            units += spans(no, ln)
+    elif path.suffix == '.cs':
+        for no, ln in enumerate(text.splitlines(), 1):
+            for c in _comment_bodies(ln):
+                units += comment(no, c)
+    else:                       # shell, YAML, Python and env files: every line, comments that begin with unity
+        for off, cmd in command_lines(text):
+            units += [(off + 1, cmd, path.suffix == '.py')] + spans(off + 1, cmd)
+            lead = cmd.lstrip()
+            if lead.startswith('#') and _starts_unity(lead.lstrip('#')):
+                units.append((off + 1, lead.lstrip('#'), True))
+    return units
+
+
+UNITY_PY_HEADS = {'unity', 'cli', 'unity_cli'}      # a name or attribute that holds the unity CLI
+
+
+def _py_words(node, consts: dict) -> list:
+    """(word, line) of an argv expression: list and tuple literals, + chains of them, and names bound
+    at module level to a list of strings. Anything else is one DYNAMIC word; a conditional that
+    can add `--` adds it, since what follows it is not the CLI's."""
+    if isinstance(node, (ast.List, ast.Tuple)):
+        out = []
+        for e in node.elts:
+            if isinstance(e, ast.Constant) and isinstance(e.value, str):
+                out.append((e.value, e.lineno))
+            elif (isinstance(e, ast.JoinedStr) and e.values and isinstance(e.values[0], ast.Constant)
+                  and re.match(r'--[A-Za-z][\w-]*=', str(e.values[0].value))):
+                out.append((e.values[0].value.split('=', 1)[0] + '=', e.lineno))
+            elif isinstance(e, ast.Starred):
+                out += _py_words(e.value, consts)
+            else:
+                out.append((DYNAMIC, e.lineno))
+        return out
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _py_words(node.left, consts) + _py_words(node.right, consts)
+    if isinstance(node, ast.Name) and node.id in consts:
+        return [(w, node.lineno) for w in consts[node.id]]
+    if isinstance(node, ast.IfExp):
+        branch = _py_words(node.body, consts) + _py_words(node.orelse, consts)
+        if any(w == '--' for w, _ in branch):
+            return [('--', node.lineno)]
+    return [(DYNAMIC, getattr(node, 'lineno', 0))]
+
+
+def _unity_head(node) -> bool:
+    return ((isinstance(node, ast.Constant) and node.value == 'unity')
+            or (isinstance(node, ast.Name) and node.id in UNITY_PY_HEADS)
+            or (isinstance(node, ast.Attribute) and node.attr in UNITY_PY_HEADS))
+
+
+def python_unity_argvs(text: str) -> list:
+    """(line no, argv after unity, line of each word) of each argv a Python script builds for the CLI:
+    a list or tuple literal whose first element is "unity" or a name or attribute in UNITY_PY_HEADS
+    ([cli, "test", project, "--output", out]), with the `name += [...]` lines that extend it after a
+    `name = [...]`, in line order inside one function, until name is assigned again."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    consts = {}
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, (ast.List, ast.Tuple))
+                and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in node.value.elts)):
+            consts[node.targets[0].id] = [e.value for e in node.value.elts]
+    chains, claimed = [], set()
+    scopes = [n for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef))]
+    for scope in scopes:
+        live = {}           # name -> the chain it is building
+        stmts = sorted((n for n in _own_statements(scope) if isinstance(n, (ast.Assign, ast.AugAssign))),
+                       key=lambda n: (n.lineno, n.col_offset))
+        for n in stmts:
+            target = n.targets[0] if isinstance(n, ast.Assign) and len(n.targets) == 1 else getattr(n, 'target', None)
+            name = target.id if isinstance(target, ast.Name) else None
+            if isinstance(n, ast.Assign):
+                live.pop(name, None)
+                lists = [n.value] if isinstance(n.value, (ast.List, ast.Tuple)) else \
+                    [n.value.left] if isinstance(n.value, ast.BinOp) and isinstance(n.value.left, (ast.List, ast.Tuple)) else []
+                if lists and lists[0].elts and _unity_head(lists[0].elts[0]):
+                    words = _py_words(n.value, consts)[1:]
+                    chain = [n.lineno, words]
+                    chains.append(chain)
+                    claimed.add(id(lists[0]))
+                    if name:
+                        live[name] = chain
+            elif isinstance(n.op, ast.Add) and name in live:
+                live[name][1] += _py_words(n.value, consts)
+    for node in ast.walk(tree):
+        if (isinstance(node, (ast.List, ast.Tuple)) and node.elts and _unity_head(node.elts[0])
+                and id(node) not in claimed):
+            chains.append([node.lineno, _py_words(node, consts)[1:]])
+    return [(no, [w for w, _ in words], [ln or no for _, ln in words]) for no, words in sorted(chains, key=lambda c: c[0])]
+
+
+def _own_statements(scope) -> set:
+    """The statements of a function or module, not those of the functions nested in it."""
+    out, todo = set(), list(ast.iter_child_nodes(scope))
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        out.add(n)
+        todo += list(ast.iter_child_nodes(n))
+    return out
+
+
+def unity_cli_files(paths) -> list:
+    if paths:
+        files = []      # (file, the folder its allowlist key is relative to: a plugin root when one is given)
+        for p in map(pathlib.Path, paths):
+            files += [(f, p) for f in sorted(p.rglob('*')) if f.is_file()] if p.is_dir() else [(p, p.parent)]
+        return [(f, b) for f, b in files if f.suffix in UNITY_EXTS and '__pycache__' not in f.parts]
+    roots = [p.root for p in plugins.plugins() if p.engine == 'unity']
+    files = [(f, r) for r in roots for f in sorted(r.rglob('*'))
+             if f.is_file() and f.suffix in UNITY_EXTS and '__pycache__' not in f.parts]
+    if roots:      # the repo's own Unity tooling: the compile check and the shared Unity blocks
+        tools = ROOT / 'tools'
+        files += [(f, tools) for f in sorted(tools.glob('unity*.sh')) + sorted((tools / 'shared-blocks').glob('unity*'))
+                  if f.is_file() and f.suffix in UNITY_EXTS]
+    return files
+
+
+def check_unity_cli(rep: Report, paths=None) -> None:
+    man = load_unity_manifest(rep)
+    if man is None:
+        return
+    files = unity_cli_files(paths)
+    if not files:
+        print('unity-cli: no unity engine plugin, nothing to check')
+        return
+    commands, seen = 0, set()
+    for f, base in files:
+        try:
+            text = f.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError) as e:
+            rep.broken(f'unity-cli: {rel(f)}: unreadable ({e})')
+            continue
+        key = f.relative_to(base).as_posix()
+        for no, unit, loose in unity_units(f, text):
+            for argv in unity_invocations(unit):
+                commands += check_unity_argv(argv, man, f'{rel(f)}:{no}', key, seen, rep, loose=loose)
+        if f.suffix == '.py':
+            for no, argv, lines in python_unity_argvs(text):
+                commands += check_unity_argv(argv, man, f'{rel(f)}:{no}', key, seen, rep, lines)
+    for k in sorted(set(UNITY_CLI_ALLOW) - seen):
+        if not paths:
+            print(f'WARN unity-cli: allowlist entry {k!r} matched nothing (stale)')
+    print(f'unity-cli: {commands} unity invocations in {len(files)} files checked against CLI {man.cli} '
+          f'({len(man.nodes) - 1} command paths)')
+    if not paths:
+        prove_unity_cli(rep, man)
+
+
+# tools/fixtures/unity-cli/: good/ must pass and bad/ must fail on exactly these lines, so a check
+# that silently stops seeing a kind of line (a fence, a span, a comment, an argv list) fails too.
+UNITY_CLI_FIXTURES = ROOT / 'tools' / 'fixtures' / 'unity-cli'
+UNITY_CLI_PLANTED = {'Probe.cs:1', 'Probe.cs:2', 'lane.sh:3', 'planted.md:8', 'planted.md:43', 'planted.md:46',
+                     'run.py:7'}
+
+
+def prove_unity_cli(rep: Report, man) -> None:
+    class Quiet(Report):
+        def bad(self, msg):
+            self.violations.append(msg)
+
+        def broken(self, msg):
+            self.harness.append(msg)
+
+    found = {}
+    for kind in ('good', 'bad'):
+        sub, seen = Quiet(), set()
+        for f, base in unity_cli_files([str(UNITY_CLI_FIXTURES / kind)]):
+            text = f.read_text(encoding='utf-8')
+            key = f.relative_to(base).as_posix()
+            for no, unit, loose in unity_units(f, text):
+                for argv in unity_invocations(unit):
+                    check_unity_argv(argv, man, f'{f.name}:{no}', key, seen, sub, loose=loose)
+            if f.suffix == '.py':
+                for no, argv, lines in python_unity_argvs(text):
+                    check_unity_argv(argv, man, f'{f.name}:{no}', key, seen, sub, lines)
+        found[kind] = {m.split(' ', 2)[1].rstrip(':') for m in sub.violations if m.startswith('unity-cli: ')}
+        for m in sub.harness:
+            rep.broken(f'unity-cli fixtures/{kind}: {m}')
+    if found['good']:
+        rep.bad(f'unity-cli: tools/fixtures/unity-cli/good fails at {", ".join(sorted(found["good"]))}')
+    if found['bad'] != UNITY_CLI_PLANTED:
+        missed, extra = UNITY_CLI_PLANTED - found['bad'], found['bad'] - UNITY_CLI_PLANTED
+        rep.bad('unity-cli: tools/fixtures/unity-cli/bad: '
+                + '; '.join(s for s in (missed and f'planted errors not reported: {", ".join(sorted(missed))}',
+                                        extra and f'unexpected failures: {", ".join(sorted(extra))}') if s))
+    if not found['good'] and found['bad'] == UNITY_CLI_PLANTED:
+        print(f'unity-cli: fixtures: good passes, bad fails on its {len(UNITY_CLI_PLANTED)} planted lines')
+
+
 # ------------------------------------------------------------------------------------- main
 
 class UsageParser(argparse.ArgumentParser):
@@ -807,6 +1286,8 @@ def main() -> int:
     ap.add_argument('--only', action='append', choices=CHECKS, help='run only this check (repeatable)')
     ap.add_argument('--rows', metavar='TEXT', help='outputs: only the selftest rows whose path contains TEXT')
     ap.add_argument('--blender', metavar='PATH', help='outputs: also run the selftests that need Blender')
+    ap.add_argument('--unity-cli-path', metavar='PATH', action='append',
+                    help='unity-cli: scan this file or folder instead of the unity plugin (repeatable)')
     a = ap.parse_args()
     rep = Report()
     for check in a.only or CHECKS:
@@ -818,6 +1299,8 @@ def main() -> int:
                 check_flags(rep)
             elif check == 'deps':
                 check_deps(rep)
+            elif check == 'unity-cli':
+                check_unity_cli(rep, a.unity_cli_path)
             else:
                 check_versions(rep)
         except Exception as e:      # a crash here is the harness, never a verdict

@@ -97,8 +97,8 @@ void OnReachedGate() => _state.TryGo(GamePhase.Won);   // false, and nothing hap
 | `Boot_SurvivesTheLevel_AndThePoolHandsBackTheSameObjects` | The level unloads, Boot does not; a second unload in flight is refused; the pickups set out again are the same three objects; a new object lands in the level |
 
 ```bash
-"$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode -testFilter SceneFlowJourney \
-    -testResults /tmp/results.xml -logFile /tmp/tests.log
+python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter SceneFlowJourney \
+    --results /tmp/results.xml -- -logFile /tmp/tests.log
 SCENEFLOW_JOURNEY_BREAK=illegal   # · boot · pool — each turns one test red
 python3 scripts/save_check.py "<persistentDataPath>/save.json"     # exit 1 on a finding
 ```

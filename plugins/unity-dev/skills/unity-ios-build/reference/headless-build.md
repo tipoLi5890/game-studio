@@ -19,20 +19,26 @@ regenerates it.
 | `EditorApplication.Exit(1)` on any failure, including `BuildResult != Succeeded` | In batchmode an exception inside `-executeMethod` can still leave exit 0 |
 
 ```bash
-UNITY="/Applications/Unity/Hub/Editor/$(sed -n 's/^m_EditorVersion: //p' ProjectSettings/ProjectVersion.txt)/Unity.app/Contents/MacOS/Unity"
-IOS_TEAM_ID=<team> IOS_BUNDLE_ID=<com.you.app> "$UNITY" -batchmode -quit -projectPath . \
-  -buildTarget iOS -executeMethod IosBuildScript.Build -logFile /tmp/ios-unity.log
+IOS_TEAM_ID=<team> IOS_BUNDLE_ID=<com.you.app> IOS_BUILD_OUT=Builds/ios \
+  python3 <unity-cli>/scripts/unity_run.py build . --target iOS \
+  --execute-method IosBuildScript.Build --output Builds/ios --timeout 3600
 ```
 
-`-buildTarget iOS` on the command line matters: without it the Editor opens on the project's last
-platform and **reimports everything twice** — once on open, once when the script switches target.
+`unity build` hands the method `-buildTarget iOS` at startup, which matters: without it the Editor
+opens on the project's last platform and **reimports everything twice** — once on open, once when
+the script switches target. It forwards `--output` as `-buildOutput`, which this script does not
+read, so `IOS_BUILD_OUT` and `--output` name the same folder. It also refuses a tree with
+uncommitted changes unless given `--allow-dirty-build` (through the runner: `-- --allow-dirty-build`),
+and a failed build exits 6 while still reporting `data.outputPath`, so the folder check below is
+the verdict. The runner prints the build log's path on its `log:` line.
+`templates/ios-run.sh` calls the Editor binary with the same method and its own log.
 
 ## Check the result — three reads, not one exit code
 
 ```bash
 OUT=Builds/ios
 test -d "$OUT/Unity-iPhone.xcodeproj"                      || echo "no project — read the log"
-grep -E "error CS|Build (succeeded|failed)|Exiting batchmode" /tmp/ios-unity.log | tail -5
+grep -E "error CS|Build (succeeded|failed)|Exiting batchmode" "<the log: line>" | tail -5
 /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$OUT/Info.plist"   # your plist keys
 ```
 

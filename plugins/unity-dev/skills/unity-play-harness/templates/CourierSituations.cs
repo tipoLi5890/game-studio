@@ -10,8 +10,8 @@ using UnityEngine;
 /// player's input already reaches.
 ///
 /// After wiring it up, prove it from the outside before writing a single test:
-///   unity command eval 'return string.Join(",", Situations.Ids());'
-///   unity command situation_enter -- --id approach-gate
+///   unity command script eval 'return string.Join(",", Situations.Ids());'
+///   unity command situation_enter --id approach-gate
 ///   unity command probe
 /// </summary>
 public sealed class CourierSituations : MonoBehaviour

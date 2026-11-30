@@ -26,7 +26,8 @@ also references `Unity.2D.Animation.Editor`, `Unity.2D.Psdimporter.Editor`,
 - **In batch mode:**
 
 ```bash
-Unity -batchmode -projectPath . -quit \
+rm -f Logs/autorig2d.json
+python3 <unity-cli>/scripts/unity_run.py raw . --sentinel "AutoRig2D report" -- -batchmode -quit \
   -executeMethod UnityDev.Rig2D.AutoRig2D.RunFromCommandLine \
   -rig2dPsb Assets/Art/Courier/Courier_front.psb,Assets/Art/Courier/Courier_side.psb \
   -rig2dPpu 512 -rig2dReport Logs/autorig2d.json
@@ -34,8 +35,9 @@ Unity -batchmode -projectPath . -quit \
 #           -rig2dNormals PATH[,PATH]   a normal map per PSB, for 2D lights (§5)
 ```
 
-Exit codes: 0 rigged; 2 a gate failed, or a hand rig was left alone; 1 usage error; 3 harness
-error.
+Exit codes, the method's own (`exit=` on the runner's last line; `unity run` would turn every
+non-zero one into a 6): 0 rigged; 2 a gate failed, or a hand rig was left alone; 1 usage error;
+3 harness error. Read the verdict from the report file, written fresh by this run.
 
 The report has one row per PSB:
 - `source`: `rig.json` or `layers`.

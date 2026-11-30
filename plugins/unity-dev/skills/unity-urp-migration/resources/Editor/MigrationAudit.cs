@@ -3,7 +3,7 @@
 // point exists.
 //
 // Put this under Assets/Editor/, let Unity compile, then call it with one line:
-//   unity command eval --code 'return UnityDev.UrpMigration.MigrationAudit.Run();'
+//   unity command script eval --code 'return UnityDev.UrpMigration.MigrationAudit.Run();'
 //
 // Pipeline detection here is deliberately the same logic as the resolver shipped with
 // the unity-2d-pixel-perfect skill (resources/PipelineDetection.cs): read the project

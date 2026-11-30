@@ -4,7 +4,7 @@
 // REQUIRES the com.unity.2d.sprite package. Without it these types do not exist
 // and this file does not compile — that is not a runtime failure you can catch.
 //
-// Run it from a live Editor via `unity command eval` (strip the usings and fully
+// Run it from a live Editor via `unity command script eval` (strip the usings and fully
 // qualify — note SpriteRect and SpriteNameFileIdPair are UnityEditor.*, NOT
 // UnityEditor.U2D.Sprites.*, and GUID is UnityEngine.GUID), or drop it in an
 // Editor folder and call SliceSheet.Run(...).

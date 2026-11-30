@@ -4,7 +4,7 @@
 // that the controller does not have.
 //
 // Drop into an Editor folder. Menu: Tools/Unity Dev/Animation/Audit Parameters (select one
-// AnimatorController). From `unity command eval`:
+// AnimatorController). From `unity command script eval`:
 //
 //   return AnimatorParamAudit.Json(
 //       UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(

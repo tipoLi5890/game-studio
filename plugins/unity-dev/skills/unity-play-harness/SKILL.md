@@ -41,7 +41,7 @@ Four parts, each with a condition that says it is actually there:
 
 | Part | Done when |
 |---|---|
-| **Probe** | `unity command eval 'return GameProbe.Json();'` returns one line carrying `state`, `pos`, `ready{}` and `allReady` |
+| **Probe** | `unity command script eval 'return GameProbe.Json();'` returns one line carrying `state`, `pos`, `ready{}` and `allReady` |
 | **Situations** | `Situations.Ids()` lists at least one id, and every one of them declares a readiness set |
 | **Journeys** | one `[UnityTest]` writes `timeline.jsonl`, logs `[JOURNEY] … samples=N`, and `scripts/journey_report.py` prints `violations=0` |
 | **Complaint → test** | the last feel report has a situation, a sampled quantity, a threshold with a source, and a before/after table |

@@ -8,7 +8,7 @@ Drive a live Editor (`unity-debug` → `reference/editor-control.md`) rather tha
 `ProjectSettings.asset` — the file you edit is often not the file in force (`unity-debug` →
 `reference/harness-trust.md`). Apply the ten release settings as one reviewable batch,
 [`templates/WebOptimizer.cs`](../templates/WebOptimizer.cs) — a `[MenuItem]` **file**, not `eval`
-input, because a class declaration cannot live in a statement block. Drop it under
+input, so the ten values sit in the diff. Drop it under
 `Assets/Scripts/Editor/`, then fire it with
 `EditorApplication.ExecuteMenuItem("Tools/Unity Dev/Apply Web Release Settings")`.
 

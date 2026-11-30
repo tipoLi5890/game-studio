@@ -134,8 +134,10 @@ Three things a match does not protect:
 **The check, before and after every art drop:**
 
 ```bash
-unity command eval 'return SkinningAudit.Json("Assets/Art/Runner");' > before.json   # before replacing the file
-unity command eval 'return SkinningAudit.Json("Assets/Art/Runner");' > after.json    # after the re-import
+audit() { unity command script eval 'return SkinningAudit.Json("Assets/Art/Runner");' --format json \
+            --result-only | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))'; }
+audit > before.json   # before replacing the file; Json() returns text, so stdout is it quoted
+audit > after.json    # after the re-import
 ```
 
 `riggedSprites` must not fall, `bonelessSpritesInRiggedAssets` must not gain a name, and every

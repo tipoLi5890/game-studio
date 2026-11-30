@@ -34,8 +34,20 @@ Unity -batchmode       -projectPath . -logFile - -executeMethod ProjectBootstrap
 > **Both runs exit 0.** That is the whole danger: the exit code is identical whether the work
 > happened or not, so nothing downstream can tell. Assert on the manifest, never on the code.
 
-So: **do not use `unity run` for package installs.** Invoke the Editor binary directly, without
-`-quit`, and let the script own its own exit.
+**`unity run` injects `-quit`**, so it is the wrong route for this: a callback a method schedules
+for a later tick (`EditorApplication.delayCall`, an `update` hook) never runs under it, and the run
+still reports exit 0 and `success: true`. Three routes let the request finish:
+
+| Route | How |
+|---|---|
+| The Editor binary, no `-quit`, the script owns its exit | the installer below, through `unity-cli`'s `scripts/unity_run.py raw` |
+| A live headless Editor (needs `com.unity.pipeline`) | `unity open "$PROJECT" --batchmode --until-ready`, then `unity command package add --name <id>@<version> --confirm true --wait true`, then `unity close "$PROJECT"` |
+| A project command | a `[CliCommand]` method that awaits the request (`async Task<ExitCode>`), run with `unity run "$PROJECT" --command "<group> <name>"`, which launches without `-quit` |
+
+`unity projects create` adds `com.unity.pipeline` to a new project unless you pass `--bare`; an
+older project gets it from `unity pipeline install` (`unity-debug` → `reference/editor-control.md`).
+One package at a time through `package add` is fine for a fix-up; a whole first-run set is the
+installer's job.
 
 ## The shape that works
 
@@ -85,34 +97,17 @@ is faster and cannot leave the manifest half-applied if one id is wrong.
 ## Running it
 
 ```bash
-ED=$(unity editors path "$VERSION" --format json \
-     | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['path'])")
-
-# Branch on the platform: $ED is a different kind of path on each of them.
-case "$(uname)" in
-  Darwin)
-    # macOS reports EITHER a folder holding Unity.app OR the .app bundle itself — handle both,
-    # and fall back to a bare binary rather than failing with an unreadable "not found".
-    if   [ -d "$ED/Unity.app" ];  then UNITY_BIN="$ED/Unity.app/Contents/MacOS/Unity"
-    elif [ "${ED%.app}" != "$ED" ]; then UNITY_BIN="$ED/Contents/MacOS/Unity"
-    else                               UNITY_BIN="$ED/Unity"
-    fi ;;
-  Linux) UNITY_BIN="$ED/Editor/Unity" ;;
-  *)     UNITY_BIN="$ED/Editor/Unity.exe" ;;   # Windows under Git Bash / MSYS
-esac
-[ -x "$UNITY_BIN" ] || { echo "no editor binary at $UNITY_BIN (from $ED)"; exit 1; }
-
-"$UNITY_BIN" -batchmode -projectPath "$PROJECT" -executeMethod ProjectBootstrap.PackageInstaller.Install -logFile -
+python3 <unity-cli>/scripts/unity_run.py which --project "$PROJECT"     # the Editor it will launch
+python3 <unity-cli>/scripts/unity_run.py raw "$PROJECT" --timeout 900 \
+  --sentinel "[PackageInstaller] resolved" \
+  -- -batchmode -executeMethod ProjectBootstrap.PackageInstaller.Install
 ```
 
-**Check the binary before launching it.** `$ED` comes out of a JSON field whose shape can differ
-between CLI builds; an unresolved path produces a shell "command not found" that reads nothing like
-"the editor layout was not what I expected". If `unity editors path` gives an unexpected shape,
-take the directory from `unity editors --installed --format json` instead.
-
-`-logFile -` streams the Editor log to stdout — without it you cannot see `[PackageInstaller]`
-or the UPM error, and the run is a bare exit code. **`unity logs` will not help here**: it reads
-the Hub log, not this Editor's.
+`raw` finds the Editor through `unity editors path` (on macOS a folder holding `Unity.app`;
+`--editor` names a binary yourself), adds `-projectPath` and `-logFile`, kills the run at the wall
+clock, and calls it PASS only when the sentinel is in the log — the installer's exit code alone
+cannot tell an install from a no-op. On FAIL or UNVERIFIED, grep the log its `log:` line names for
+`[PackageInstaller]` and the UPM error. **`unity logs` will not help here**: it reads the Hub log, not this Editor's.
 
 ## Verify — do not infer, and manifest.json is only half of it
 
@@ -228,7 +223,7 @@ namespace ProjectBootstrap {                 // the namespace -executeMethod nam
 ```
 
 ```bash
-unity run "$PROJECT" --editor-version "$VERSION" \
+python3 <unity-cli>/scripts/unity_run.py run "$PROJECT" --sentinel "[ProjectSaver] imported and saved" \
   -- -executeMethod ProjectBootstrap.ProjectSaver.SaveAll
 ```
 

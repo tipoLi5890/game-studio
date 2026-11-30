@@ -37,8 +37,8 @@ namespace UnityDev.Perf
     /// LastValue is 0, which reads exactly like "this build does no draw calls".
     ///
     /// Drop into Assets/ (Runtime, no package needed). Then:
-    ///   unity command eval 'return UnityDev.Perf.CounterCatalog.Grep("Draw");'
-    ///   unity command eval 'return UnityDev.Perf.CounterCatalog.WriteCsv();'
+    ///   unity command script eval 'return UnityDev.Perf.CounterCatalog.Grep("Draw");'
+    ///   unity command script eval 'return UnityDev.Perf.CounterCatalog.WriteCsv();'
     /// </summary>
     public static class CounterCatalog
     {
@@ -88,7 +88,7 @@ namespace UnityDev.Perf
 
         /// <summary>
         /// Case-insensitive substring search over "Category/Name", returned as one printable
-        /// string so it survives a round trip through `unity command eval`.
+        /// string so it survives a round trip through `unity command script eval`.
         /// </summary>
         public static string Grep(string substring)
         {

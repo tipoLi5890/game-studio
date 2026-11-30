@@ -2,7 +2,7 @@
 // then prove it from the saved settings file rather than from the objects in memory.
 //
 // Put this under Assets/Editor/, let Unity compile, then call it with one line:
-//   unity command eval --code 'return UnityDev.UrpMigration.PipelineAssignment.Run("Assets/Settings/Runner-URP.asset");'
+//   unity command script eval --code 'return UnityDev.UrpMigration.PipelineAssignment.Run("Assets/Settings/Runner-URP.asset");'
 //
 // There is no per-index setter for the quality tiers. The supported route is to walk the
 // tiers with SetQualityLevel, assign QualitySettings.renderPipeline at each one, then put

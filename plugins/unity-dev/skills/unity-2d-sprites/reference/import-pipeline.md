@@ -158,8 +158,10 @@ assert on artifacts rather than exit codes (`unity-debug` covers reading the log
 points are whatever the project calls them — there is no standard pair:
 
 ```bash
-"$UNITY" -batchmode -quit -projectPath . -logFile - -executeMethod <Ns>.<SpriteMetaTool>.Apply
-"$UNITY" -batchmode -quit -projectPath . -logFile - -executeMethod <Ns>.<AssetWiringTool>.Run
+python3 <unity-cli>/scripts/unity_run.py run . --sentinel "<the line Apply logs when done>" \
+  -- -executeMethod <Ns>.<SpriteMetaTool>.Apply
+python3 <unity-cli>/scripts/unity_run.py run . --sentinel "<the line Run logs when done>" \
+  -- -executeMethod <Ns>.<AssetWiringTool>.Run
 ```
 
 The failure mode is silent, and re-running the generator is the fix nobody thinks of because the

@@ -38,7 +38,9 @@ Three independent signals, and you want all three:
 | results file | exists, mtime = now | missing, or hours old |
 
 **Deleting the results file first is the cheapest guard you will ever write.** With it, a failed
-start is an obvious missing file instead of a silently stale success.
+start is an obvious missing file instead of a silently stale success. `unity-cli`'s
+`scripts/unity_run.py` (`test`, or `raw --results`) refuses to call a run PASS on the exit code
+alone: no results file, or one with `total="0"`, is UNVERIFIED. Delete the file first anyway.
 
 Two refinements:
 
@@ -57,12 +59,13 @@ subsequent run then exits immediately.
 
 ```bash
 ls Temp/UnityLockfile 2>/dev/null && echo "locked"
-pgrep -fl "Contents/MacOS/Unity( -|$)"   # the EDITOR binary, bare or Hub-launched, not its helpers
+unity editors running --format json      # every Editor with the project it has open, and its pid
 ```
 
-`pgrep -f "Hub/Editor/<version>"` matches `VBCSCompiler.dll` and `Unity.Licensing.Client` too, and
-both live for days — seeing output from that pattern does **not** mean an editor is running. Match
-the editor binary itself. If nothing holds it, the lockfile is a corpse; delete it and re-run.
+A process-name match is the wrong instrument: `pgrep -f "Hub/Editor/<version>"` also matches
+`VBCSCompiler.dll` and `Unity.Licensing.Client`, which live for days, and one Editor shows up as
+several processes sharing its binary path. `unity editors running` lists Editors by project. If
+none has this project open, the lockfile is a corpse; delete it and re-run.
 
 ---
 

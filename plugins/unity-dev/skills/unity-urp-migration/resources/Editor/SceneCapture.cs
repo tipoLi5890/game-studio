@@ -4,7 +4,7 @@
 // an imported asset somebody then has to clean up.
 //
 // Put this under Assets/Editor/, let Unity compile, then call it with one line:
-//   unity command eval --code 'return UnityDev.UrpMigration.SceneCapture.SceneView(1280, 720, "urp-mig-before");'
+//   unity command script eval --code 'return UnityDev.UrpMigration.SceneCapture.SceneView(1280, 720, "urp-mig-before");'
 //
 // Check before trusting a capture: under a scriptable pipeline, cam.Render() does not
 // always drive the render loop, and the symptom is a PNG that is entirely black rather

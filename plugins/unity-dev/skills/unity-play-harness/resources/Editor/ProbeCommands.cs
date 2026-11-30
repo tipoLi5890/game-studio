@@ -14,9 +14,8 @@
 // on your version — list them, do not recall them.
 //
 // After editing this file:
-//   unity command recompile
-//   unity command recompile_status        # poll until completed
-//   unity list --format json              # confirm probe / situation_list / situation_enter registered
+//   unity recompile . --format json           # waits; exit 0 once it compiled
+//   unity command --query situation --format json   # confirm situation_list / situation_enter registered
 //
 // Never assume the name you wrote is the name that registered.
 #if HAS_UNITY_PIPELINE
@@ -56,7 +55,7 @@ public static class ProbeCommands
     }
 
     /// <summary>
-    /// unity command situation_enter -- --id approach-gate --params "angle=80,cold=true"
+    /// unity command situation_enter --id approach-gate --params "angle=80,cold=true"
     ///
     /// Outside Play mode there is nothing to enter, so this starts Play mode and answers
     /// retry:true. Entering Play mode reloads the domain; the caller re-issues the command

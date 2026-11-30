@@ -16,8 +16,8 @@
 // audio file. Nothing is asserted on pixels or on what the speakers did: batch mode has
 // neither. It reads Time.timeScale, the renderer's property block and the player's counters.
 // Run it:
-//   "$UNITY" -projectPath . -batchmode -runTests -testPlatform PlayMode \
-//     -testFilter FeelJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+//   python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --filter FeelJourney \
+//     --results /tmp/results.xml -- -logFile /tmp/tests.log
 // Timelines go to $JOURNEY_OUT, or to <persistentDataPath>/journeys without it; every sample
 // carries timeScale, so the dip is a column in timeline.jsonl.
 //

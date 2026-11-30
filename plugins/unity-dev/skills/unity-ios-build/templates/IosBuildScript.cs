@@ -1,7 +1,7 @@
 // IosBuildScript — headless iOS build entry point. Drop into Assets/Editor/ (any Editor assembly).
 //
-//   Unity -batchmode -quit -projectPath . -buildTarget iOS \
-//         -executeMethod IosBuildScript.Build -logFile /tmp/ios-unity.log
+//   unity build . --target iOS --execute-method IosBuildScript.Build --output Builds/ios
+//   (or the Editor binary: -batchmode -quit -buildTarget iOS -executeMethod IosBuildScript.Build)
 //
 // Environment (nothing identifying is committed):
 //   IOS_BUILD_OUT      output folder for the Xcode project   (default: Builds/ios)

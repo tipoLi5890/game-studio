@@ -106,14 +106,15 @@ are and builds. Export it again from the rig side to get `secondary/2`.
 3. Select the character prefab, then **Tools/Unity Dev/Rigged Character/Add Secondary Motion**, or:
 
    ```
-   Unity -batchmode -quit -projectPath . \
+   python3 <unity-cli>/scripts/unity_run.py raw . --sentinel '[RIGGED-CHAR] {' -- -batchmode -quit \
      -executeMethod UnityDev.SecondaryMotion.SecondaryMotionSetup.SetupFromCommandLine \
      -character Assets/Characters/Runner/Runner.prefab
    ```
 
    `-spec <file>` when the file is not `<name>.secondary.json` beside the FBX; `-out <prefab>`
    when `-character` is the FBX itself (default `<name>_Secondary.prefab`, written even when the
-   file has no chains). Exit 0 built, 2 refused, 1 usage error, 3 harness error. The menu takes a
+   file has no chains). Exit 0 built, 2 refused, 1 usage error, 3 harness error — the Editor binary
+   rather than `unity run`, which would turn each of those into its own 6. The menu takes a
    prefab or a scene instance, not the model asset.
 
 What it does, re-runnable: refuses (changing nothing) on a wrong stamp, a missing `cc_` bone (the
@@ -178,8 +179,8 @@ angle clamp holds, unanimated bones return to rest, a zero-length bone makes no 
 `secondary/1` file with one warning and maps every contract role to its own `HumanBodyBones` value. Run them in a project that has the files:
 
 ```
-Unity -batchmode -projectPath <project> -runTests -testPlatform EditMode \
-  -testFilter UnityDev.SecondaryMotion -testResults results.xml -logFile tests.log
+python3 <unity-cli>/scripts/unity_run.py test <project> --mode EditMode \
+  --filter UnityDev.SecondaryMotion --results results.xml
 ```
 
 ## When it looks wrong

@@ -109,10 +109,10 @@ test appears in that other run's XML.
 > category runs alone, after the lanes → `unity-debug` → `reference/parallel-runs.md`
 
 ```bash
-pgrep -fl "Contents/MacOS/Unity( -|$)"         # must print nothing: no Editor, no lane, no build
+unity editors running --format json            # data.count 0: no Editor, no lane, no build
 mkdir -p /tmp/perf && rm -f /tmp/perf/results.xml
-"$UNITY" -projectPath . -batchmode -nographics -runTests -testPlatform PlayMode \
-  -testCategory Perf -testResults /tmp/perf/results.xml -logFile /tmp/perf/tests.log
+python3 <unity-cli>/scripts/unity_run.py test . --mode PlayMode --results /tmp/perf/results.xml \
+  --timeout 1800 -- -nographics -testCategory Perf -logFile /tmp/perf/tests.log
 grep '\[PERFGATE\]' /tmp/perf/tests.log
 ```
 

@@ -28,7 +28,7 @@ description: >-
 | "Which quality settings moved into the URP asset?" — shadow distance, MSAA, HDR | `reference/migration-phases.md` §quality map |
 | The pass stopped right after the package installed | §1 — that is a phase boundary; resume, do not restart |
 | A 2D project | §2, path B — a different renderer and a different upgrader set |
-| `unity status` shows no row and no error | [`reference/execution-and-report.md`](reference/execution-and-report.md) §4, the floor trap |
+| `unity status` finds no Editor while one is running | [`reference/execution-and-report.md`](reference/execution-and-report.md) §4, the floor trap |
 | Before-and-after pictures wanted | `resources/Editor/SceneCapture.cs` |
 
 ## 1. The five phases
@@ -101,8 +101,8 @@ needs a bake result, not an intention.
 
 ## 4–5. Execution path, report wording → `reference/execution-and-report.md`
 
-§4 driving the passes through the CLI and a live Editor, and the floor trap where `unity status`
-shows no row and no error; §5 matching the report's wording to the gate that passed.
+§4 driving the passes through the CLI and a live Editor, and the version trap where `unity status`
+finds no Editor while one runs; §5 matching the report's wording to the gate that passed.
 
 ## Load what the situation needs
 

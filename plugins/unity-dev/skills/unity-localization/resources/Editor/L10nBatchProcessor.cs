@@ -3,7 +3,7 @@
 //
 // REQUIRES com.unity.localization and TextMeshPro. Without them these types do not
 // exist and this file does not compile — that is not a runtime failure you can catch.
-// Editor-only: put it under an Editor/ folder, or run it through `unity command eval`.
+// Editor-only: put it under an Editor/ folder, or run it through `unity command script eval`.
 // eval takes no using directives, so strip them and qualify the names its host does
 // not already have in scope — TMPro, UnityEditor.SceneManagement, UnityEditor.Events
 // and UnityEngine.Localization.Components. Qualifying every type is unnecessary

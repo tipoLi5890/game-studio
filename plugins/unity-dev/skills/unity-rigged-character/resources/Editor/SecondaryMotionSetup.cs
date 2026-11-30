@@ -12,7 +12,7 @@
 //   Tools/Unity Dev/Rigged Character/Add Secondary Motion   select the character prefab (or a scene
 //                                                            instance) first; logs "[RIGGED-CHAR] {json}"
 //   SecondaryMotionSetup.Setup(root, specPath)               returns the same JSON, for an eval
-//   Unity -batchmode -quit -projectPath . \
+//   python3 <unity-cli>/scripts/unity_run.py raw . --sentinel '[RIGGED-CHAR] {' -- -batchmode -quit \
 //     -executeMethod UnityDev.SecondaryMotion.SecondaryMotionSetup.SetupFromCommandLine \
 //     -character Assets/Characters/Runner/Runner.prefab [-spec Assets/Characters/Runner/Runner.secondary.json] \
 //     [-out Assets/Characters/Runner/Runner_Secondary.prefab]

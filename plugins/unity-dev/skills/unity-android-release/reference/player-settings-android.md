@@ -13,11 +13,11 @@ application id on every platform, scripting backend, architecture, `minSdk`/`tar
 colour space, orientation, icons, `EditorSettings.serializationMode = ForceText`, visible meta
 files — so there is no second settings asset that was never in effect (`device-triage.md`: a
 change made on a dormant asset ships nothing). Such a method is synchronous, so it is safe
-under `-batchmode -quit`:
+under the `-quit` that `unity run` adds:
 
 ```bash
-Unity -batchmode -quit -projectPath . -buildTarget Android \
-      -executeMethod <Namespace>.ProjectSetup.ConfigureAndroid -logFile -
+python3 <unity-cli>/scripts/unity_run.py run . --sentinel "<the line ConfigureAndroid logs last>" \
+  -- -buildTarget Android -executeMethod <Namespace>.ProjectSetup.ConfigureAndroid
 ```
 
 The trap that comes with it: **a hardcoded version string in that method silently reverts a version

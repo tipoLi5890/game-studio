@@ -19,8 +19,8 @@ using UnityEngine.TestTools;
 /// reports Ignored; to run it there, load a controller asset in BuildController() instead.
 ///
 /// Run it:
-///   "$UNITY" -batchmode -projectPath . -runTests -testPlatform PlayMode \
-///     -testFilter AnimatorStateJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+///   python3 &lt;unity-cli&gt;/scripts/unity_run.py test . --mode PlayMode --filter AnimatorStateJourney \
+///     --results /tmp/results.xml -- -logFile /tmp/tests.log
 ///   grep '\[JOURNEY\]' /tmp/tests.log        # animator-state samples=… maxLag=…
 ///
 /// To point it at the real game, replace the three things marked REPLACE: the stub that stands

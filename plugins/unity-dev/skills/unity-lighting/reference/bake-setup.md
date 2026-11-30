@@ -168,12 +168,13 @@ The report, when the bake ends (abridged):
 
 Then **save the scene**: the reference to the new lighting data lives in it.
 
-In batch mode, with no `-quit`, because the bake outlives the method call:
+In batch mode, with no `-quit`, because the bake outlives the method call — so the Editor binary
+itself, not `unity run`, which adds `-quit` and turns the method's own exit code into a 6:
 
 ```bash
-Unity -batchmode -nographics -projectPath . \
-  -executeMethod BakeAndReadBack.BatchBake -bakeScene Assets/Scenes/GateRoom.unity -logFile bake.log
-# exit 0 baked · 1 nothing written · 2 refused; the report is the [LIGHTING-BAKE] line in bake.log
+python3 <unity-cli>/scripts/unity_run.py raw . --timeout 3600 --sentinel '[LIGHTING-BAKE] {"status":"baked"' \
+  -- -batchmode -nographics -executeMethod BakeAndReadBack.BatchBake -bakeScene Assets/Scenes/GateRoom.unity
+# the method exits 0 baked · 1 nothing written · 2 refused; the report is the [LIGHTING-BAKE] line in the log
 ```
 
 The method behind it — start asynchronously, poll `Lightmapping.isRunning`, treat a bake still

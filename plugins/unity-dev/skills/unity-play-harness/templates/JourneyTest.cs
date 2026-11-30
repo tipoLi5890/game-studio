@@ -15,8 +15,8 @@ using UnityEngine.TestTools;
 /// UnityEngine.TestRunner and UnityEditor.TestRunner, and the assembly holding GameProbe).
 ///
 /// Run it:
-///   JOURNEY_OUT=/tmp/journeys "$UNITY" -projectPath . -runTests -testPlatform PlayMode \
-///     -testFilter ApproachGateJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
+///   JOURNEY_OUT=/tmp/journeys python3 &lt;unity-cli&gt;/scripts/unity_run.py raw . --results /tmp/results.xml -- \
+///     -runTests -testPlatform PlayMode -testFilter ApproachGateJourney -testResults /tmp/results.xml -logFile /tmp/tests.log
 ///   python3 scripts/journey_report.py --after /tmp/journeys/approach-gate/timeline.jsonl \
 ///     --max speed:12 --ready-before arrival --monotonic state:Idle,Launched,Approach,AtGate
 ///
